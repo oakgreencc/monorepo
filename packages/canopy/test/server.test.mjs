@@ -78,6 +78,8 @@ test('GET / serves one self-contained page', async () => {
     const script = res.body.split('<script>')[1].split('</script>')[0]
     assert.doesNotThrow(() => new Function(script))
     assert.match(res.body, /id="tab-graphs" data-tab="graphs"/)
+    assert.match(res.body, /id="tab-live" data-tab="live"/)
+    assert.match(res.body, /function liveModel/)
     assert.match(res.body, /function layoutGraph/)
   })
 })

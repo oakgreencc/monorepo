@@ -43,6 +43,7 @@ The header always shows mode and last tick. The tab is kept in the URL hash.
 | ------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Inbox  | `#inbox`, `#inbox/<owner>/<name>/<n>` | `q:human` items, stranded issues and session candidates, grouped, in a list beside a reading pane.                                        |
 | Queue  | `#queue`                              | Triage, Running and Pull requests; the `q:intake`, `q:task` and `q:promote` lanes; a band of every issue by stage; cost per day by phase. |
+| Live   | `#live`                               | Every graph holding work, drawn whole: the node each live worker is on, issues resting at each node, the last 30 minutes' moves.         |
 | Graphs | `#graphs`, `#graphs/<name>`           | Each cambium graph drawn, with the last 24 hours of moves replayed.                                                                       |
 | Traces | `#traces`, `#traces/<trace id>`       | One row per traced run; per run, each worker's session log and a span waterfall.                                                          |
 | Intake | `#intake`                             | mycelium's sources: which are configured, each one's state, last pass and filings; what the rest lack; recent filings.                    |
