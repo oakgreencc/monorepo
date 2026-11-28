@@ -13,7 +13,7 @@ export const expandHome = (/** @type {string} */ p, home = homedir()) =>
  * canopy's settings, from forest.json (forest.mjs): flags first, then the environment, then its `canopy` section,
  * then what cambium's `cambium` section implies, then the defaults under `~/.oakgreen`.
  *
- * The `canopy` section may set `port`, `host`, `cache` (seconds), `graft`, `repos`, and the paths `state`,
+ * The `canopy` section may set `port`, `host`, `cache` (seconds), `graft`, `deeplink`, `repos`, and the paths `state`,
  * `queues`, `traces`, `logs`, `intake`. From the `cambium` section only `paths` and `repos[].slug`/`path` are read.
  *
  * @param {{ state?: string, config?: string, repos?: string[], traces?: string, intake?: string, queues?: string, logs?: string }} flags
@@ -23,14 +23,14 @@ export const expandHome = (/** @type {string} */ p, home = homedir()) =>
  * @returns {{ statePath: string, queuesPath: string, tracesPath: string, logsPath: string, intakePath: string, repos: string[],
  *   configPath: string,
  *   configError: string | null,
- *   serve: { port?: unknown, host?: unknown, cache?: unknown, graft?: unknown },
+ *   serve: { port?: unknown, host?: unknown, cache?: unknown, graft?: unknown, deeplink?: unknown },
  *   briefs: { dir: string, paths: Record<string, string> } }}
  *   `queuesPath`: cambium's queue view (snapshot.mjs): `--queues`, then `canopy.queues`, then cambium's
  *   `paths.queues`, then `<paths.home>/queues.json`.
  *   `logsPath`: cambium's worker logs: `--logs`, then `canopy.logs`, then cambium's `paths.logs`, then
  *   `<paths.home>/logs`.
  *   `briefs`: where cambium writes session briefs (`<home>/briefs`) and each repo's checkout (`repos[].path`).
- *   `serve`: the `canopy` section's port, host, cache and graft, for the flags to override.
+ *   `serve`: the `canopy` section's port, host, cache, graft and deeplink, for the flags to override.
  *   Throws on a machine still holding the pre-forest files (run `oakgreen config migrate`).
  */
 export function resolveSettings(
@@ -106,7 +106,7 @@ export function resolveSettings(
     repos: [...new Set(/** @type {string[]} */ (listed))],
     configPath,
     configError,
-    serve: { port: own.port, host: own.host, cache: own.cache, graft: own.graft },
+    serve: { port: own.port, host: own.host, cache: own.cache, graft: own.graft, deeplink: own.deeplink },
     briefs,
   }
 }

@@ -19,7 +19,7 @@ Package: `@oakgreencc/canopy`. Node ≥ 22, no runtime dependencies. GitHub is r
 
 ## Flags
 
-Each flag may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `repos`, `cache`, `graft`). A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section. With no `cambium` section while `~/.cambium` or `~/.canopy` is still there, canopy exits 2 and names `oakgreen config migrate`.
+Each flag may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `repos`, `cache`, `graft`, `deeplink`). A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section. With no `cambium` section while `~/.cambium` or `~/.canopy` is still there, canopy exits 2 and names `oakgreen config migrate`.
 
 | Flag                  | Default                                                                                         |
 | --------------------- | ----------------------------------------------------------------------------------------------- |
@@ -34,6 +34,7 @@ Each flag may instead be set in the `canopy` section of `~/.oakgreen/forest.json
 | `--repo <owner/name>` | Repeatable. Else cambium's `repos[].slug`, else the heartbeat's repos.                       |
 | `--cache <seconds>`   | `60`; minimum `15`. Applies to GitHub reads only.                                               |
 | `--graft <cmd>`       | `graft`                                                                                         |
+| `--deeplink <url>`    | `ghostty://run?command={command}`. URL behind each command's **Open** button: `{command}` becomes the URL-encoded command, else it is appended. `''` hides **Open**. |
 
 ## Tabs
 
@@ -75,7 +76,7 @@ Approvals are matched before the other groups.
 
 ### Interactive session
 
-A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<name>/issue-<n>.md`, currently `why:budget` only) shows **Interactive session** in the reading pane: the command `cd <repo path> && claude "$(cat <brief>)"` and a **Copy** button. The repo path comes from `repos[].path` in the cambium config; without one the command has no `cd`. Items without a brief show nothing.
+A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<name>/issue-<n>.md`, currently `why:budget` only) shows **Interactive session** in the reading pane: the command `cd <repo path> && claude "$(cat <brief>)"` a **Copy** button, and an **Open** button that follows `--deeplink` with the command URL-encoded, to start it in your terminal (Ghostty by default). The repo path comes from `repos[].path` in the cambium config; without one the command has no `cd`. Items without a brief show nothing.
 
 ### Queue placement
 
