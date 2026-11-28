@@ -29,7 +29,7 @@ GitHub holds cambium's state. Only cambium moves these labels; workers have `gra
 | `wait:deferred`                               | Parked by a `defer` verdict until `deferUntil`.                                                 |
 | `wait:blocked`                                | Parked until its GitHub "blocked by" issues close.                                              |
 | `red-base`                                    | A repair issue cambium opened for a red base branch.                                            |
-| `watch`                                       | An issue cambium opened for a failing [watched workflow](/reference/cambium/configuration/#reposwatch). |
+| `watch`                                       | An issue cambium opened for a failing [watched workflow](/reference/cambium/configuration/#watched-workflows). |
 | `rescue`                                      | A root-cause ticket filed by the rescue graph.                                                  |
 | `stall`                                       | With `q:human`: a report of issues that block each other, or wait on a `q:human` issue.         |
 | `priority:critical` … `priority:low`          | Scheduling order (configurable via `priorityLabels`).                                           |
@@ -114,7 +114,7 @@ A worker with no `result` event (killed, or its log truncated) adds nothing. A m
 
 ### Trust
 
-With `graft.botLogin` set, only markers written by that login are trusted.
+With `graft.botLogin` set (or a project's `cambium.botLogin`, for its repository), only markers written by that login are trusted.
 
 ## Decision comment
 
@@ -146,7 +146,7 @@ claude -p --output-format stream-json --verbose --thinking-display summarized \
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Directory   | Its own worktree, per the [target repository convention](/reference/cambium/configuration/#target-repository-cambium-key).         |
 | Process     | Detached, leading its own process group; stdin from the prompt file.                                                               |
-| Environment | `CAMBIUM_REPO`, `CAMBIUM_ISSUE`, `CAMBIUM_PHASE`, `CAMBIUM_BRANCH`; `GRAFT_APP=<worker.graftApp>` when set; `worker.env`; `TRACEPARENT` with tracing on. |
+| Environment | `CAMBIUM_REPO`, `CAMBIUM_ISSUE`, `CAMBIUM_PHASE`, `CAMBIUM_BRANCH`; `GRAFT_APP=<app>` when set: the project's `app`, else `worker.graftApp`; `worker.env`; `TRACEPARENT` with tracing on. |
 | Prompt      | Task issue, `pnpm verify`, `graft publish <branch> … --closes <n>`, `graft ci wait`; attempt, existing PR, last failure, history, issue body, the worktree's `AGENTS.md`. |
 | Kill        | Past `wallClockMinutes`: descendants SIGKILLed, `claude` SIGTERMed; still alive 30 s later, the whole group killed.                 |
 

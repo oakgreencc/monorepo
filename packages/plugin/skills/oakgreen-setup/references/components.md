@@ -34,8 +34,19 @@ Ask: the local clone path, task cap, `engine` (`legacy` or `graph`), `merge` (`n
 
 Run:
 
-1. `oakgreen setup --dry-run --repo <o/n>`, show the output, then with a yes the same without `--dry-run`. It writes the `cambium` section of `~/.oakgreen/forest.json` only if there is none (other sections kept), creates an empty `~/.oakgreen/env` (600) for secrets, sets `repos[0].path` to the git root of the current directory (so run it from the clone), and creates the queue labels (`q:intake q:task q:human q:promote running why:budget why:reject why:approve why:triage why:rescue wait:deferred wait:blocked red-base rescue`) on GitHub. Run from the clone, it also writes the label guide `docs/agents/triage-labels.md` and a pointer to it in `CLAUDE.md`/`AGENTS.md`, so agents file issues with `q:intake` instead of another vocabulary's labels. Those two files are repo changes for the user to commit. Its "Remaining human steps" list is what the rest of this wizard covers.
-2. Edit the `cambium` section of `forest.json` (show the diff, ask). If it already existed (`= "cambium" section in … exists; left as is`), add this repo to `repos[]` yourself: `{ "slug": "<o/n>", "path": "<clone>", "baseBranch": "main" }`, plus `"requiredCheck": null` when the repo has no `ci` check yet (otherwise its base never reads green). The App settings below are global, not per repo: on a config that already serves another owner, leave them as they are and rely on graft's owner → App mapping (`graft setup app` records it; `graft doctor` from the clone shows which App it picked). Otherwise: `graft.app` = the App slug, `graft.botLogin` = `<slug>[bot]`, `worker.graftApp` = the workers' App slug (often the same), plus `phases.task.cap`, `engine`, `merge` if the user chose non-defaults. Keep it valid JSON; the daemon re-reads it every tick, but `engine`, `paths` and `graft` need a restart (`oakgreen restart cambium`).
+1. `oakgreen setup --dry-run --repo <o/n>`, show the output, then with a yes the same without `--dry-run`. It writes the `cambium` section of `~/.oakgreen/forest.json` only if there is none (other sections kept), adds the repo's `projects` entry if there is none (`path` = the git root of the current directory, so run it from the clone; `baseBranch: "main"`; `app: null`), creates an empty `~/.oakgreen/env` (600) for secrets, and creates the queue labels (`q:intake q:task q:human q:promote running why:budget why:reject why:approve why:triage why:rescue wait:deferred wait:blocked red-base rescue`) on GitHub. Run from the clone, it also writes the label guide `docs/agents/triage-labels.md` and a pointer to it in `CLAUDE.md`/`AGENTS.md`, so agents file issues with `q:intake` instead of another vocabulary's labels. Those two files are repo changes for the user to commit. Its "Remaining human steps" list is what the rest of this wizard covers.
+2. Edit `forest.json` (show the diff, ask). The repo is one `projects` entry; check `oakgreen setup` wrote it (`projects["<o/n>"]` with `path` = the clone), else add it yourself. On it set `"app": "<slug>"` (graft, cambium and its workers all act as it for this repo) and `"cambium": { "botLogin": "<slug>[bot]" }`, plus `"requiredCheck": null` in that `cambium` subsection when the repo has no `ci` check yet (otherwise its base never reads green), and `merge` if the user chose non-default. Being per project, none of this touches another owner's repos. Machine-wide choices (`engine`, `phases.task.cap`) go in the `cambium` section; its `graft.app`, `graft.botLogin` and `worker.graftApp` are only defaults for projects without an `app`. Never add `repos[]`: that is the old shape, refused. Example:
+
+   ```json
+   {
+     "projects": {
+       "<o/n>": { "path": "<clone>", "baseBranch": "main", "app": "<slug>", "cambium": { "botLogin": "<slug>[bot]" } }
+     },
+     "cambium": { "engine": "graph", "phases": { "task": { "cap": 2 } } }
+   }
+   ```
+
+   Keep it valid JSON; the daemon re-reads it every tick, but `engine`, `paths` and `graft` need a restart (`oakgreen restart cambium`).
 3. The target repo's worktrees go under `.claude/worktrees` by default: check that path is in the repo's `.gitignore`, and offer to add it (a repo change for the user to commit).
 4. `oakgreen start cambium` (with a yes): runs `cambium install` to write `~/Library/LaunchAgents/com.oakgreencc.cambium.plist` on first run, then loads it. `cambium install --dry-run --config <file>` shows the agent first. With a `forest.json` outside the default path (`$OAKGREEN_FOREST_CONFIG_PATH`), write the agent yourself first (`cambium install --config <file>`, with a yes), then `oakgreen start cambium`. Recommend the default path unless the user has a reason.
 
@@ -82,16 +93,16 @@ The doctor does not check tracing; these checks are its proof.
 
 ## mycelium
 
-Ask: the sources (discord; asc for App Store and TestFlight; play for Google Play reviews and vitals), the repo that receives intake issues (`repo` in its `forest.json` section), whether to answer reporters (`discordNotify`).
+Ask: the sources (discord; asc for App Store and TestFlight; play for Google Play reviews and vitals), the repo that receives intake issues (the project whose `mycelium` subsection holds the sources), whether to answer reporters (`discordNotify`). One `mycelium run` serves every project with a subsection.
 
 Run: the human writes the secrets, see [human-steps.md](human-steps.md#mycelium-credentials). Then (each with a yes, the first is read-only):
 
 1. `mycelium poll <source> --dry-run` per source: plans issues, writes nothing.
-2. `oakgreen start mycelium`: `mycelium install` writes the agent (it refuses with no source or no `repo`), then it is loaded.
+2. `oakgreen start mycelium`: `mycelium install` writes the agent (it refuses when no project has a `mycelium` subsection with a source), then it is loaded.
 
-The repo needs the queue labels, which `oakgreen setup --repo <o/n>` creates; run it for mycelium's `repo` if cambium was not chosen.
+The repo needs the queue labels, which `oakgreen setup --repo <o/n>` creates; run it for the project's repo if cambium was not chosen.
 
-Check: the doctor's `mycelium <source>` lines pass; `oakgreen services mycelium` shows it running; `~/.oakgreen/mycelium/logs/mycelium.log` has a `mycelium up:` line naming the repo and sources.
+Check: the doctor's `mycelium <o/n> <source>` lines pass; `oakgreen services mycelium` shows it running; `~/.oakgreen/mycelium/logs/mycelium.log` has a `mycelium up:` line per project naming the repo and sources.
 
 ## canopy
 
@@ -123,15 +134,15 @@ Check: the doctor's `deadwood config` passes when run from the repo; `npx deadwo
 
 `oakgreen doctor --json` prints `{ ok, checks: [{ name, ok, required, detail, fix }] }`. Its `ok` covers the whole stack, so judge the checks of the chosen components:
 
-| Component | Doctor checks that must pass                                                                                   | Other proof                                    |
-| --------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| always    | `node`                                                                                                         |                                                |
-| graft     | `graft doctor`                                                                                                 |                                                |
-| cambium   | `claude on PATH`, `cambium config`, `cambium status`, `cambium heartbeat`, `queue labels <o/n>`, `label guide` | `oakgreen services cambium` running            |
-| tracing   | (none)                                                                                                         | the checks under [tracing](#tracing)           |
-| mycelium  | every `mycelium <source>`, `queue labels <o/n>` for `MYCELIUM_REPO`                                            | `oakgreen services mycelium` running           |
-| canopy    | (none)                                                                                                         | `oakgreen services canopy` running, `curl` 200 |
-| canker    | `canker config` (optional in the doctor; required here when chosen)                                            | `npx canker`                                   |
-| deadwood  | `deadwood config` (optional in the doctor; required here when chosen)                                          | `npx deadwood`                                 |
+| Component | Doctor checks that must pass                                                                                                        | Other proof                                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| always    | `node`                                                                                                                              |                                                |
+| graft     | `graft doctor`                                                                                                                      |                                                |
+| cambium   | `claude on PATH`, `forest.json shape`, `cambium config`, `cambium status`, `cambium heartbeat`, `queue labels <o/n>`, `label guide` | `oakgreen services cambium` running            |
+| tracing   | (none)                                                                                                                              | the checks under [tracing](#tracing)           |
+| mycelium  | every `mycelium <o/n> <source>`, `queue labels <o/n>` for each mycelium project                                                     | `oakgreen services mycelium` running           |
+| canopy    | (none)                                                                                                                              | `oakgreen services canopy` running, `curl` 200 |
+| canker    | `canker config` (optional in the doctor; required here when chosen)                                                                 | `npx canker`                                   |
+| deadwood  | `deadwood config` (optional in the doctor; required here when chosen)                                                               | `npx deadwood`                                 |
 
 Run the doctor from inside the repository so the canker and deadwood checks look at it, and pass `--config` when the cambium config is not at the default path.

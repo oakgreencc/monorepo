@@ -56,8 +56,8 @@ export const HELP = `cambium ${VERSION} — the scheduler daemon
                                         install the latest (or <v>) from npm into this global install, then
                                         restart the launchd agent onto it; --check only reports
 
-Common: --config <file>: forest.json, whose "cambium" section is the config (default
-$OAKGREEN_FOREST_CONFIG_PATH, then ~/.oakgreen/forest.json)`
+Common: --config <file>: forest.json, whose "cambium" section is the config and whose "projects" map holds
+the repos (default $OAKGREEN_FOREST_CONFIG_PATH, then ~/.oakgreen/forest.json)`
 
 /** @param {string[]} argv @param {string} name */
 const flag = (argv, name) => {
@@ -140,7 +140,10 @@ export async function main(argv, io) {
   switch (verb) {
     case 'start': {
       if (!config.repos.length)
-        return fail(io, `no repos in the "cambium" section of ${cfgPath}; see the README for the config`)
+        return fail(
+          io,
+          `no repos in ${cfgPath}: add one to its "projects" map ({ "owner/name": { "path": "<clone>" } }); see the README`,
+        )
       const deps = depsFor(config)
       acquireLock(deps.store, deps.procs, deps.pid ?? process.pid)
       await withTelemetry(deps, io, () =>
@@ -383,8 +386,7 @@ function install(cfgPath, config, io, dryRun) {
     io.out(`# would write ${target}\n${text}`)
     return 0
   }
-  if (!config.repos.length)
-    return fail(io, `no repos in the "cambium" section of ${cfgPath}; write the config first (README)`)
+  if (!config.repos.length) return fail(io, `no repos in ${cfgPath}: add one to its "projects" map first (README)`)
   if (!existsSync(cfgPath)) return fail(io, `${cfgPath} does not exist`)
   mkdirSync(dirname(target), { recursive: true })
   mkdirSync(config.paths.logs, { recursive: true })

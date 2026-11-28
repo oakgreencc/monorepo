@@ -46,24 +46,30 @@ test('runLoop reports each pass to the status: tallies, errors, the next due tim
   const writes = /** @type {any[]} */ ([])
   const status = createStatus({
     path: '/s.json',
-    repo: 'o/r',
     now: () => clock,
     write: (_p, t) => writes.push(JSON.parse(t)),
     pid: 7,
     host: 'h',
-    sources: [
-      { name: 'good', configured: true, needs: null, target: 'app 1', intervalMs: 10_000 },
-      { name: 'bad', configured: true, needs: null, target: null, intervalMs: 30_000 },
-      { name: 'off', configured: false, needs: 'not configured; set X', target: null, intervalMs: null },
+    projects: [
+      {
+        slug: 'o/r',
+        sources: [
+          { name: 'good', configured: true, needs: null, target: 'app 1', intervalMs: 10_000 },
+          { name: 'bad', configured: true, needs: null, target: null, intervalMs: 30_000 },
+          { name: 'off', configured: false, needs: 'not configured; set X', target: null, intervalMs: null },
+        ],
+        notify: { channels: ['discord'], intervalMs: 20_000 },
+      },
+      { slug: 'o/other', sources: [], notify: null },
     ],
-    notify: { channels: ['discord'], intervalMs: 20_000 },
   })
-  assert.equal(writes[0].version, 1)
-  assert.equal(writes[0].sources[2].nextAt, null)
+  assert.equal(writes[0].version, 2)
+  assert.equal(writes[0].projects['o/r'].sources[2].nextAt, null)
   const stop = new AbortController()
   const src = (/** @type {string} */ name, /** @type {number} */ intervalMs, fail = false) => ({
     name,
     intervalMs,
+    project: 'o/r',
     pull: async () => {
       clock += 5
       if (fail) throw new Error('boom')
@@ -80,19 +86,19 @@ test('runLoop reports each pass to the status: tallies, errors, the next due tim
       stop.abort()
     },
     signal: stop.signal,
-    jobs: [{ name: 'notify', intervalMs: 20_000, run: async () => 'notify: 0 acknowledged' }],
+    jobs: [{ name: 'notify', project: 'o/r', intervalMs: 20_000, run: async () => 'notify: 0 acknowledged' }],
     observe: (r) => status.pass(r),
   })
   status.stop()
-  const last = writes.at(-1)
+  const last = writes.at(-1).projects['o/r']
   const [good, bad] = last.sources
   assert.deepEqual({ ok: good.last.ok, created: good.last.created, ms: good.last.ms }, { ok: true, created: 0, ms: 5 })
   assert.equal(bad.last.ok, false)
   assert.equal(bad.last.error, 'boom')
   assert.equal(last.notify.last.message, 'notify: 0 acknowledged')
-  assert.ok(last.stoppedAt)
+  assert.ok(writes.at(-1).stoppedAt)
   assert.equal(good.nextAt, null, 'nothing is due once stopped')
-  const beforeStop = writes.at(-2)
+  const beforeStop = writes.at(-2).projects['o/r']
   assert.equal(Date.parse(beforeStop.notify.nextAt) - Date.parse(beforeStop.notify.last.at), 20_000)
 })
 
@@ -122,7 +128,9 @@ test('run writes the status file: every source listed, configured or not, and no
     },
   })
   assert.equal(code, 0)
-  const doc = JSON.parse(/** @type {string} */ (texts.at(-1)))
+  const file = JSON.parse(/** @type {string} */ (texts.at(-1)))
+  assert.deepEqual(Object.keys(file.projects), ['o/r'], 'one file, keyed by project')
+  const doc = file.projects['o/r']
   assert.deepEqual(
     doc.sources.map((/** @type {any} */ s) => [s.name, s.configured]),
     [
@@ -139,9 +147,8 @@ test('run writes the status file: every source listed, configured or not, and no
   assert.equal(asc.intervalMs, 15 * 60_000)
   assert.equal(asc.last.ok, true)
   assert.match(doc.sources[0].needs, /MYCELIUM_DISCORD_TOKEN/)
-  assert.equal(doc.repo, 'o/r')
   assert.equal(doc.notify, null)
-  assert.ok(doc.stoppedAt)
+  assert.ok(file.stoppedAt)
   for (const t of texts) {
     assert.doesNotMatch(t, /PRIVATE KEY|KEYID|ISSUER/)
   }

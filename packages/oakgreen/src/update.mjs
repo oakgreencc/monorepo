@@ -19,7 +19,8 @@
  * is still missing it stops before touching the install. npm runs with `--prefer-online` so its own packument cache
  * cannot hide a version the registry already has, and a "no such version" from npm is retried on the same schedule.
  *
- * Every update (not `--check`) ends with the installed oakgreen's `oakgreen doctor`, run as a new process so it is
+ * After installing, it runs the installed `oakgreen config migrate`, so forest.json is in the shape the new services
+ * read before they restart. Every update (not `--check`) ends with the installed oakgreen's `oakgreen doctor`, run as a new process so it is
  * the new version's checks, to show config the new version wants changed. Its result does not change the exit code.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
@@ -51,6 +52,7 @@ const NOT_ON_REGISTRY = /ETARGET|E404|notarget|No matching version/i
  *   versions: () => Record<string, string | null>,
  *   missing: (specs: string[]) => Promise<string[]>,
  *   doctor: () => Promise<number>,
+ *   migrate?: () => Promise<number>,
  * }} Updater
  * @typedef {{ version: string, dependencies: Record<string, string> }} Manifest
  * @typedef {{ name: string, from: string, to: string }} Stale
@@ -248,6 +250,9 @@ export function realUpdater({ exec, spawn, cwd, current, fetch }) {
     // The bin on disk now, so after an install it is the new version's doctor.
     doctor: () =>
       spawn(process.execPath, [join(installOf()?.dir ?? PKG_DIR, 'bin', 'oakgreen.mjs'), 'doctor'], { cwd }),
+    // The new version's migrate, so forest.json takes the shape the new services read before they restart.
+    migrate: () =>
+      spawn(process.execPath, [join(installOf()?.dir ?? PKG_DIR, 'bin', 'oakgreen.mjs'), 'config', 'migrate'], { cwd }),
   }
 }
 
@@ -342,6 +347,14 @@ async function update({ check }, { updater, services, platform, out, sleep = def
   }
   for (const l of lines) out(`✓ ${l}\n`)
   showVersions()
+  if (updater.migrate) {
+    out('\nbringing config into the shape the new version reads: oakgreen config migrate\n')
+    const code = await updater.migrate().catch((/** @type {Error} */ err) => {
+      out(`✗ oakgreen config migrate did not run: ${err?.message ?? err}\n`)
+      return null
+    })
+    if (code !== 0) out('! oakgreen config migrate did not finish; run it, then restart the services: oakgreen start\n')
+  }
   if ((platform ?? process.platform) !== 'darwin') return { ok: true }
   let ok = true
   for (const s of SERVICES) {

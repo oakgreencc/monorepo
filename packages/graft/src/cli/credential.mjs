@@ -52,7 +52,7 @@ export async function answer(fields, { cwd = process.cwd(), env = process.env, m
   // publish: git and the API must act as the same App.
   let creds
   try {
-    creds = readAppCredentials({ owner, project: projectFor({ owner, repo, cwd, env }), env })
+    creds = readAppCredentials({ owner, repo, project: projectFor({ owner, repo, cwd, env }), env })
   } catch {
     return null // no App for this owner: not mine
   }

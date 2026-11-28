@@ -381,3 +381,28 @@ test('toolVersions: oakgreen, then every tool; a standalone copy wins over the b
     canopy: '0.0.30',
   })
 })
+
+test('after installing, the installed oakgreen config migrate runs before the services restart', async () => {
+  const { updater } = fakeUpdater()
+  let migrated = 0
+  updater.migrate = async () => {
+    migrated++
+    return 0
+  }
+  const r = await run(['update'], ports({ updater, exec: fakeLaunchctl(['cambium']).exec }))
+  assert.equal(r.code, 0, r.err)
+  assert.equal(migrated, 1)
+  assert.ok(r.out.indexOf('oakgreen config migrate') < r.out.indexOf('restarted'), 'migrate runs before the restarts')
+
+  const failing = fakeUpdater()
+  failing.updater.migrate = async () => 1
+  const f = await run(['update'], ports({ updater: failing.updater, exec: fakeLaunchctl([]).exec }))
+  assert.equal(f.code, 0)
+  assert.match(f.out, /oakgreen config migrate did not finish/)
+
+  const current = fakeUpdater({ latest: '0.0.31' })
+  let ran = 0
+  current.updater.migrate = async () => ++ran
+  await run(['update'], ports({ updater: current.updater, exec: fakeLaunchctl([]).exec }))
+  assert.equal(ran, 0, 'nothing installed: nothing to migrate')
+})

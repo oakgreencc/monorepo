@@ -37,7 +37,7 @@ Labels say where an issue is, not how it got there. For that, cambium owns one c
 
 The marker holds the attempt number, the PR, the branch, the host and start time of a running worker, the commit CI last failed on, the last failure, and a short history of outcomes. It is what makes retries informed: the next worker's prompt carries the last failure and the history, and a commit CI already rejected is never resubmitted as if it were new.
 
-When `graft.botLogin` is set, cambium trusts only markers its own App wrote, so a person or another bot cannot forge state by pasting a comment.
+When a bot login is set (`graft.botLogin`, or a project's own), cambium trusts only markers its own App wrote, so a person or another bot cannot forge state by pasting a comment.
 
 ## Losing local state costs one requeue
 

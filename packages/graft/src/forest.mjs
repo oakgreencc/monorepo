@@ -2,15 +2,18 @@
 /**
  * The machine layout every oakgreen service shares:
  *
- *   `~/.oakgreen/forest.json`     config, one section per service (`cambium`, `mycelium`, `canopy`, `graft`,
- *                                 `proxy`). `$OAKGREEN_FOREST_CONFIG_PATH` points to a different file. Never secrets.
+ *   `~/.oakgreen/forest.json`     config: a `projects` map keyed by `owner/name` (each repo's shared facts and one
+ *                                 subsection per service), then one section per service (`cambium`, `mycelium`,
+ *                                 `canopy`, `graft`, `proxy`) holding the machine-wide settings and the defaults a
+ *                                 project subsection overrides. `$OAKGREEN_FOREST_CONFIG_PATH` points to a different
+ *                                 file. Never secrets: a project names a key in `~/.oakgreen/env` (`{ "env": "KEY" }`).
  *   `~/.oakgreen/env`             secrets: `KEY=value` lines, mode 0600.
  *   `~/.oakgreen/<service>/`      each service's state, and its logs under `logs/`.
  *
  * Precedence, in every service: flag > environment variable > forest.json > default.
  *
- * cambium, canopy, graft and mycelium are published alone, so each carries this file; oakgreen's tests keep the
- * copies identical. Edit one, then copy it over the others.
+ * The one home of forest.json's schema: cambium, canopy, mycelium and oakgreen import it as `@oakgreencc/graft/forest`.
+ * graft has no dependencies of its own, so depending on it costs the others nothing.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -23,6 +26,17 @@ export const FOREST_PATH_ENV = 'OAKGREEN_FOREST_CONFIG_PATH'
 export const MIGRATE = 'oakgreen config migrate'
 /** The services with a section in forest.json. */
 export const SECTIONS = Object.freeze(['cambium', 'mycelium', 'canopy', 'graft', 'proxy'])
+/** The services a project entry may hold a subsection for. */
+export const PROJECT_SERVICES = Object.freeze(['cambium', 'mycelium', 'canopy'])
+/** What a project entry holds besides its service subsections: shared by every service. */
+export const PROJECT_KEYS = Object.freeze(['path', 'baseBranch', 'app'])
+/**
+ * Services that act on a project only when it has their subsection (mycelium needs its sources). The others act on
+ * every project in the map.
+ */
+export const NEEDS_SECTION = Object.freeze(['mycelium'])
+/** `owner/name`. */
+export const SLUG = /^[\w.-]+\/[\w.-]+$/
 
 /** @param {Where} [w] */
 export const homeOf = (w = {}) => w.home ?? (w.env ?? process.env).HOME ?? homedir()
@@ -156,11 +170,123 @@ export function legacyPaths(w = {}) {
 }
 
 /**
+ * Where forest.json still has the shape from before the `projects` map: each a dotted key, empty when current.
+ * @param {Record<string, any>} forest @returns {string[]}
+ */
+export function oldShapeOf(forest) {
+  const has = (/** @type {string} */ s, /** @type {string} */ k) =>
+    forest[s] && typeof forest[s] === 'object' && !Array.isArray(forest[s]) && forest[s][k] !== undefined
+  return [
+    ...(has('cambium', 'repos') ? ['cambium.repos'] : []),
+    ...(has('mycelium', 'repo') ? ['mycelium.repo'] : []),
+    ...(has('canopy', 'repos') ? ['canopy.repos'] : []),
+  ]
+}
+
+/**
+ * Refuse forest.json in the shape from before the `projects` map, naming the command that rewrites it.
+ * @param {Record<string, any>} forest
+ */
+export function assertCurrentShape(forest) {
+  const old = oldShapeOf(forest)
+  if (old.length)
+    throw new Error(
+      `forest.json lists repos the old way (${old.join(', ')}); one "projects" map keyed by owner/name holds them now. Run \`${MIGRATE}\``,
+    )
+}
+
+/**
+ * @typedef {{ env: string }} EnvRef A secret's key in `~/.oakgreen/env`.
+ * @typedef {{
+ *   slug: string, path: string | null, baseBranch: string | null, app: string | null,
+ *   section: Record<string, any> | null,
+ * }} Project
+ *   One entry of the `projects` map. `path` as written (`~` unresolved); `section`: the service's subsection, null
+ *   when the entry has none.
+ */
+
+/**
+ * The `projects` map, checked: keys are `owner/name`, entries are objects holding only {@link PROJECT_KEYS} and
+ * {@link PROJECT_SERVICES} subsections. Throws naming the entry. @param {Record<string, any>} forest
+ * @returns {Record<string, Record<string, any>>}
+ */
+export function projectsOf(forest) {
+  const map = forest.projects
+  if (map === undefined) return {}
+  if (!map || typeof map !== 'object' || Array.isArray(map))
+    throw new Error('forest.json: "projects" must be an object keyed by owner/name')
+  for (const [slug, p] of Object.entries(map)) {
+    const where = `forest.json: projects["${slug}"]`
+    if (!SLUG.test(slug)) throw new Error(`${where}: the key must be owner/name`)
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error(`${where} must be an object`)
+    for (const [k, v] of Object.entries(p)) {
+      if (PROJECT_SERVICES.includes(k)) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${where}.${k} must be an object`)
+      } else if (PROJECT_KEYS.includes(k)) {
+        if (!(v === null || (typeof v === 'string' && v)))
+          throw new Error(`${where}.${k} must be a string${k === 'app' ? ' or null' : ''}`)
+      } else
+        throw new Error(
+          `${where}.${k}: a project holds ${[...PROJECT_KEYS, ...PROJECT_SERVICES].join(', ')}; ${k} is none of them`,
+        )
+    }
+  }
+  return map
+}
+
+/**
+ * The projects one service acts on, in the map's order. A service in {@link NEEDS_SECTION} gets only the projects
+ * with its subsection; the others get every project. A project hidden from canopy (`canopy.hidden`) is still listed;
+ * canopy drops it.
+ * @param {Record<string, any>} forest @param {string} service @returns {Project[]}
+ */
+export function projectsFor(forest, service) {
+  return Object.entries(projectsOf(forest))
+    .map(([slug, p]) => ({
+      slug,
+      path: p.path ?? null,
+      baseBranch: p.baseBranch ?? null,
+      app: p.app ?? null,
+      section: p[service] ?? null,
+    }))
+    .filter((p) => p.section || !NEEDS_SECTION.includes(service))
+}
+
+/** `{ "env": "KEY" }`. @param {unknown} v @returns {v is EnvRef} */
+export const isEnvRef = (v) =>
+  !!v &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  Object.keys(v).length === 1 &&
+  typeof (/** @type {any} */ (v).env) === 'string' &&
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(/** @type {any} */ (v).env)
+
+/**
+ * A project's secret: its `{ "env": "KEY" }` ref read from `values` (`~/.oakgreen/env`, under the environment), else
+ * the machine-wide `fallback` key. A literal in forest.json, a malformed ref, or a named key that is not set throws,
+ * naming the project and the key. Null when nothing is named and the fallback is unset.
+ * @param {{ slug: string, service: string, name: string, ref: unknown, fallback: string,
+ *   values: Record<string, string | undefined> }} o
+ * @returns {string | null}
+ */
+export function secretOf({ slug, service, name, ref, fallback, values }) {
+  const where = `forest.json: projects["${slug}"].${service}.${name}`
+  if (ref === undefined || ref === null) return values[fallback] || null
+  if (typeof ref === 'string' || typeof ref === 'number')
+    throw new Error(`${where} is a credential; put it in ~/.oakgreen/env and name its key: { "env": "KEY" }`)
+  if (!isEnvRef(ref)) throw new Error(`${where} must be { "env": "KEY" }, a key in ~/.oakgreen/env`)
+  const v = values[ref.env]
+  if (!v) throw new Error(`${where}: ${ref.env} is not set in ~/.oakgreen/env (project ${slug})`)
+  return v
+}
+
+/**
  * Refuse to run on a machine not yet moved over: one of the service's old files is there and forest.json has no
  * section for it. @param {string} service @param {Record<string, any>} forest @param {Where} [w]
  * @param {(p: string) => boolean} [exists]
  */
 export function assertMigrated(service, forest, w = {}, exists = existsSync) {
+  assertCurrentShape(forest)
   if (forest[service] !== undefined) return
   const old = (legacyPaths(w)[service] ?? []).filter((p) => exists(p))
   if (old.length)

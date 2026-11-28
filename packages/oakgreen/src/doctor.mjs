@@ -1,7 +1,7 @@
 // @ts-check
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { envFilePath, legacyPaths, MIGRATE } from '@oakgreencc/mycelium/forest'
+import { envFilePath, legacyPaths, MIGRATE, oldShapeOf } from '@oakgreencc/graft/forest'
 import { LABEL_GUIDE_PATH } from './label-guide.mjs'
 import {
   QUEUE_LABELS,
@@ -29,6 +29,7 @@ import {
  *   runTool: (tool: import('./tools.mjs').Tool, args: string[], opts?: { cwd?: string }) => Promise<import('./tools.mjs').Result>,
  *   github: import('./github.mjs').GithubClient,
  *   which: (name: string) => string | null,
+ *   myceliumProjects?: { slug: string, env: import('./stack.mjs').Env }[],
  * }} Context
  */
 
@@ -126,8 +127,8 @@ export async function runDoctor(ctx) {
   const beat = heartbeatFreshness(heartbeatPath(cambium.config, ctx.home), ctx.now)
   checks.push(check('cambium heartbeat', beat.ok, beat.detail, 'cambium start --once, or check the launchd agent'))
 
-  checks.push(...(await labelChecks(ctx, cambium.config)))
-  checks.push(...myceliumChecks(ctx.env))
+  checks.push(...(await labelChecks(ctx, cambium.forest)))
+  checks.push(...myceliumChecks(ctx.env, ctx.myceliumProjects ?? []))
 
   const root = gitRoot(ctx.cwd)
   for (const tool of /** @type {const} */ (['canker', 'deadwood'])) {
@@ -187,6 +188,21 @@ export function machineChecks(ctx, file, forest) {
       `chmod 600 ${envFile}`,
     ),
     check('old paths', old.length === 0, old.length ? `still there: ${old.join(', ')}` : 'none left', MIGRATE),
+    ...(forest.forest
+      ? (() => {
+          const shape = oldShapeOf(forest.forest)
+          return [
+            check(
+              'forest.json shape',
+              shape.length === 0,
+              shape.length
+                ? `repos listed the old way (${shape.join(', ')}); every service refuses it until it is one "projects" map`
+                : 'one "projects" map',
+              MIGRATE,
+            ),
+          ]
+        })()
+      : []),
   ]
 }
 
@@ -212,16 +228,16 @@ async function cambiumStatusCheck(ctx, configured, configFile) {
   return check('cambium status', ok, detail, 'start the daemon: cambium install, then launchctl bootstrap')
 }
 
-/** @param {Context} ctx @param {any} config @returns {Promise<Check[]>} */
-async function labelChecks(ctx, config) {
-  const repos = configuredRepos({ repo: ctx.repo, config, env: ctx.env })
+/** @param {Context} ctx @param {Record<string, any> | null} forest @returns {Promise<Check[]>} */
+async function labelChecks(ctx, forest) {
+  const repos = configuredRepos({ repo: ctx.repo, forest })
   if (!repos.length) {
     return [
       check(
         'queue labels',
         false,
         'no repository configured',
-        'pass --repo owner/name or add repos to the cambium config',
+        'pass --repo owner/name or add your repos to forest.json\'s "projects" map',
       ),
     ]
   }
@@ -244,13 +260,21 @@ async function labelChecks(ctx, config) {
   )
 }
 
-/** @param {import('./stack.mjs').Env} env @returns {Check[]} */
-function myceliumChecks(env) {
-  const sources = myceliumSources(env)
-  if (!sources.length) return [check('mycelium', true, 'no source enabled', '', false)]
-  return sources.map(({ source, missing }) =>
+/**
+ * Each project's enabled mycelium sources, checked for the settings they lack. With no project (no `mycelium`
+ * subsection in forest.json's `projects`), a source the machine-wide settings enable has no repo to file into.
+ * @param {import('./stack.mjs').Env} env @param {{ slug: string, env: import('./stack.mjs').Env }[]} projects
+ * @returns {Check[]}
+ */
+function myceliumChecks(env, projects) {
+  const NO_PROJECT = 'a project with a "mycelium" subsection in forest.json\'s "projects"'
+  const each = projects.length
+    ? projects.flatMap((p) => myceliumSources(p.env).map((s) => ({ ...s, name: `mycelium ${p.slug} ${s.source}` })))
+    : myceliumSources(env).map((s) => ({ ...s, name: `mycelium ${s.source}`, missing: [...s.missing, NO_PROJECT] }))
+  if (!each.length) return [check('mycelium', true, 'no source enabled', '', false)]
+  return each.map(({ name, missing }) =>
     check(
-      `mycelium ${source}`,
+      name,
       missing.length === 0,
       missing.length ? `missing ${missing.join(', ')}` : 'configured',
       `set ${missing.join(', ')}`,

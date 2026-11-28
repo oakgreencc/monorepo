@@ -221,7 +221,7 @@ export async function setupProject(argv, deps = {}) {
     let client
     let slug = null
     try {
-      slug = readAppCredentials({ owner, project: ctx.config, env: ctx.env }).slug
+      slug = readAppCredentials({ owner, repo, project: ctx.config, env: ctx.env }).slug
     } catch {
       slug = null
     }

@@ -24,7 +24,7 @@
  */
 import { inbox as sharedInbox, outbox as sharedOutbox } from '@oakgreencc/mycelium/broker'
 import { Ask } from './ask.mjs'
-import { capsFor } from './config.mjs'
+import { botLoginOf, capsFor } from './config.mjs'
 import { advance } from './graph/index.mjs'
 import {
   decide,
@@ -420,7 +420,7 @@ const after = (a, b) => {
 export function githubChannel(deps, slug, issue, { answerers, ignored }) {
   const comments = issue.comments ?? []
   const allowed = new Set(answerers.map((a) => a.toLowerCase()))
-  const bot = deps.config.graft.botLogin?.toLowerCase() ?? null
+  const bot = botLoginOf(deps.config, slug)?.toLowerCase() ?? null
   return {
     /** @param {unknown} msg @param {DecideState} s */
     async post(msg, s) {

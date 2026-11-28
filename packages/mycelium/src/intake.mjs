@@ -144,9 +144,9 @@ export function commentBody(e, fp) {
  * a comment links its span to the traceparent of the issue it lands on.
  *
  * @param {GithubClient} github
- * @param {{ tracer?: import('@opentelemetry/api').Tracer }} [opts]
+ * @param {{ tracer?: import('@opentelemetry/api').Tracer, repo?: string | null }} [opts] `repo`: named on each span
  */
-export function createIntake(github, { tracer = NO_TRACING.tracer } = {}) {
+export function createIntake(github, { tracer = NO_TRACING.tracer, repo = null } = {}) {
   /** @type {Map<string, { number: number, link: import('@opentelemetry/api').SpanContext | null }> | null} */
   let index = null
   const load = async () => {
@@ -188,6 +188,7 @@ export function createIntake(github, { tracer = NO_TRACING.tracer } = {}) {
         'mycelium.external_id': a.externalId,
         'mycelium.fingerprint': a.fingerprint,
         'mycelium.action': a.action,
+        ...(repo ? { 'mycelium.repo': repo } : {}),
       },
     })
     try {

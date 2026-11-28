@@ -16,7 +16,7 @@ import { createServer, request } from 'node:http'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertMigrated, forestPath, readForest, sectionOf, serviceDir } from '@oakgreencc/mycelium/forest'
+import { assertMigrated, forestPath, readForest, sectionOf, serviceDir } from '@oakgreencc/graft/forest'
 
 export const LABEL = 'com.oakgreencc.proxy'
 export const DEFAULT_PORT = 80

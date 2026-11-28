@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -29,7 +29,7 @@ const asc = () => ascSource({ fetch: ascFetch().fetch, config: /** @type {any} *
 const tmp = () => mkdtempSync(join(tmpdir(), 'mycelium-'))
 const ctx = (/** @type {any} */ github, /** @type {string} */ path) => ({
   intake: createIntake(github),
-  state: fileState(path),
+  state: fileState(path).project('o/r'),
   now: NOW,
   backfillMs: 48 * 3_600_000,
 })
@@ -40,7 +40,10 @@ test('restart: the cursor file means a second process files nothing again', asyn
   const path = join(dir, 'state.json')
   const gh = fakeGithub()
   assert.deepEqual(await pass(asc(), ctx(gh.client, path)), { source: 'asc', created: 3, commented: 0, skipped: 0 })
-  assert.equal(JSON.parse(readFileSync(path, 'utf8')).cursors.asc.ids[0], '00000000-aaaa-4000-8000-000000000004')
+  assert.equal(
+    JSON.parse(readFileSync(path, 'utf8')).projects['o/r'].cursors.asc.ids[0],
+    '00000000-aaaa-4000-8000-000000000004',
+  )
   assert.deepEqual(await pass(asc(), ctx(gh.client, path)), { source: 'asc', created: 0, commented: 0, skipped: 0 })
   assert.equal(gh.state.issues.length, 3)
   assert.equal(gh.state.comments.length, 0)
@@ -130,4 +133,62 @@ test('run: each source on its own interval; a failing one is reported and does n
   })
   assert.deepEqual(passes, ['fast@0', 'slow@0', 'fast@10', 'fast@20', 'slow@25', 'fast@30', 'fast@40'])
   assert.ok(report.includes('slow: boom'))
+})
+
+test('run: two projects from one process, each filing into its own repo, with its own cursors and dedupe', async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true }))
+  const statePath = join(dir, 'state.json')
+  /** @type {Record<string, ReturnType<typeof fakeGithub>>} */
+  const ghs = { 'acme/one': fakeGithub(), 'acme/two': fakeGithub() }
+  const projects = [
+    { slug: 'acme/one', env: { ...env, MYCELIUM_REPO: 'acme/one' } },
+    { slug: 'acme/two', env: { ...env, MYCELIUM_ASC_APP_ID: '1000000002', MYCELIUM_REPO: 'acme/two' } },
+  ]
+  /** @type {string[]} */
+  const lines = []
+  const once = async () => {
+    const stop = new AbortController()
+    return main(['run', '--state', statePath], {
+      env,
+      projects,
+      github: (slug) => ghs[slug].client,
+      fetch: ascFetch().fetch,
+      now: () => NOW,
+      signal: stop.signal,
+      sleep: async () => stop.abort(),
+      out: () => {},
+      err: (l) => lines.push(l),
+      writeStatus: () => {},
+      home: dir,
+    })
+  }
+  assert.equal(await once(), 0)
+  const one = ghs['acme/one'].state.issues.length
+  assert.ok(one > 0, 'the first project filed its reviews')
+  assert.equal(ghs['acme/two'].state.issues.length, one, 'the second filed the same reviews into its own repo')
+  const saved = JSON.parse(readFileSync(statePath, 'utf8'))
+  assert.deepEqual(Object.keys(saved.projects).sort(), ['acme/one', 'acme/two'], 'one cursor file, keyed by project')
+  assert.ok(saved.projects['acme/one'].cursors.asc && saved.projects['acme/two'].cursors.asc)
+  assert.ok(
+    lines.some((l) => /acme\/two asc: \d+ created/.test(l)),
+    'reports name the project',
+  )
+  assert.equal(await once(), 0)
+  assert.equal(ghs['acme/one'].state.issues.length, one, 'a restart files nothing again in either repo')
+  assert.equal(ghs['acme/two'].state.issues.length, one)
+})
+
+test('fileState: the flat cursors of a file from before projects become the one served project’s', async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true }))
+  const path = join(dir, 'state.json')
+  writeFileSync(path, JSON.stringify({ cursors: { asc: { at: 1, ids: ['x'] } } }))
+  assert.equal(fileState(path).project('o/r').get('asc'), null, 'no project named: left alone')
+  const store = fileState(path, { adopt: 'o/r' })
+  assert.deepEqual(store.project('o/r').get('asc'), { at: 1, ids: ['x'] })
+  store.project('o/r').set('play', { at: 2, ids: [] })
+  const saved = JSON.parse(readFileSync(path, 'utf8'))
+  assert.equal(saved.cursors, undefined)
+  assert.deepEqual(Object.keys(saved.projects['o/r'].cursors), ['asc', 'play'])
 })

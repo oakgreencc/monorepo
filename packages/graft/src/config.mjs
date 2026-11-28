@@ -10,8 +10,9 @@
  *                                   an agent cannot loosen the policy it runs under
  *                                   without a human's grant and a code-owner review.
  *
- *   forest.json → `graft`           the MACHINE's identity: which GitHub App acts
- *   (`~/.oakgreen/forest.json`)      for which owner (forest.mjs). App keys live in
+ *   forest.json → `graft`,          the MACHINE's identity: which GitHub App acts
+ *   and `projects[slug].app`        for which repo, then owner (forest.mjs). App keys live in
+ *   (`~/.oakgreen/forest.json`)
  *                                   `$GRAFT_HOME/apps/<slug>/` (`~/.oakgreen/graft`
  *                                   by default), 0600. Never tracked. The only key
  *                                   material an agent session ever holds is the
@@ -23,7 +24,15 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertMigrated, forestPath, oakgreenDir, readForest, sectionOf } from './forest.mjs'
+import {
+  assertCurrentShape,
+  assertMigrated,
+  forestPath,
+  oakgreenDir,
+  projectsOf,
+  readForest,
+  sectionOf,
+} from './forest.mjs'
 
 /** The project file, at the repository root. */
 export const PROJECT_FILE = '.graft.json'
@@ -228,34 +237,42 @@ export function graftHome(env = process.env) {
 }
 
 /**
- * `owners` maps a GitHub owner (user or org login, lowercased) to an App slug.
+ * `owners` maps a GitHub owner (user or org login, lowercased) to an App slug. `apps` maps a repo (`owner/name`,
+ * lowercased) to the App forest.json's `projects[slug].app` names for it.
  *
- * @typedef {{ defaultApp?: string | null, owners?: Record<string, string> }} UserConfig
+ * @typedef {{ defaultApp?: string | null, owners?: Record<string, string>, apps?: Record<string, string> }} UserConfig
  */
 
 /**
- * The machine settings: forest.json's `graft` section (`$OAKGREEN_FOREST_CONFIG_PATH` names another file). Without
- * `$GRAFT_HOME`, a machine still holding `~/.config/graft` and no section is refused (run `oakgreen config migrate`).
+ * The machine settings: forest.json's `graft` section, and each project's `app` from its `projects` map
+ * (`$OAKGREEN_FOREST_CONFIG_PATH` names another file). A forest.json in the old shape is refused, and so, without
+ * `$GRAFT_HOME`, is a machine still holding `~/.config/graft` and no section (run `oakgreen config migrate`).
  * @returns {UserConfig}
  */
 export function loadUserConfig(env = process.env) {
   const { forest } = readForest(forestPath(undefined, { env }))
   if (!env.GRAFT_HOME) assertMigrated('graft', forest, { env })
-  return /** @type {UserConfig} */ (sectionOf(forest, 'graft'))
+  else assertCurrentShape(forest)
+  /** @type {Record<string, string>} */
+  const apps = {}
+  for (const [slug, p] of Object.entries(projectsOf(forest))) if (p.app) apps[slug.toLowerCase()] = p.app
+  const section = /** @type {UserConfig} */ (sectionOf(forest, 'graft'))
+  return Object.keys(apps).length ? { ...section, apps } : section
 }
 
 /**
- * Which App acts for `owner`: the environment, then the project's pin, then the
- * owner map, then the machine default. `null` when nothing names one — the
+ * Which App acts for `owner/repo`: the environment, then the repo policy's pin, then forest.json's
+ * `projects[owner/repo].app`, then the owner map, then the machine default. `null` when nothing names one — the
  * credential helper reads that as "not mine" and stays silent.
  *
- * @param {{ owner?: string, project?: { app?: string | null } | null, user?: UserConfig, env?: NodeJS.ProcessEnv }} input
+ * @param {{ owner?: string, repo?: string, project?: { app?: string | null } | null, user?: UserConfig, env?: NodeJS.ProcessEnv }} input
  */
-export function appFor({ owner, project, user = {}, env = process.env }) {
+export function appFor({ owner, repo, project, user = {}, env = process.env }) {
   if (env.GRAFT_APP) return env.GRAFT_APP
   if (project?.app) return project.app
+  const byRepo = owner && repo ? user.apps?.[`${owner}/${repo}`.toLowerCase()] : undefined
   const byOwner = owner ? user.owners?.[owner.toLowerCase()] : undefined
-  return byOwner ?? user.defaultApp ?? null
+  return byRepo ?? byOwner ?? user.defaultApp ?? null
 }
 
 /** `{ owner, repo }` from a github.com remote URL, or `null`. */

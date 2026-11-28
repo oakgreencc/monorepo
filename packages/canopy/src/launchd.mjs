@@ -1,7 +1,7 @@
 // @ts-check
 /** The launchd agent for `canopy`: KeepAlive restarts it whenever it exits, so `oakgreen restart` picks up new code. */
 import { join } from 'node:path'
-import { FOREST_PATH_ENV, serviceDir } from './forest.mjs'
+import { FOREST_PATH_ENV, serviceDir } from '@oakgreencc/graft/forest'
 
 export const LABEL = 'com.oakgreencc.canopy'
 

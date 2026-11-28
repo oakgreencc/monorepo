@@ -8,13 +8,13 @@ Node ≥ 22; the only dependencies are OpenTelemetry's (see [Tracing](#tracing))
 
 ```sh
 mycelium poll <discord|asc|testflight|play|vitals|device-logs> [--dry-run]   # one pass over one source
-mycelium run [--dry-run]                       # every configured source, each on its own interval, then the notifier and the broker
+mycelium run [--dry-run]                       # every project's configured sources, each on its own interval, then the notifiers and the broker
 mycelium notify [--dry-run]                    # one notifier pass (see Notify)
 mycelium broker                                # one broker pass (see Broker)
 mycelium install [--dry-run]                   # write the launchd agent for `run`
 ```
 
-As a service: write the settings to `~/.oakgreen/forest.json` and the credentials to `~/.oakgreen/env` (see [Configuration](#configuration)), check them with `mycelium poll <source> --dry-run`, then `oakgreen start mycelium`. That writes the agent on first use (`com.oakgreencc.mycelium`, `KeepAlive`, `mycelium run`) and starts it; `oakgreen stop|restart mycelium` and `oakgreen services` manage it from there. `mycelium install` refuses when no source is configured or `MYCELIUM_REPO` is missing, since launchd would restart a process that exits at once. The plist holds only `PATH` (captured at install; `graft` must be on it), `HOME` and an explicit `OAKGREEN_FOREST_CONFIG_PATH`, never settings or credentials. Its log is `~/.oakgreen/mycelium/logs/mycelium.log`: a `mycelium up:` line at start (repository, sources, notify channels), then one timestamped tally line per pass and one JSON line per issue filed or reporter answered.
+As a service: write each project's settings to `~/.oakgreen/forest.json` and the credentials to `~/.oakgreen/env` (see [Configuration](#configuration)), check them with `mycelium poll <source> --dry-run`, then `oakgreen start mycelium`. That writes the agent on first use (`com.oakgreencc.mycelium`, `KeepAlive`, `mycelium run`) and starts it; `oakgreen stop|restart mycelium` and `oakgreen services` manage it from there. `mycelium install` refuses when no project has a `mycelium` subsection or none configures a source, since launchd would restart a process that exits at once. The plist holds only `PATH` (captured at install; `graft` must be on it), `HOME` and an explicit `OAKGREEN_FOREST_CONFIG_PATH`, never settings or credentials. Its log is `~/.oakgreen/mycelium/logs/mycelium.log`: a `mycelium up:` line at start per project (repository, sources, notify channels) and one for the broker, then one timestamped tally line per pass and one JSON line per issue filed or reporter answered.
 
 `--dry-run` prints one JSON line per envelope with the planned action (`create` with title/body/labels, or `comment` with the issue number) and writes nothing: no GitHub writes, no cursor moves. Without a repository it plans against no open intents.
 
@@ -99,7 +99,7 @@ Prod uses the read-only `log-reader` principal (SeKtor's `SEKTOR_LOG_READER_USER
 
 ## State
 
-One cursor per source in `$MYCELIUM_STATE`, else `~/.oakgreen/mycelium/state.json`. The cursor moves after each envelope is filed, so a crash re-reads at most the one in flight. With no cursor, a source starts `MYCELIUM_BACKFILL_HOURS` (default 24) back.
+One cursor per source per project, in one file: `$MYCELIUM_STATE`, else `~/.oakgreen/mycelium/state.json`, shaped `{ "projects": { "<owner/name>": { "cursors": { … } } } }`. A file from before projects holds one flat `cursors`; when `run` serves only one project they become its cursors, otherwise they are left alone. The cursor moves after each envelope is filed, so a crash re-reads at most the one in flight. With no cursor, a source starts `MYCELIUM_BACKFILL_HOURS` (default 24) back.
 
 ## Status file
 
@@ -107,11 +107,17 @@ One cursor per source in `$MYCELIUM_STATE`, else `~/.oakgreen/mycelium/state.jso
 
 ```js
 {
-  version: 1, pid, host, repo, startedAt, updatedAt, stoppedAt,  // stoppedAt null while running
-  sources: [{ name, configured, needs, target, intervalMs, last, nextAt }],  // every source, configured or not
-  notify: { channels, intervalMs, last, nextAt } | null,
+  version: 2, pid, host, startedAt, updatedAt, stoppedAt,  // stoppedAt null while running
+  projects: {
+    '<owner/name>': {
+      sources: [{ name, configured, needs, target, intervalMs, last, nextAt }],  // every source, configured or not
+      notify: { channels, intervalMs, last, nextAt } | null,
+    },
+  },
 }
 ```
+
+One file for every project `run` serves, keyed by project.
 
 `needs` is what an unconfigured source lacks (`not configured; set …`). `target` is what a configured one reads: `2 channels, 1 forum`, `app <id>`, the Play package, or `<stage> · bug reports[ and crashes] · <api host>`; never a token, key or password. `last` is `{ at, ms, ok, created, commented, skipped }` after a good pass, `{ at, ms, ok: false, error }` after a failed one (`message` instead of the tally for `notify`), `null` before the first. `nextAt` is when the next pass is due, `null` once stopped. A status file that cannot be written never stops intake.
 
@@ -140,21 +146,36 @@ The bot needs View Channel, Read Message History, Send Messages, Create Public T
 
 ## Configuration
 
-Three places, highest first:
+mycelium serves every project in `~/.oakgreen/forest.json`'s `projects` map (`$OAKGREEN_FOREST_CONFIG_PATH` names another file) that has a `mycelium` subsection; a project without one is skipped. Each files into its own repo, the project's key. One `run` serves them all: one Discord client and guild, each project's own channels (a message routes by its channel), and per project its own cursors, dedupe and notifier. `--repo <owner/name>` narrows any verb to one project.
 
-1. The environment.
-2. `~/.oakgreen/env`: credentials, as `KEY=value` lines with the variable names below (`#` comments, values bare or quoted). Mode `0600`. Shared with the rest of the stack.
-3. The `mycelium` section of `~/.oakgreen/forest.json` (`$OAKGREEN_FOREST_CONFIG_PATH` names another file): everything that is not a credential, in camelCase without the prefix. `"repo"` is `MYCELIUM_REPO`, `"discordChannels"` is `MYCELIUM_DISCORD_CHANNELS`. Values are strings, numbers or booleans; a list joins with commas.
+Settings are the variables below, in camelCase without the prefix in forest.json: `"discordChannels"` is `MYCELIUM_DISCORD_CHANNELS`. Values are strings, numbers or booleans; a list joins with commas.
+
+- **A project's subsection** holds where its intake comes from: `discordChannels`, `discordNotify`, `ascAppId`, `playPackage`, `playKeyPath`, `devicelogApi`, `devicelogClientId`, `devicelogPoolId`, `devicelogStage`, `devicelogCrashes`, and may override an interval (`ascIntervalS`, …). The Discord token and guild are machine-wide and refused here.
+- **The `mycelium` section** holds the machine-wide settings: `discordGuild`, `decisionsChannel`, `state`, `status`, `brokerDb`, `brokerIntervalS`, `backfillHours`, `notifyIntervalS` and the `<source>IntervalS` defaults. A project's setting there (or the old `repo`) is refused, naming `oakgreen config migrate`.
+- **Machine-wide**, highest first: the environment, then `~/.oakgreen/env`, then the `mycelium` section. A project's subsection wins over all three for its own settings; the environment's project settings never reach a project.
+- **Credentials** (marked † below) live in `~/.oakgreen/env` (`KEY=value` lines, `#` comments, values bare or quoted, mode `0600`, shared with the rest of the stack). A project names its own key with `{ "env": "KEY" }`; with none named, the machine-wide variable (`MYCELIUM_ASC_KEY_P8`) is used. A named key that is not set is an error naming the project and the key. A literal credential in `forest.json` is refused, and so is a key mycelium does not know.
 
 ```json
-{ "mycelium": { "repo": "owner/name", "discordChannels": ["123", "forum:456"], "discordGuild": "789" } }
+{
+  "projects": {
+    "owner/app": {
+      "mycelium": {
+        "discordChannels": ["123", "forum:456"],
+        "ascAppId": "1000000001",
+        "ascKeyP8": { "env": "APP_ASC_KEY_P8" }
+      }
+    },
+    "owner/other": { "mycelium": { "playPackage": "com.owner.other" } }
+  },
+  "mycelium": { "discordGuild": "789", "backfillHours": 24 }
+}
 ```
 
-A credential (marked † below) in `forest.json` is refused, and so is a key mycelium does not know. A source with missing settings is skipped by `run` and refused by `poll`. With no `mycelium` section while an old `~/.mycelium` (or `$XDG_STATE_HOME/mycelium`) is still there, mycelium exits 1 and names `oakgreen config migrate`.
+A source with missing settings is skipped by `run` and refused by `poll`. With no `mycelium` section while an old `~/.mycelium` (or `$XDG_STATE_HOME/mycelium`) is still there, or with repos listed the old way (`mycelium.repo`, `cambium.repos`, `canopy.repos`), mycelium exits 1 and names `oakgreen config migrate`.
 
 | variable                                                     | meaning                                                                                                                               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `MYCELIUM_REPO`                                              | `owner/name` that receives intents (or `--repo`)                                                                                      |
+| `MYCELIUM_REPO`                                              | set by mycelium to the project's key; read from the environment only when there is no forest.json project (or `--repo`)               |
 | `MYCELIUM_STATUS`                                            | status file, default `~/.oakgreen/mycelium/status.json` (see [Status file](#status-file))                                             |
 | `MYCELIUM_STATE`                                             | cursor file (or `--state`)                                                                                                            |
 | `MYCELIUM_BACKFILL_HOURS`                                    | first-run window, default 24                                                                                                          |

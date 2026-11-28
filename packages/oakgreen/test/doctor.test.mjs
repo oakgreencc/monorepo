@@ -16,7 +16,7 @@ const beat = (/** @type {number} */ agoS) =>
 
 function healthy() {
   const home = tempDir({
-    '.oakgreen/forest.json': JSON.stringify({ cambium: { repos: [{ slug: 'o/r', path: '/x' }] } }),
+    '.oakgreen/forest.json': JSON.stringify({ projects: { 'o/r': { path: '/x' } }, cambium: {} }),
     '.oakgreen/cambium/state.json': beat(10),
   })
   const cwd = tempDir({
@@ -48,6 +48,7 @@ test('a healthy machine passes every check and exits 0', async () => {
     'forest.json',
     'env file',
     'old paths',
+    'forest.json shape',
     'cambium config',
     'cambium status',
     'cambium heartbeat',
@@ -99,7 +100,10 @@ test('failures print ✗ with a fix hint and exit 1', async () => {
   assert.match(by['cambium heartbeat'].detail, /600s ago/)
   assert.match(by['queue labels o/r'].detail, /missing q:human q:promote running why:budget why:reject why:approve/)
   assert.equal(by['queue labels o/r'].fix, 'oakgreen setup --repo o/r')
-  assert.deepEqual(by['mycelium discord'].fix, 'set MYCELIUM_DISCORD_CHANNELS, MYCELIUM_REPO')
+  assert.deepEqual(
+    by['mycelium discord'].fix,
+    'set MYCELIUM_DISCORD_CHANNELS, a project with a "mycelium" subsection in forest.json\'s "projects"',
+  )
   assert.equal(by['canker config'].required, false)
   assert.equal(gh.created.length, 0)
 
@@ -146,7 +150,7 @@ test('no configured repository is a failed label check', async () => {
 test('--config and $OAKGREEN_FOREST_CONFIG_PATH choose forest.json', async () => {
   const { ports } = healthy()
   const dir = tempDir({
-    'c.json': JSON.stringify({ cambium: { repos: [{ slug: 'a/b' }], paths: { home: '/nowhere' } } }),
+    'c.json': JSON.stringify({ projects: { 'a/b': {} }, cambium: { paths: { home: '/nowhere' } } }),
   })
   const gh = fakeGithub({ 'a/b': ALL_LABELS.slice() })
   const viaEnv = await run(['doctor', '--json'], {
@@ -190,7 +194,7 @@ test('env file: missing passes; 0600 passes; anything looser fails with a chmod 
 test('old paths: any pre-forest file left fails, pointing at oakgreen config migrate', async () => {
   const { ports } = healthy()
   for (const old of ['.cambium/state.json', '.mycelium/env', '.config/graft/config.json', '.oakgreen/proxy.json']) {
-    const home = tempDir({ [old]: '{}', '.oakgreen/forest.json': '{"cambium":{"repos":[]}}' })
+    const home = tempDir({ [old]: '{}', '.oakgreen/forest.json': '{"cambium":{}}' })
     const r = await run(['doctor', '--json'], { ...ports, home })
     const c = checkOf(r, 'old paths')
     assert.equal(c.ok, false, old)
@@ -204,4 +208,32 @@ test('satisfies handles the >= ranges the stack declares', () => {
   assert.ok(satisfies('v23.1.0', '>=22.13'))
   assert.ok(!satisfies('22.12.9', '>=22.13'))
   assert.ok(!satisfies('22.0.0', '^22'))
+})
+
+test('forest.json shape: repos listed the old way fail, pointing at oakgreen config migrate', async () => {
+  const { ports } = healthy()
+  writeFileSync(
+    join(ports.home, '.oakgreen', 'forest.json'),
+    JSON.stringify({ cambium: { repos: [{ slug: 'o/r', path: '/x' }] }, mycelium: { repo: 'o/r' } }),
+  )
+  const r = await run(['doctor', '--json'], ports)
+  const c = checkOf(r, 'forest.json shape')
+  assert.equal(c.ok, false)
+  assert.match(c.detail, /cambium\.repos, mycelium\.repo/)
+  assert.equal(c.fix, 'oakgreen config migrate')
+  assert.equal(r.code, 1)
+})
+
+test('mycelium: each project with a mycelium subsection is checked on its own', async () => {
+  const { ports } = healthy()
+  writeFileSync(
+    join(ports.home, '.oakgreen', 'forest.json'),
+    JSON.stringify({
+      projects: { 'o/r': { path: '/x', mycelium: { discordChannels: ['1'] } }, 'o/s': { mycelium: { ascAppId: '1' } } },
+      cambium: {},
+    }),
+  )
+  const r = await run(['doctor', '--json'], { ...ports, env: { MYCELIUM_DISCORD_TOKEN: 't' } })
+  assert.equal(checkOf(r, 'mycelium o/r discord').ok, true)
+  assert.match(checkOf(r, 'mycelium o/s asc').detail, /missing MYCELIUM_ASC_KEY_ID/)
 })

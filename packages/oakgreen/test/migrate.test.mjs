@@ -153,12 +153,16 @@ test('moves every file under ~/.oakgreen unchanged, folds config into forest.jso
   const forestText = readFileSync(join(home, '.oakgreen/forest.json'), 'utf8')
   const forest = JSON.parse(forestText)
   assert.deepEqual(forest.cambium, {
-    repos: [{ slug: 'o/r', path: '~/src/r' }],
     tickSeconds: 10,
     paths: { home: '~/.oakgreen/cambium', logs: '~/.oakgreen/cambium/logs' },
   })
-  assert.deepEqual(forest.mycelium, { repo: 'o/r', discordChannels: '1,forum:2' })
-  assert.deepEqual(forest.canopy, { port: 4400, repos: ['a/b', 'c/d'] })
+  assert.deepEqual(forest.projects, {
+    'o/r': { path: '~/src/r', mycelium: { discordChannels: '1,forum:2' }, canopy: { hidden: true } },
+    'a/b': {},
+    'c/d': {},
+  })
+  assert.deepEqual(forest.mycelium, {})
+  assert.deepEqual(forest.canopy, { port: 4400 })
   assert.deepEqual(forest.graft, { defaultApp: 'acme', owners: { acme: 'acme' } })
   assert.deepEqual(forest.proxy, { routes: { grafana: 3000 } })
   assert.doesNotMatch(forestText, /s3cret|PRIVATE KEY|TOKEN/)
@@ -236,9 +240,99 @@ test('canopyFlags: serve flags from an old plist become the canopy section', () 
   assert.deepEqual(canopyFlags(plist(['/n', '/b'])), {})
 })
 
-test('the forest.mjs each service carries is one file', () => {
-  const text = (/** @type {string} */ pkg) =>
-    readFileSync(new URL(`../../${pkg}/src/forest.mjs`, import.meta.url), 'utf8')
-  for (const pkg of ['cambium', 'canopy', 'graft'])
-    assert.equal(text(pkg), text('mycelium'), `${pkg}/src/forest.mjs differs from mycelium's; copy it over`)
+test('one forest schema module: no service carries its own forest.mjs', () => {
+  for (const pkg of ['cambium', 'canopy', 'mycelium'])
+    assert.ok(
+      !existsSync(new URL(`../../${pkg}/src/forest.mjs`, import.meta.url)),
+      `${pkg} imports @oakgreencc/graft/forest`,
+    )
+  assert.ok(existsSync(new URL('../../graft/src/forest.mjs', import.meta.url)))
+})
+
+/** A machine already on ~/.oakgreen whose forest.json still lists repos the old way. */
+const stepOneMachine = () =>
+  tempDir({
+    '.oakgreen/forest.json': JSON.stringify({
+      cambium: {
+        engine: 'graph',
+        repos: [
+          { slug: 'acme/one', path: '~/one', baseBranch: 'develop', merge: 'green', watch: ['release.yml'] },
+          { slug: 'acme/two', path: '~/two' },
+        ],
+        graft: { app: 'clock' },
+      },
+      mycelium: {
+        repo: 'acme/one',
+        discordChannels: ['1'],
+        ascAppId: '9',
+        discordGuild: 'g',
+        backfillHours: 12,
+        state: '~/.mycelium/state.json',
+      },
+      graft: { defaultApp: 'acme-bot', owners: { acme: 'acme-bot' } },
+      proxy: { routes: {} },
+    }),
+  })
+
+test('the old forest.json shape: --dry-run prints the rewrite; the run writes the projects map; again changes nothing', async () => {
+  const home = stepOneMachine()
+  const before = snapshot(home)
+  const dry = await migrate(home, ['--dry-run'])
+  assert.equal(dry.code, 0, dry.out)
+  assert.match(dry.out, /reshape .*forest\.json: cambium\.repos → projects \(acme\/one, acme\/two\)/)
+  assert.match(
+    dry.out,
+    /reshape .*forest\.json: mycelium\.repo and discordChannels, ascAppId → projects\["acme\/one"\]\.mycelium/,
+  )
+  assert.match(dry.out, /repath .*mycelium\.state: ~\/\.mycelium\/state\.json → ~\/\.oakgreen\/mycelium\/state\.json/)
+  assert.match(dry.out, /would read:\n {2}\{\n {4}"cambium"/)
+  assert.deepEqual(snapshot(home), before, 'a dry run changes nothing')
+
+  const r = await migrate(home, [], ['cambium', 'mycelium'])
+  assert.equal(r.code, 0, `${r.out}: reshaping moves no file, so running services do not stop it`)
+  const forest = JSON.parse(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8'))
+  assert.deepEqual(forest.projects, {
+    'acme/one': {
+      path: '~/one',
+      baseBranch: 'develop',
+      cambium: { merge: 'green', watch: ['release.yml'] },
+      mycelium: { discordChannels: ['1'], ascAppId: '9' },
+    },
+    'acme/two': { path: '~/two' },
+  })
+  assert.deepEqual(forest.cambium, { engine: 'graph', graft: { app: 'clock' } })
+  assert.deepEqual(forest.mycelium, { discordGuild: 'g', backfillHours: 12, state: '~/.oakgreen/mycelium/state.json' })
+  assert.deepEqual(forest.graft, { defaultApp: 'acme-bot', owners: { acme: 'acme-bot' } }, 'graft keeps its owners')
+  const text = JSON.stringify(forest)
+  assert.equal((text.match(/acme\/one/g) ?? []).length, 1, 'no section repeats a slug')
+
+  const after = snapshot(home)
+  const again = await migrate(home)
+  assert.equal(again.code, 0)
+  assert.match(again.out, /Nothing to migrate/)
+  assert.deepEqual(snapshot(home), after, 're-running changes nothing')
+})
+
+test('a mycelium path under its old directories is repathed, also in a section migrated before', async () => {
+  const home = tempDir({
+    '.oakgreen/forest.json': JSON.stringify({
+      projects: { 'o/r': { mycelium: { playKeyPath: '~/.local/state/mycelium/play.json' } } },
+      mycelium: { state: '~/.mycelium/state.json', status: '/elsewhere/status.json' },
+    }),
+  })
+  const r = await migrate(home)
+  assert.equal(r.code, 0, r.out)
+  const forest = JSON.parse(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8'))
+  assert.equal(forest.mycelium.state, '~/.oakgreen/mycelium/state.json')
+  assert.equal(forest.mycelium.status, '/elsewhere/status.json', 'a path elsewhere is left alone')
+  assert.equal(forest.projects['o/r'].mycelium.playKeyPath, '~/.oakgreen/mycelium/play.json')
+})
+
+test('reshape: mycelium sources with no repo to move to are a conflict, and nothing changes', async () => {
+  const home = tempDir({ '.oakgreen/forest.json': JSON.stringify({ mycelium: { ascAppId: '1' } }) })
+  const before = snapshot(home)
+  const r = await migrate(home)
+  assert.equal(r.code, 1)
+  assert.match(r.out, /mycelium\.ascAppId: mycelium names no repo/)
+  assert.deepEqual(snapshot(home), before)
 })

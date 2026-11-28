@@ -1,11 +1,12 @@
 // @ts-check
 /**
- * cambium's config: the `cambium` section of forest.json (forest.mjs). Every field is optional except `repos`;
- * `loadConfig` merges the section over {@link defaults} and resolves `~` in paths.
+ * cambium's config: the `cambium` section of forest.json (`@oakgreencc/graft/forest`), and its repos from the
+ * `projects` map: every project with a `path` or a `cambium` subsection. Every field is optional; `loadConfig` merges
+ * the section over {@link defaults}, derives `repos` and resolves `~` in paths.
  */
 import { homedir, hostname } from 'node:os'
 import { join, resolve } from 'node:path'
-import { assertMigrated, forestPath, readForest, sectionOf } from './forest.mjs'
+import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '@oakgreencc/graft/forest'
 
 /**
  * @typedef {{
@@ -29,7 +30,12 @@ import { assertMigrated, forestPath, readForest, sectionOf } from './forest.mjs'
  * @typedef {{
  *   slug: string, path: string, baseBranch: string, release: RepoRelease, merge: MergePolicy,
  *   requiredCheck: string | null, phases: RepoPhases, watch: Watch[], decide?: DecideConfig,
+ *   app: string | null, botLogin: string | null,
  * }} Repo
+ *   One `projects` entry of forest.json: `slug` is its key, `path`, `baseBranch` and `app` its shared facts, the rest
+ *   its `cambium` subsection. `app` (default: the top-level `graft.app` for cambium's own graft calls,
+ *   `worker.graftApp` for its workers): the GitHub App that acts for this repo. `botLogin` (default: the top-level
+ *   `graft.botLogin`): that App's bot login, whose markers count.
  *   `requiredCheck` (default `ci`): the check whose runs on `baseBranch` say whether the base is green (see
  *   base-health.mjs); `null` turns the red-base gate and repair off for the repo. `phases`: per-phase overrides of
  *   `wallClockMinutes` and `maxTurns` for this repo's workers ({@link capsFor}). `watch`: workflows whose latest
@@ -234,12 +240,57 @@ function repoWatch(slug, raw, baseBranch) {
  */
 export function capsFor(config, slug, phase) {
   const base = config.phases[/** @type {'task'} */ (phase)] ?? config.phases.task
-  const over = config.repos.find((r) => r.slug === slug)?.phases?.[/** @type {'task'} */ (phase)]
+  const over = config.repos?.find((r) => r.slug === slug)?.phases?.[/** @type {'task'} */ (phase)]
   return over ? { ...base, ...over } : base
 }
 
+/** The GitHub App cambium's own graft calls act as for `slug`: the project's `app`, else `graft.app`. @param {Config} config @param {string} slug */
+export const graftAppOf = (config, slug) => config.repos?.find((r) => r.slug === slug)?.app ?? config.graft.app
+
+/** The App a worker on `slug` acts as: the project's `app`, else `worker.graftApp`. @param {Config} config @param {string} slug */
+export const workerAppOf = (config, slug) => config.repos?.find((r) => r.slug === slug)?.app ?? config.worker.graftApp
+
+/** The bot login whose markers count on `slug`: the project's, else `graft.botLogin`. @param {Config} config @param {string} slug */
+export const botLoginOf = (config, slug) =>
+  config.repos?.find((r) => r.slug === slug)?.botLogin ?? config.graft.botLogin
+
+/** What a project's `cambium` subsection may set. */
+export const PROJECT_CAMBIUM_KEYS = Object.freeze([
+  'merge',
+  'requiredCheck',
+  'watch',
+  'release',
+  'phases',
+  'decide',
+  'botLogin',
+])
+
 /**
- * @param {any} raw the parsed file
+ * cambium's repos from forest.json's `projects` map: every project with a `path` or a `cambium` subsection, as the
+ * `repos` entries {@link resolveConfig} reads. @param {Record<string, any>} forest @returns {any[]}
+ */
+export function reposOf(forest) {
+  return projectsFor(forest, 'cambium')
+    .filter((p) => p.path || p.section)
+    .map((p) => {
+      for (const k of Object.keys(p.section ?? {}))
+        if (!PROJECT_CAMBIUM_KEYS.includes(k))
+          throw new Error(
+            `projects["${p.slug}"].cambium.${k}: a project's cambium subsection sets ${PROJECT_CAMBIUM_KEYS.join(', ')}`,
+          )
+      if (!p.path) throw new Error(`projects["${p.slug}"] needs "path" (a local clone) for cambium`)
+      return {
+        slug: p.slug,
+        path: p.path,
+        ...(p.baseBranch ? { baseBranch: p.baseBranch } : {}),
+        ...(p.app ? { app: p.app } : {}),
+        ...p.section,
+      }
+    })
+}
+
+/**
+ * @param {any} raw the `cambium` section, with `repos` derived from the projects map ({@link reposOf})
  * @returns {Config}
  */
 export function resolveConfig(raw = {}) {
@@ -290,6 +341,9 @@ export function resolveConfig(raw = {}) {
     const watch = repoWatch(r.slug, r.watch, baseBranch)
     const decide =
       r.decide === undefined ? undefined : decideConfig(`repo ${r.slug} decide`, merge2(config.decide, r.decide))
+    for (const k of /** @type {const} */ (['app', 'botLogin']))
+      if (!(r[k] == null || (typeof r[k] === 'string' && r[k])))
+        throw new Error(`config: repo ${r.slug} ${k} must be a string or null`)
     return {
       slug: r.slug,
       path: untilde(r.path),
@@ -300,6 +354,8 @@ export function resolveConfig(raw = {}) {
       phases,
       watch,
       ...(decide ? { decide } : {}),
+      app: r.app ?? null,
+      botLogin: r.botLogin ?? null,
     }
   })
   for (const k of /** @type {const} */ (['mergeStallMinutes', 'watchEveryMinutes']))
@@ -433,15 +489,16 @@ export function applyReload(live, next) {
 }
 
 /**
- * forest.json's `cambium` section, resolved. No file: the defaults. Throws when the file does not parse, when the
- * section is invalid, and on a machine still holding `~/.cambium` with no section (run `oakgreen config migrate`).
+ * forest.json's `cambium` section, with its repos from the `projects` map, resolved. No file: the defaults. Throws
+ * when the file does not parse, when the section or a project is invalid, on forest.json in the old shape (a
+ * `cambium.repos` list), and on a machine still holding `~/.cambium` with no section (run `oakgreen config migrate`).
  * @param {string} path @param {Record<string, string | undefined>} [env]
  */
 export function loadConfig(path, env = process.env) {
   const { forest } = readForest(path)
   assertMigrated('cambium', forest, { env })
   try {
-    return resolveConfig(sectionOf(forest, 'cambium'))
+    return resolveConfig({ ...sectionOf(forest, 'cambium'), repos: reposOf(forest) })
   } catch (err) {
     throw new Error(`${path}: ${/** @type {Error} */ (err).message}`)
   }

@@ -40,5 +40,8 @@
   },
   "nx": {
     "name": "canopy"
+  },
+  "dependencies": {
+    "@oakgreencc/graft": "workspace:*"
   }
 }

@@ -37,14 +37,16 @@ export async function run(argv) {
   const all = sub ? argv : []
   let owner = flag(all, '--org') ?? flag(all, '--owner')
   let project = null
+  /** @type {string | undefined} */
+  let repo
   try {
     const ctx = resolveContext(contextOptions(all))
     project = ctx.config
-    owner = owner ?? (ctx.root ? ctx.repo().owner : null)
+    if (ctx.root && !owner) ({ owner, repo } = ctx.repo())
   } catch {
     // Not in a repo, or no origin: setup app will ask for the owner.
   }
-  const app = appFor({ owner: owner ?? undefined, project, user: loadUserConfig() })
+  const app = appFor({ owner: owner ?? undefined, repo, project, user: loadUserConfig() })
   if (!app || has(all, '--new-app')) {
     const ownerFlags = owner && !flag(all, '--org') && !flag(all, '--owner') ? ['--owner', owner] : []
     await setupApp([...all, ...ownerFlags])

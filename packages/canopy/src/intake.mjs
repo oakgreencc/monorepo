@@ -1,12 +1,12 @@
 // @ts-check
 /**
  * mycelium's intake sources, as `mycelium run` records them in its status file (mycelium's README, Status file:
- * `version: 1`), joined with what its `mycelium.intake` spans say it filed. canopy imports nothing of mycelium and never
+ * `version: 2`, one entry per project), joined with what its `mycelium.intake` spans say it filed. canopy imports nothing of mycelium and never
  * opens its settings file: the status file names what each source reads, never its credentials.
  */
 import { readFile } from 'node:fs/promises'
 
-export const SUPPORTED_INTAKE_VERSION = 1
+export const SUPPORTED_INTAKE_VERSION = 2
 /** A source counts as overdue once its next pass is this late, or one interval late if that is longer. */
 export const OVERDUE_GRACE_MS = 2 * 60_000
 const DAY_MS = 24 * 3_600_000
@@ -83,10 +83,19 @@ export function judgeIntake(raw, { path = '', now = Date.now() } = {}) {
       data: null,
     }
   const stopped = Boolean(str(doc.stoppedAt))
-  const sources = arr(doc.sources)
-    .filter((s) => str(s?.name))
+  const entries = Object.entries(doc.projects && typeof doc.projects === 'object' ? doc.projects : {}).filter(
+    ([, p]) => p && typeof p === 'object',
+  )
+  const repos = entries.map(([slug]) => slug)
+  const sources = entries
+    .flatMap(([project, p]) =>
+      arr(p.sources)
+        .filter((s) => str(s?.name))
+        .map((s) => ({ ...s, project })),
+    )
     .map((s) => {
       const src = {
+        project: String(s.project),
         name: String(s.name),
         configured: s.configured === true,
         needs: str(s.needs),
@@ -100,16 +109,23 @@ export function judgeIntake(raw, { path = '', now = Date.now() } = {}) {
   const on = sources.filter((s) => s.configured)
   // Every configured source overdue: the process is gone without saying so (killed, or the machine slept).
   const quiet = !stopped && on.length > 0 && on.every((s) => s.state === 'overdue')
-  const n = doc.notify
-  const notify =
-    n && typeof n === 'object'
-      ? {
-          channels: arr(n.channels).filter((c) => typeof c === 'string'),
-          intervalMs: num(n.intervalMs),
-          last: lastOf(n.last),
-          nextAt: str(n.nextAt),
-        }
-      : null
+  // One notifier per project; the page shows them as one: every channel, the worst last pass.
+  const notifiers = entries
+    .map(([, p]) => p.notify)
+    .filter((n) => n && typeof n === 'object')
+    .map((n) => ({
+      channels: arr(n.channels).filter((c) => typeof c === 'string'),
+      intervalMs: num(n.intervalMs),
+      last: lastOf(n.last),
+      nextAt: str(n.nextAt),
+    }))
+  const notify = notifiers.length
+    ? {
+        ...notifiers[0],
+        channels: [...new Set(notifiers.flatMap((n) => n.channels))],
+        last: notifiers.map((n) => n.last).find((l) => l && !l.ok) ?? notifiers[0].last,
+      }
+    : null
   const updated = time(doc.updatedAt)
   return {
     status: 'ok',
@@ -124,7 +140,7 @@ export function judgeIntake(raw, { path = '', now = Date.now() } = {}) {
       version: doc.version,
       pid: num(doc.pid),
       host: str(doc.host),
-      repo: str(doc.repo),
+      repos,
       startedAt: str(doc.startedAt),
       updatedAt: str(doc.updatedAt),
       ageMs: updated === null ? null : Math.max(0, now - updated),
@@ -181,7 +197,7 @@ export async function readIntake(path, { now = Date.now(), read = (p) => readFil
 export function intakeActivity(traces, now) {
   /** @type {Record<string, { day: { created: number, commented: number, failed: number }, week: { created: number, commented: number, failed: number }, lastAt: number | null }>} */
   const bySource = {}
-  /** @type {{ at: number, source: string, action: string | null, issue: number | null, externalId: string | null, failed: boolean, traceId: string }[]} */
+  /** @type {{ at: number, repo: string | null, source: string, action: string | null, issue: number | null, externalId: string | null, failed: boolean, traceId: string }[]} */
   const filings = []
   for (const [traceId, spans] of traces)
     for (const sp of spans) {
@@ -193,6 +209,7 @@ export function intakeActivity(traces, now) {
       const issue = Number(sp.attrs['mycelium.issue.number'])
       filings.push({
         at: sp.end,
+        repo: str(sp.attrs['mycelium.repo']),
         source,
         action,
         issue: Number.isInteger(issue) && issue > 0 ? issue : null,

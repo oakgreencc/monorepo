@@ -1,11 +1,12 @@
 // @ts-check
 import { existsSync } from 'node:fs'
-import { envFilePath, writeAtomic } from '@oakgreencc/mycelium/forest'
+import { envFilePath, writeAtomic } from '@oakgreencc/graft/forest'
 import { DEFAULT_PRIORITY_LABELS, writeLabelGuide } from './label-guide.mjs'
 import {
   QUEUE_LABELS,
   cambiumSkeleton,
   configuredRepos,
+  projectSkeleton,
   forestConfigPath,
   gitRoot,
   myceliumSources,
@@ -24,6 +25,7 @@ import {
  *   exec: import('./tools.mjs').Exec,
  *   github: import('./github.mjs').GithubClient,
  *   print: (line: string) => void,
+ *   myceliumProjects?: { slug: string, env: import('./stack.mjs').Env }[],
  * }} Context
  */
 
@@ -34,8 +36,8 @@ async function originSlug(ctx) {
 }
 
 /**
- * Idempotent: creates only what is missing. Never rewrites an existing file, except to add the `cambium` section to
- * forest.json (other sections kept) and the label-guide pointer block to the repo's CLAUDE.md or AGENTS.md. Creates an
+ * Idempotent: creates only what is missing. Never rewrites an existing file, except to add the `cambium` section and
+ * this repo's `projects` entry to forest.json (other sections kept) and the label-guide pointer block to the repo's CLAUDE.md or AGENTS.md. Creates an
  * empty `~/.oakgreen/env` (0600) for secrets.
  *
  * @param {Context} ctx
@@ -50,20 +52,34 @@ export async function runSetup(ctx) {
   const file = forestConfigPath(ctx)
   const existing = readForestFile(file)
   let config = existing.config
+  /** @type {Record<string, any>} */
+  let forest = existing.forest ?? {}
   if (existing.error) {
     print(`! ${file} is not a JSON object (${existing.error}); left as is`)
     ok = false
-  } else if (existing.present) {
-    print(`= "cambium" section in ${file} exists; left as is`)
   } else {
-    const slug = ctx.repo ?? ctx.env.MYCELIUM_REPO ?? (await originSlug(ctx))
-    config = cambiumSkeleton(slug ?? 'OWNER/NAME', gitRoot(ctx.cwd) ?? ctx.cwd)
-    if (!slug) steps.push(`Set cambium.repos[0].slug in ${file}`)
-    if (dryRun) print(`+ would write the "cambium" section of ${file}`)
-    else {
-      writeAtomic(file, `${JSON.stringify({ ...(existing.forest ?? {}), cambium: config }, null, 2)}\n`)
-      print(`+ wrote the "cambium" section of ${file}`)
-      created.push(file)
+    const slug = ctx.repo ?? (await originSlug(ctx))
+    const projects = forest.projects && typeof forest.projects === 'object' ? forest.projects : {}
+    const addProject = slug && !(slug in projects)
+    if (existing.present) print(`= "cambium" section in ${file} exists; left as is`)
+    else config = cambiumSkeleton()
+    if (!slug && !Object.keys(projects).length)
+      steps.push(`Add your repo to ${file}: "projects": { "owner/name": { "path": "<its clone>" } }`)
+    if (!existing.present || addProject) {
+      forest = {
+        ...forest,
+        ...(addProject ? { projects: { ...projects, [slug]: projectSkeleton(gitRoot(ctx.cwd) ?? ctx.cwd) } } : {}),
+        cambium: config,
+      }
+      const what = [!existing.present && 'the "cambium" section', addProject && `projects["${slug}"]`]
+        .filter(Boolean)
+        .join(' and ')
+      if (dryRun) print(`+ would write ${what} of ${file}`)
+      else {
+        writeAtomic(file, `${JSON.stringify(forest, null, 2)}\n`)
+        print(`+ wrote ${what} of ${file}`)
+        created.push(file)
+      }
     }
   }
   const envFile = envFilePath({ home: ctx.home, env: ctx.env })
@@ -76,7 +92,7 @@ export async function runSetup(ctx) {
     }
   }
 
-  const repos = configuredRepos({ repo: ctx.repo, config, env: ctx.env }).filter((r) => r !== 'OWNER/NAME')
+  const repos = configuredRepos({ repo: ctx.repo, forest })
   if (!repos.length) steps.push('Re-run `oakgreen setup --repo owner/name` to create the queue labels')
   for (const repo of repos) {
     try {
@@ -110,12 +126,12 @@ export async function runSetup(ctx) {
 
   steps.push(
     'Create the GitHub Apps (cambium and workers) and install them on the repo: graft setup app',
-    `Set cambium.graft.app, cambium.graft.botLogin and cambium.worker.graftApp in ${file}`,
+    `Name the App in ${file}: each project's "app" (or cambium.graft.app, cambium.graft.botLogin and cambium.worker.graftApp for every repo)`,
     'Start the services: oakgreen start (installs the launchd agents on first run)',
   )
-  if (!myceliumSources(ctx.env).length)
+  if (!ctx.myceliumProjects?.length && !myceliumSources(ctx.env).length)
     steps.push(
-      `Optional: mycelium settings in the "mycelium" section of ${file}, credentials in ${envFile} (see the mycelium README), then: oakgreen start mycelium`,
+      `Optional: a project's mycelium settings in projects["owner/name"].mycelium of ${file}, credentials in ${envFile} (see the mycelium README), then: oakgreen start mycelium`,
     )
   print('\nRemaining human steps:')
   for (const [i, s] of steps.entries()) print(`  ${i + 1}. ${s}`)

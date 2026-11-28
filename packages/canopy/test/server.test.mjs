@@ -175,11 +175,12 @@ test('hostnameOf strips port and brackets', () => {
 
 test('resolveSettings: --state, then canopy.state, then cambium paths.heartbeat, then paths.home, then ~/.oakgreen/cambium', () => {
   const files = /** @type {Record<string, string>} */ ({
-    '/c/hb.json': JSON.stringify({ cambium: { paths: { heartbeat: '~/x/state.json' }, repos: [{ slug: REPO }] } }),
+    '/c/hb.json': JSON.stringify({ projects: { [REPO]: {} }, cambium: { paths: { heartbeat: '~/x/state.json' } } }),
     '/c/home.json': JSON.stringify({ cambium: { paths: { home: '/srv/cambium' } } }),
     '/c/own.json': JSON.stringify({
-      canopy: { state: '/own/state.json', repos: ['c/d'] },
-      cambium: { paths: { heartbeat: '/hb.json' }, repos: [{ slug: REPO }] },
+      projects: { [REPO]: { canopy: { hidden: true } }, 'c/d': { mycelium: { discordChannels: ['1'] } } },
+      canopy: { state: '/own/state.json' },
+      cambium: { paths: { heartbeat: '/hb.json' } },
     }),
   })
   const read = (/** @type {string} */ p) => {
@@ -194,7 +195,7 @@ test('resolveSettings: --state, then canopy.state, then cambium paths.heartbeat,
   assert.equal(resolveSettings({ config: '/c/home.json' }, deps).statePath, '/srv/cambium/state.json')
   const own = resolveSettings({ config: '/c/own.json' }, deps)
   assert.equal(own.statePath, '/own/state.json', "canopy's own section beats cambium's")
-  assert.deepEqual(own.repos, ['c/d'])
+  assert.deepEqual(own.repos, ['c/d'], 'every project but a hidden one, with a canopy subsection or not')
   assert.equal(resolveSettings({ state: '/s.json', config: '/c/own.json' }, deps).statePath, '/s.json')
   const dflt = resolveSettings({}, deps)
   assert.equal(dflt.statePath, '/home/me/.oakgreen/cambium/state.json')
@@ -311,9 +312,10 @@ test('buildState: the deeplink setting shapes each Open link; empty hides them',
   assert.equal(off.decideLink, null)
 })
 
-test('resolveSettings: briefs live under the cambium home; repo paths come from its config', () => {
+test('resolveSettings: briefs live under the cambium home; repo paths come from the projects map', () => {
   const cfg = JSON.stringify({
-    cambium: { paths: { home: '~/cam' }, repos: [{ slug: REPO, path: '~/src/mono' }, { slug: 'a/b' }] },
+    projects: { [REPO]: { path: '~/src/mono' }, 'a/b': {} },
+    cambium: { paths: { home: '~/cam' } },
   })
   const s = resolveSettings({ config: '/c.json' }, { env: {}, home: '/h', read: () => cfg })
   assert.equal(s.briefs.dir, '/h/cam/briefs')

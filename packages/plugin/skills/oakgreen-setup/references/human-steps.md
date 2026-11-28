@@ -34,7 +34,7 @@ or step by step: `! graft setup app` (the App; `--manual` registers an App they 
 
 Afterwards they commit the files `graft setup project` wrote, the normal human way, and restart any Claude Code session open in that repo (its git env and hooks load at session start).
 
-Check: `graft doctor` exits 0, and its lines include `App credentials (<slug>)` and `App installed on <owner/name>`. Note the slug: cambium's config needs it (`graft.app`, `graft.botLogin` = `<slug>[bot]`, `worker.graftApp`).
+Check: `graft doctor` exits 0, and its lines include `App credentials (<slug>)` and `App installed on <owner/name>`. Note the slug: the repo's project in `forest.json` needs it (`"app": "<slug>"`, `"cambium": { "botLogin": "<slug>[bot]" }`).
 
 A second App for workers is optional: the same steps with `graft setup app --name <name>`; check that `graft doctor` with `GRAFT_APP=<name>` passes.
 
@@ -58,7 +58,7 @@ MYCELIUM_DISCORD_TOKEN=...
 ! chmod 600 ~/.oakgreen/env
 ```
 
-The settings that are not credentials go in the `mycelium` section of `~/.oakgreen/forest.json`, which you may write (show the diff, ask): `{ "repo": "owner/name", "discordChannels": ["123", "forum:456"], "discordGuild": "789" }`. The credentials (`MYCELIUM_DISCORD_TOKEN`, `MYCELIUM_ASC_KEY_ID`, `MYCELIUM_ASC_ISSUER_ID`, `MYCELIUM_ASC_KEY_P8`, `MYCELIUM_PLAY_KEY_JSON`, `MYCELIUM_DEVICELOG_USER`, `_PASSWORD`, `_TOTP_SECRET`) never go there; mycelium refuses them in `forest.json`.
+The settings that are not credentials go in `~/.oakgreen/forest.json`, which you may write (show the diff, ask): the repo's sources in its project's `mycelium` subsection, the guild machine-wide: `{ "projects": { "owner/name": { "mycelium": { "discordChannels": ["123", "forum:456"] } } }, "mycelium": { "discordGuild": "789" } }`. The credentials (`MYCELIUM_DISCORD_TOKEN`, `MYCELIUM_ASC_KEY_ID`, `MYCELIUM_ASC_ISSUER_ID`, `MYCELIUM_ASC_KEY_P8`, `MYCELIUM_PLAY_KEY_JSON`, `MYCELIUM_DEVICELOG_USER`, `_PASSWORD`, `_TOTP_SECRET`) never go there; mycelium refuses them in `forest.json`. A second project with its own keys names them in its subsection (`"ascKeyP8": { "env": "OTHER_ASC_KEY_P8" }`, the human adding `OTHER_ASC_KEY_P8=…` to `~/.oakgreen/env`); without a name the `MYCELIUM_*` key serves every project. The Discord token is one, machine-wide.
 
 Check, without printing values:
 

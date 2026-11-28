@@ -5,7 +5,7 @@ sidebar:
   order: 10
 ---
 
-mycelium needs graft set up for the receiving repository, and that repository needs the queue labels (`oakgreen setup --repo owner/name`).
+mycelium needs graft set up for each receiving repository, and each needs the queue labels (`oakgreen setup --repo owner/name`). One `mycelium run` serves every repository that has a `mycelium` subsection in the `projects` map of `~/.oakgreen/forest.json`.
 
 1. Create credentials for each source in its own console:
 
@@ -27,19 +27,22 @@ mycelium needs graft set up for the receiving repository, and that repository ne
    chmod 600 ~/.oakgreen/env
    ```
 
-3. Put everything else in the `mycelium` section of `~/.oakgreen/forest.json`:
+3. Put the rest in `~/.oakgreen/forest.json`: where each repository's intake comes from in its project's `mycelium` subsection, the Discord server in the top-level `mycelium` section:
 
    ```json
    {
-     "mycelium": {
-       "repo": "owner/name",
-       "discordChannels": ["123456", "forum:789012"],
-       "discordGuild": "345678"
-     }
+     "projects": {
+       "owner/name": {
+         "mycelium": { "discordChannels": ["123456", "forum:789012"], "ascAppId": "1234567890" }
+       }
+     },
+     "mycelium": { "discordGuild": "345678" }
    }
    ```
 
-   `forum:<id>` marks a forum channel, which also needs `discordGuild`. Every setting, and which ones are credentials: [mycelium reference](/reference/mycelium/).
+   `forum:<id>` marks a forum channel, which also needs `discordGuild`. One Discord bot and server serve every project; each message files into the repository whose channels it came from. Every setting, and which ones are credentials: [mycelium reference](/reference/mycelium/).
+
+   When two projects need different credentials of one kind (two App Store keys, say), put each in `~/.oakgreen/env` under its own name and point the project at it: `"ascKeyP8": { "env": "OTHER_ASC_KEY_P8" }`. A project that names none uses the `MYCELIUM_*` key.
 
 4. Preview each source. This plans issues and writes nothing:
 
@@ -53,11 +56,11 @@ mycelium needs graft set up for the receiving repository, and that repository ne
    oakgreen start mycelium
    ```
 
-6. Check: `oakgreen doctor` shows a passing `mycelium <source>` line per source, and `~/.oakgreen/mycelium/logs/mycelium.log` starts with a `mycelium up:` line naming the repository and sources.
+6. Check: `oakgreen doctor` shows a passing `mycelium <source>` line per source, and `~/.oakgreen/mycelium/logs/mycelium.log` starts with one `mycelium up:` line per repository, naming its sources.
 
 ## Answer reporters on Discord
 
-Set `"discordNotify": true` in the `mycelium` section, then `oakgreen restart mycelium`. Reporters get one message when their issue is filed and one when it closes.
+Set `"discordNotify": true` in the project's `mycelium` subsection, then `oakgreen restart mycelium`. Reporters get one message when their issue is filed and one when it closes.
 
 ## Collect test-track feedback from Play
 

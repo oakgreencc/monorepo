@@ -1141,7 +1141,7 @@ function intakeFigures(s, d, act, on, now) {
   if (!act) day = h('div', { class: 'fig fig-day' }, h('h3', {}, 'Filed, last 24 hours'),
     h('p', { class: 'fig-sub', style: 'margin:0' }, s.traces && s.traces.status !== 'ok' ? s.traces.message : 'Tracing is off, so there are no filings to count. mycelium records each one when OTEL_EXPORTER_OTLP_ENDPOINT is set.'))
   else {
-    const rows = on.map((x) => ({ name: x.name, c: (act.bySource[x.name] || {}).day || { created: 0, commented: 0, failed: 0 } }))
+    const rows = [...new Set(on.map((x) => x.name))].map((name) => ({ name, c: (act.bySource[name] || {}).day || { created: 0, commented: 0, failed: 0 } }))
     const sum = (k) => rows.reduce((n, r) => n + r.c[k], 0)
     const max = Math.max(1, ...rows.map((r) => r.c.created + r.c.commented))
     day = h('div', { class: 'fig fig-day' },
@@ -1156,7 +1156,7 @@ function intakeFigures(s, d, act, on, now) {
   const waiting = s.github.columns.intake.length
   const into = h('div', { class: 'fig fig-into' },
     h('h3', {}, 'Files into'),
-    d.repo ? h('p', { class: 'into-repo' }, link('https://github.com/' + d.repo + '/issues?q=is%3Aopen+label%3Aq%3Aintake', d.repo)) : h('p', { class: 'warn' }, 'no repository set (MYCELIUM_REPO)'),
+    d.repos.length ? h('p', { class: 'into-repo' }, d.repos.map((r, i) => [i ? ' · ' : '', link('https://github.com/' + r + '/issues?q=is%3Aopen+label%3Aq%3Aintake', r)])) : h('p', { class: 'warn' }, 'no project has a mycelium subsection in forest.json'),
     h('p', { class: 'fig-sub' }, 'as ', h('span', { class: 'mono' }, 'q:intake'), ' · ',
       h('button', { type: 'button', class: 'linkish', 'data-go': 'queue' }, plural(waiting, 'issue', 'issues') + ' awaiting triage')),
     h('p', { class: 'fig-sub' }, d.notify
@@ -1166,6 +1166,7 @@ function intakeFigures(s, d, act, on, now) {
 }
 
 function sourcesSection(act, on, off, now) {
+  const multi = new Set(on.concat(off).map((x) => x.project)).size > 1
   const filed = (name, w) => {
     if (!act) return h('span', { class: 'faint' }, '–')
     const c = (act.bySource[name] || {})[w]
@@ -1183,7 +1184,7 @@ function sourcesSection(act, on, off, now) {
       : h('span', { title: x.nextAt }, next > 0 ? 'in ' + dur(next) : 'due now')
     // data-k labels each cell when the row stacks on a phone, where the header row is hidden.
     return [h('tr', { class: 'src-row' },
-      h('td', { class: 'c-name' }, h('span', { class: 'dot ' + tone }), srcName(x.name)),
+      h('td', { class: 'c-name' }, h('span', { class: 'dot ' + tone }), srcName(x.name), multi && x.project ? h('span', { class: 'faint' }, ' · ' + x.project) : null),
       h('td', { class: 'c-reads wrap' }, x.target ? [x.target, h('span', { class: 'faint' }, ' · ')] : null, h('span', { class: 'muted' }, SOURCE_READS[x.name] || '')),
       h('td', { class: 'c-state' }, h('span', { class: 'pill ' + tone }, word)),
       h('td', { 'data-k': 'every' }, x.intervalMs ? dur(x.intervalMs) : '–'),
@@ -1200,7 +1201,7 @@ function sourcesSection(act, on, off, now) {
     h('h2', {}, 'Configured', h('span', { class: 'n' }, on.length)),
     table,
     off.length ? [h('h3', { class: 'subhead' }, 'Not configured', h('span', { class: 'n' }, off.length)),
-      h('ul', { class: 'off-list' }, off.map((x) => h('li', {}, srcName(x.name), h('span', { class: 'mono' }, (x.needs || 'not configured').replace('not configured; set ', 'needs ')))))] : null)
+      h('ul', { class: 'off-list' }, off.map((x) => h('li', {}, srcName(x.name), multi && x.project ? h('span', { class: 'faint' }, ' · ' + x.project + ' ') : null, h('span', { class: 'mono' }, (x.needs || 'not configured').replace('not configured; set ', 'needs ')))))] : null)
 }
 
 function filingsSection(d, act, now, tr) {
@@ -1212,7 +1213,8 @@ function filingsSection(d, act, now, tr) {
     h('thead', {}, h('tr', {}, ['when', 'source', 'action', 'issue', 'external id'].map((t) => h('th', {}, t)))),
     h('tbody', {}, act.recent.map((f) => {
       const [tone, word] = f.failed ? ['err', 'failed'] : ACTION[f.action] || ['', f.action || '?']
-      const issue = f.issue ? (d.repo ? link('https://github.com/' + d.repo + '/issues/' + f.issue, '#' + f.issue) : '#' + f.issue) : h('span', { class: 'faint' }, 'no issue')
+      const repo = f.repo || (d.repos.length === 1 ? d.repos[0] : null)
+      const issue = f.issue ? (repo ? link('https://github.com/' + repo + '/issues/' + f.issue, (d.repos.length > 1 ? repo.split('/')[1] : '') + '#' + f.issue) : '#' + f.issue) : h('span', { class: 'faint' }, 'no issue')
       return h('tr', {},
         h('td', { class: 'c-when', title: new Date(f.at).toISOString() }, ago(new Date(f.at).toISOString(), now)),
         h('td', { class: 'c-src' }, SOURCE_LABEL[f.source] || f.source),
