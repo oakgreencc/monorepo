@@ -247,7 +247,7 @@ export function strandedOf(closed, open, repo) {
   for (const p of closed) {
     if (!p?.headRefName?.startsWith('agent/')) continue
     for (const n of p.closingIssuesReferences?.nodes ?? []) {
-      if (!n || n.state !== 'OPEN' || covered.has(n.number)) continue
+      if (n?.state !== 'OPEN' || covered.has(n.number)) continue
       const labels = (n.labels?.nodes ?? []).map((/** @type {any} */ l) => l.name)
       if (columnOf(labels)) continue
       covered.add(n.number)

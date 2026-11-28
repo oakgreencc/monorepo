@@ -4,6 +4,7 @@ import { facetsOf, groupOf, inboxGroups, inboxItems, inboxStats, priorityRank, v
 import { autoApproved, flameFrames, flameTree } from './flame.mjs'
 import { markdown } from './markdown.mjs'
 import { layoutGraph } from './graph-layout.mjs'
+import { liveModel } from './live.mjs'
 
 /** The oakgreen tree ring (docs' Ring.astro), stroked in currentColor so each placement sets its colour. */
 const RING =
@@ -369,7 +370,7 @@ main:has(.gx){max-width:none}
 .g-end circle{fill:var(--panel);stroke:color-mix(in oklch,var(--muted) 62%,var(--panel));stroke-width:1.25}.g-end circle+circle{fill:color-mix(in oklch,var(--muted) 62%,var(--panel));stroke:none}
 .g-node{cursor:pointer;outline:none}
 .g-node .body{fill:var(--bg);stroke:color-mix(in oklch,var(--text) 22%,var(--line));stroke-width:1;transition:stroke .15s ease-out,fill .15s ease-out}
-.g-node.wait .body{fill:color-mix(in oklch,var(--chip) 75%,var(--panel))}
+.g-node.wait .body{fill:color-mix(in srgb,var(--chip) 75%,var(--panel))}
 .g-node.start .body{fill:var(--accent-low);stroke:none}
 .g-node .nm{font:600 12px var(--mono);fill:var(--strong)}
 .g-node.start .nm{font-weight:500;font-size:11px;fill:var(--muted)}
@@ -419,11 +420,55 @@ background:var(--raised);transform:translateX(-104%);visibility:hidden;transitio
 .gx.drawer-open .gx-scrim{opacity:1;pointer-events:auto}
 .gx-legend{margin-left:0;flex-basis:100%}}
 @media (max-width:480px){.gx-head,.gx-play{padding-left:var(--s3);padding-right:var(--s3)}.gx-canvas{padding:var(--s3)}}
+/* Live tab: every graph holding work, drawn whole, packed by its natural width so small graphs share a row. The one
+   saturated thing in a panel is the node a worker is on now (Brand Green, a breathing ring, its issue numbers);
+   resting issues are quiet counts, and edges warm toward the flow hue with the last half hour's moves. */
+main:has(.lv){max-width:none}
+.lv{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
+.lv-band{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s5);padding:2px var(--s1)}
+.lv-now{margin:0;display:flex;flex-wrap:wrap;gap:2px var(--s4);color:var(--muted)}
+.lv-now b{font-size:17px;font-weight:300;color:var(--strong);margin-right:4px;letter-spacing:-.01em}
+.lv-legend .lg-live{fill:var(--accent-low);stroke:var(--brand);stroke-width:1.5}
+.lv-legend .lg-rest{fill:var(--chip);stroke:color-mix(in oklch,var(--text) 30%,var(--line))}
+.lv-legend .lg-warm{stroke:var(--flow-3);stroke-width:2.5;stroke-linecap:round;opacity:.75}
+.lv-notes{flex-basis:100%;display:grid;gap:4px;font-size:12px;color:var(--muted)}.lv-notes p{margin:0}
+.lv-grid{display:flex;flex-wrap:wrap;gap:var(--s4);align-items:stretch}
+.lv-grid>.calm{flex:1 1 100%}
+.lv-graph{flex:1 1 auto;max-width:100%;min-width:0;padding:0;display:flex;flex-direction:column;transition:border-color .4s ease-out}
+.lv-graph.on{border-color:color-mix(in srgb,var(--brand) 40%,var(--line))}
+.lv-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px var(--s3);padding:var(--s3) var(--s4) 0}
+.lv-title{margin:0;font:600 14px/1.3 var(--mono);color:var(--strong)}
+.lv-graph.on .lv-title{color:var(--label)}
+.lv-figs{display:flex;flex-wrap:wrap;gap:2px var(--s3);font-size:12px;color:var(--muted)}
+.lv-figs b{font-weight:600;color:var(--strong);margin-right:3px}
+.lv-on{display:inline-flex;align-items:baseline}.lv-on b{color:var(--label)}
+.lv-beat{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand);margin-right:6px;align-self:center}
+@media (prefers-reduced-motion:no-preference){.lv-beat{animation:sheen 2.4s ease-in-out infinite}}
+.lv-open{margin-left:auto;font-size:12px}
+.lv-about{margin:2px 0 0;padding:0 var(--s4);font-size:12px;color:var(--faint);max-width:90ch;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.lv-canvas{flex:1;display:flex;align-items:center;padding:26px var(--s4) var(--s3);overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+.lv-canvas .gx-svg{max-width:100%;height:auto;margin:0 auto}
+.lv .g-node.still .nm{fill:var(--muted)}
+.lv .g-node.warm .body{stroke:color-mix(in oklch,var(--flow-3) calc(var(--heat) * 100%),color-mix(in oklch,var(--text) 22%,var(--line)));stroke-width:calc(1px + var(--heat) * 1px)}
+.lv .g-node.live .body{fill:var(--accent-low);stroke:var(--brand);stroke-width:2}
+.lv .g-node.live .g-ring{stroke:var(--brand);stroke-width:1.5;opacity:.6}
+@media (prefers-reduced-motion:no-preference){.lv .g-node.live .g-ring{animation:lv-breathe 2.6s cubic-bezier(.16,1,.3,1) infinite}}
+@keyframes lv-breathe{0%{opacity:.75;transform:scale(1)}75%,100%{opacity:0;transform:scale(1.12,1.3)}}
+.lv .g-edge.warm{stroke:color-mix(in oklch,var(--flow-3) calc(20% + var(--heat) * 80%),color-mix(in oklch,var(--muted) 62%,var(--panel)))}
+.lv .g-badge circle{fill:var(--chip);stroke:color-mix(in oklch,var(--text) 32%,var(--line));stroke-width:1}
+.lv .g-badge text{fill:var(--strong)}
+.lv .g-badge.human circle{fill:color-mix(in srgb,var(--warn) 22%,var(--panel));stroke:var(--warn)}
+.lv-flag rect{fill:var(--brand);transition:fill .15s ease-out}.lv-flag text{font:600 10.5px var(--mono);fill:var(--on-brand);pointer-events:none}
+.lv-flag.more rect{fill:var(--accent-low)}.lv-flag.more text{fill:var(--label)}
+a.lv-flag{cursor:pointer;outline:none}a.lv-flag:hover rect{fill:var(--label)}a.lv-flag:focus-visible rect{stroke:var(--strong);stroke-width:2}
+.lv-quiet{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--s3);padding:var(--s2) var(--s1) 0;border-top:1px solid var(--line);font-size:12px}
+.lv-quiet[hidden]{display:none}
+@media (max-width:480px){.lv-head{padding:var(--s3) var(--s3) 0}.lv-about{padding:0 var(--s3)}.lv-canvas{padding:26px var(--s3) var(--s3)}}
 @media (prefers-reduced-motion:reduce){.gx-drawer,.gx.drawer-open .gx-drawer,.gx-scrim,.gx-tip,.mark,.tab,.row,.btn,.dd-btn,.icon-btn{transition:none}}
 `
 
 const JS = `
-${[inboxItems, decideStatus, decidePart, priorityRank, groupOf, inboxGroups, facetsOf, viewOf, inboxStats, markdown, autoApproved, flameTree, flameFrames, layoutGraph].map(String).join('\n')}
+${[inboxItems, decideStatus, decidePart, priorityRank, groupOf, inboxGroups, facetsOf, viewOf, inboxStats, markdown, autoApproved, flameTree, flameFrames, layoutGraph, liveModel].map(String).join('\n')}
 const $ = (id) => document.getElementById(id)
 const RING = '${RING}'
 function h(tag, attrs, ...kids) {
@@ -1598,13 +1643,13 @@ function gxBar(gf, flow, g) {
   return h('div', { class: 'gx-play' }, btn, h('span', {}, why + ' Showing every path an issue can take instead.'))
 }
 
-function gxBuild(g, layout) {
-  const defs = sv('defs', {}, sv('marker', { id: 'gx-arrow', viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: 9, markerHeight: 9, orient: 'auto-start-reverse', markerUnits: 'userSpaceOnUse' },
+function gxBuild(g, layout, pre = 'gx') {
+  const defs = sv('defs', {}, sv('marker', { id: pre + '-arrow', viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: 9, markerHeight: 9, orient: 'auto-start-reverse', markerUnits: 'userSpaceOnUse' },
     sv('path', { d: 'M1 1.5L9 5L1 8.5z', class: 'g-arrow' })))
   const edgesG = sv('g', {}), labelsG = sv('g', {}), nodesG = sv('g', {}), pulsesG = sv('g', {})
   const paths = new Map(), nodes = new Map(), ends = new Map(), labels = new Map()
   for (const e of layout.edges) {
-    const p = sv('path', { d: e.d, class: 'g-edge' + (e.back ? ' loop' : ''), 'marker-end': e.to !== null ? 'url(#gx-arrow)' : null, 'data-edge': e.id })
+    const p = sv('path', { d: e.d, class: 'g-edge' + (e.back ? ' loop' : ''), 'marker-end': e.to !== null ? 'url(#' + pre + '-arrow)' : null, 'data-edge': e.id })
     edgesG.append(p)
     paths.set(e.id, p)
     if (e.end) {
@@ -1642,7 +1687,7 @@ function gxBuild(g, layout) {
     x0 = Math.min(x0, e.label.x - hw); x1 = Math.max(x1, e.label.x + hw); y0 = Math.min(y0, e.label.y - 12); y1 = Math.max(y1, e.label.y + 12)
   }
   layout.vb = { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0) }
-  const svg = sv('svg', { class: 'gx-svg', id: 'gx-svg', width: layout.vb.w, height: layout.vb.h, viewBox: [layout.vb.x, layout.vb.y, layout.vb.w, layout.vb.h].join(' '),
+  const svg = sv('svg', { class: 'gx-svg', id: pre + '-svg', width: layout.vb.w, height: layout.vb.h, viewBox: [layout.vb.x, layout.vb.y, layout.vb.w, layout.vb.h].join(' '),
     role: 'group', 'aria-label': g.name + ' graph: ' + plural(g.nodes.length, 'node', 'nodes') + '. Each node shows its details on focus.' },
     defs, edgesG, labelsG, nodesG, pulsesG)
   return { svg, paths, nodes, ends, labels, pulsesG }
@@ -1978,7 +2023,246 @@ new ResizeObserver(() => {
   })
 }).observe($('main'))
 
-const TABS = ['inbox', 'queue', 'graphs', 'traces', 'intake', 'health']
+// Live tab. Every graph holding or moving work, drawn whole at once (liveModel says what is where). A node a worker
+// is on now is lit and carries the issue numbers; issues resting at a node are a count; edges warm with the last
+// half hour's moves and cool as it passes; moves traced between polls run along them as they land. The drawings
+// are kept across polls, so the lit node's breath never restarts. A node opens in the Graphs tab, its card pinned.
+const LV_RECENT_MS = 30 * 60000
+const LV_MIN = 0.62 // never drawn smaller than this: past it the names stop being readable, so the panel pans
+const LV_FLAGS = 3
+const lvViews = new Map()
+let lvRaf = 0
+const isoOf = (ms) => new Date(ms).toISOString()
+const issueHref = (key) => {
+  const id = traceIdx[key]
+  if (id) return { href: '#traces/' + id }
+  const [repo, n] = key.split('#')
+  return { href: 'https://github.com/' + repo + '/issues/' + n, target: '_blank', rel: 'noopener' }
+}
+
+function lvLayout(g) {
+  const main = $('main'), avail = Math.max(240, (main ? main.clientWidth : innerWidth) - 32 - 34)
+  const lr = layoutGraph(g, { dir: 'LR' })
+  if (lr.width <= avail) return lr
+  const td = layoutGraph(g, { dir: 'TD' })
+  return Math.min(1, avail / td.width) > Math.min(1, avail / lr.width) * 1.15 ? td : lr
+}
+
+function lvHead(g, lg, now) {
+  const when = lg.hourN ? plural(lg.hourN, 'move', 'moves') + ' in the last hour' : lg.lastAt ? 'last move ' + ago(isoOf(lg.lastAt), now) : 'no moves traced'
+  return h('div', { class: 'lv-top' }, h('div', { class: 'lv-head' },
+    h('h2', { class: 'lv-title', id: 'lv-t-' + g.name }, g.name),
+    h('span', { class: 'lv-figs' },
+      lg.liveN ? h('span', { class: 'lv-on' }, h('i', { class: 'lv-beat', 'aria-hidden': 'true' }), h('b', {}, lg.liveN), ' being worked') : null,
+      lg.restingN ? h('span', {}, h('b', {}, lg.restingN), ' resting') : null,
+      h('span', { class: 'faint', title: lg.lastAt ? 'Last move ' + isoOf(lg.lastAt) : null }, when)),
+    h('a', { class: 'lv-open', href: '#graphs/' + encodeURIComponent(g.name), 'data-fk': 'lv-open:' + g.name, title: 'Open ' + g.name + ' in the Graphs tab: what each node does, and the day replayed' }, 'Details')),
+    g.about ? h('p', { class: 'lv-about', title: g.about }, g.about) : null)
+}
+
+function lvFlags(x, live) {
+  const shown = live.slice(0, live.length > LV_FLAGS ? LV_FLAGS - 1 : LV_FLAGS)
+  const more = live.length - shown.length
+  const W = (t) => Math.round(t.length * 6.4 + 12)
+  const items = shown.map((w) => ['#' + w.key.split('#')[1], w]).concat(more ? [['+' + more, null]] : [])
+  const total = items.reduce((n, [t]) => n + W(t), 0) + (items.length - 1) * 4
+  const n = x.n
+  let x0 = n.cx - total / 2
+  const y = n.y - 21
+  const g = sv('g', { class: 'lv-flags' })
+  for (const [t, w] of items) {
+    const kids = [sv('rect', { x: x0, y, width: W(t), height: 16, rx: 8 }), sv('text', { x: x0 + W(t) / 2, y: y + 11.5, 'text-anchor': 'middle' }, t)]
+    if (w) {
+      const i = gxIssues.get(w.key)
+      const tip = w.key + (i && i.title && !i.orphan ? ': ' + i.title : '') + (w.attempt != null ? ' · attempt ' + w.attempt : '') + (w.startedAt ? ' · started ' + ago(w.startedAt, Date.now()) : '')
+      g.append(sv('a', { class: 'lv-flag', ...issueHref(w.key), 'aria-label': tip + (traceIdx[w.key] ? '. Open its trace' : '. Open on GitHub'), 'data-fk': 'lv-flag:' + w.key }, sv('title', {}, tip), kids))
+    } else g.append(sv('g', { class: 'lv-flag more' }, sv('title', {}, more + ' more: ' + live.slice(shown.length).map((w) => w.key).join(', ')), kids))
+    x0 += W(t) + 4
+  }
+  return g
+}
+
+// Who is where and what moved, patched into a kept drawing on every poll.
+function lvOverlay(v, lg, now) {
+  for (const [id, p] of v.paths) {
+    const t = lg.edges[id], heat = t ? Math.max(0, 1 - (now - t) / LV_RECENT_MS) : 0
+    p.classList.toggle('warm', heat > 0)
+    p.style.setProperty('--heat', heat.toFixed(3))
+    p.style.setProperty('--sw', (1.25 + 1.75 * heat).toFixed(2))
+  }
+  v.flagsG.replaceChildren()
+  for (const [id, x] of v.nodes) {
+    if (x.n.kind === 'start') continue
+    const live = lg.live[id] || [], rest = lg.resting[id] || [], t = lg.nodes[id]
+    const heat = t ? Math.max(0, 1 - (now - t) / LV_RECENT_MS) : 0
+    x.el.classList.toggle('live', live.length > 0)
+    x.el.classList.toggle('warm', heat > 0 && !live.length)
+    x.el.classList.toggle('still', !live.length && !rest.length && !heat)
+    x.el.style.setProperty('--heat', heat.toFixed(3))
+    const old = x.el.querySelector('.g-badge')
+    if (rest.length) {
+      const r = rest.length > 99 ? 12 : rest.length > 9 ? 10.5 : 9, cx = x.n.x + x.n.w - 4, cy = x.n.y + 4, human = x.n.meta && x.n.meta.startsWith('q:human')
+      const badge = sv('g', { class: 'g-badge' + (human ? ' human' : ''), 'aria-hidden': 'true' }, sv('circle', { cx, cy, r }), sv('text', { x: cx, y: cy + 3.6, 'text-anchor': 'middle' }, rest.length))
+      if (old) old.replaceWith(badge)
+      else x.el.append(badge)
+    } else if (old) old.remove()
+    if (live.length) v.flagsG.append(lvFlags(x, live))
+    const parts = [x.n.name]
+    if (live.length) parts.push(plural(live.length, 'issue', 'issues') + ' being worked here now: ' + live.map((w) => '#' + w.key.split('#')[1]).join(', '))
+    if (rest.length) parts.push(rest.length + ' resting here (last step), newest ' + rest.slice(0, 3).map((r) => '#' + r.key.split('#')[1]).join(', '))
+    if (t) parts.push('last move ' + ago(isoOf(t), now))
+    const label = parts.join(' · ')
+    x.el.setAttribute('aria-label', label + '. Open in the Graphs tab')
+    let title = x.el.querySelector(':scope > title')
+    if (!title) { title = sv('title', {}); x.el.prepend(title) }
+    title.textContent = label + '\\nClick for details in the Graphs tab'
+  }
+}
+
+function lvPulse(v, id, err) {
+  const p = v.paths.get(id)
+  const to = id.slice(id.indexOf('>') + 1)
+  const blip = () => {
+    const x = to && v.nodes.get(to)
+    if (!x || !x.ring.animate) return
+    const c = err ? 'var(--err)' : 'var(--flow-3)'
+    x.ring.animate([{ opacity: 0.9, transform: 'scale(1)', stroke: c }, { opacity: 0, transform: reducedMotion.matches ? 'scale(1)' : 'scale(1.18)', stroke: c }],
+      { duration: 700, easing: 'cubic-bezier(.16,1,.3,1)' })
+  }
+  if (!p) return blip()
+  if (reducedMotion.matches || v.pulses.length >= GX_MAX_PULSES) { gxFlash(p); return blip() }
+  const len = p.getTotalLength(), p0 = p.getPointAtLength(0)
+  const cls = err ? ' err' : ' live'
+  const tail = sv('path', { d: p.getAttribute('d'), class: 'g-pulse' + cls, 'stroke-dasharray': GX_TAIL + ' ' + (len + GX_TAIL * 2), 'stroke-dashoffset': GX_TAIL })
+  const head = sv('circle', { r: 4, class: 'g-head' + cls, cx: p0.x.toFixed(1), cy: p0.y.toFixed(1) })
+  v.pulsesG.append(tail, head)
+  v.pulses.push({ p, len, tail, head, to, err, blip, start: performance.now(), dur: Math.max(420, Math.min(1800, len / GX_SPEED)) })
+  if (!lvRaf) lvRaf = requestAnimationFrame(lvFrame)
+}
+function lvFrame(ts) {
+  lvRaf = 0
+  let any = false
+  for (const v of lvViews.values()) {
+    if (!v.svg.isConnected) { for (const u of v.pulses) { u.tail.remove(); u.head.remove() } v.pulses = []; continue }
+    v.pulses = v.pulses.filter((u) => {
+      const t = Math.min(1, (ts - u.start) / u.dur), at = easeInOut(t) * u.len
+      u.tail.setAttribute('stroke-dashoffset', (GX_TAIL - at).toFixed(1))
+      const pt = u.p.getPointAtLength(at)
+      u.head.setAttribute('cx', pt.x.toFixed(1))
+      u.head.setAttribute('cy', pt.y.toFixed(1))
+      if (t < 1) return true
+      u.tail.remove()
+      u.head.remove()
+      u.blip()
+      if (u.to && onlyEnds(v.g, u.to)) lvPulse(v, edgeId(u.to, null), u.err)
+      return false
+    })
+    if (v.pulses.length) any = true
+  }
+  if (any) lvRaf = requestAnimationFrame(lvFrame)
+}
+// Moves traced since the last poll run now, as they land.
+function lvIngest(v, gf) {
+  const moves = (gf && gf.moves) || [], latest = moves.length ? moves[moves.length - 1].at : 0
+  if (v.seen == null) { v.seen = latest; return }
+  if (!document.hidden) for (const m of moves) if (m.at > v.seen) lvPulse(v, edgeId(m.from, m.to), m.error)
+  v.seen = Math.max(v.seen, latest)
+}
+
+function lvPanel(g, lg, flow, now) {
+  const sig = JSON.stringify(g)
+  let v = lvViews.get(g.name)
+  const layout = lvLayout(g)
+  if (!v || v.sig !== sig || layout.dir !== v.layout.dir) {
+    const built = gxBuild(g, layout, 'lv-' + g.name.replace(/[^a-z0-9_-]/gi, '_'))
+    const flagsG = sv('g', { class: 'lv-flag-layer' })
+    built.svg.insertBefore(flagsG, built.pulsesG)
+    built.svg.removeAttribute('id')
+    built.svg.setAttribute('aria-labelledby', 'lv-t-' + g.name)
+    built.svg.removeAttribute('aria-label')
+    built.svg.style.minWidth = Math.round(layout.vb.w * LV_MIN) + 'px'
+    for (const x of built.nodes.values()) x.el.removeAttribute('aria-expanded')
+    const el = h('section', { class: 'lv-graph', 'data-lv': g.name, style: 'flex-basis:' + (layout.vb.w + 34) + 'px', 'aria-labelledby': 'lv-t-' + g.name },
+      lvHead(g, lg, now), h('div', { class: 'lv-canvas' }, built.svg))
+    if (v) for (const u of v.pulses) { u.tail.remove(); u.head.remove() }
+    v = { g, sig, layout, ...built, flagsG, el, pulses: [], seen: v ? v.seen : null }
+    lvViews.set(g.name, v)
+  } else {
+    v.el.querySelector(':scope > .lv-top').replaceWith(lvHead(g, lg, now))
+  }
+  v.el.classList.toggle('on', lg.liveN > 0)
+  lvOverlay(v, lg, now)
+  lvIngest(v, flow && flow.graphs[g.name])
+  return v.el
+}
+
+function lvBand(m, flow, d) {
+  const n = m.graphs.length
+  const now = h('p', { class: 'lv-now' },
+    h('span', {}, h('b', {}, m.liveN), m.liveN === 1 ? ' issue being worked' : ' issues being worked'),
+    h('span', {}, h('b', {}, m.restingN), ' resting'),
+    h('span', {}, 'across ', h('b', {}, n), n === 1 ? ' graph' : ' graphs'),
+    flow ? h('span', {}, h('b', {}, m.hourN), m.hourN === 1 ? ' move in the last hour' : ' moves in the last hour') : null)
+  const legend = h('div', { class: 'gx-legend lv-legend', 'aria-hidden': 'true' },
+    h('span', {}, sv('svg', { width: 18, height: 14, viewBox: '0 0 18 14' }, sv('path', { d: 'M3 2.5h12a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z', class: 'lg-live' })), 'worker on it now'),
+    h('span', {}, sv('svg', { width: 16, height: 14, viewBox: '0 0 16 14' }, sv('circle', { cx: 8, cy: 7, r: 6, class: 'lg-rest' })), 'resting here'),
+    h('span', {}, sv('svg', { width: 22, height: 14, viewBox: '0 0 22 14' }, sv('path', { d: 'M1 7h20', class: 'lg-warm' })), 'moved in the last 30 min'),
+    h('span', {}, sv('svg', { width: 22, height: 14, viewBox: '0 0 22 14' }, sv('path', { d: 'M1 7h14', class: 'lg-pulse' }), sv('circle', { cx: 17, cy: 7, r: 3.2, class: 'lg-head' })), 'a move as it lands'))
+  const notes = []
+  if (d.engine === 'legacy') notes.push(h('p', {}, h('b', {}, 'cambium runs the legacy engine: '), 'these graphs describe its code, but no issue moves through them. Set ', h('code', {}, '"engine": "graph"'), " in cambium's config to run them."))
+  if (!flow) notes.push(h('p', {}, (last && last.traces && last.traces.message ? last.traces.message + '. ' : 'Tracing is off. ') + 'Only issues a worker is on are placed; where the rest wait, and how work moves, come from the traces.'))
+  if (m.unplaced.length) notes.push(h('p', {}, 'A worker is on ', m.unplaced.map((k, i) => [i ? ', ' : '', h('a', issueHref(k), k)]), ' but no graph could place it: its phase names no graph and it has no traced step yet.'))
+  return h('div', { class: 'lv-band' }, now, legend, notes.length ? h('div', { class: 'lv-notes' }, notes) : null)
+}
+
+function liveTab(s, now) {
+  const d = s.heartbeat.data
+  if (!d) return [calmBox('The live map appears once cambium writes a readable heartbeat.', 'See the message above.')]
+  if (!d.graphs) return [calmBox("This cambium doesn't publish its graphs.", 'Newer versions of @oakgreencc/cambium list every graph in the heartbeat; upgrade it and restart the daemon.')]
+  const flow = s.traces && s.traces.status === 'ok' && s.traces.flow ? s.traces.flow : null
+  gxIssues = loopIssues(s.github)
+  const m = liveModel(d.graphs, flow, d.workers || [], new Set(gxIssues.keys()), now, { recentMs: LV_RECENT_MS })
+  const panels = m.graphs.map((lg) => lvPanel(d.graphs.find((g) => g.name === lg.name), lg, flow, now))
+  for (const name of [...lvViews.keys()]) if (!m.graphs.some((x) => x.name === name)) lvViews.delete(name)
+  const quiet = m.quiet.length ? h('p', { class: 'lv-quiet' }, h('span', { class: 'muted' }, 'Quiet now'),
+    m.quiet.map((q) => h('a', { href: '#graphs/' + encodeURIComponent(q), class: 'mono', 'data-fk': 'lv-quiet:' + q }, q)),
+    h('span', { class: 'faint' }, flow ? 'nothing resting in them, no move in the last hour' : 'no worker on them')) : h('p', { class: 'lv-quiet', hidden: '' })
+  const el = $('lv') || h('div', { class: 'lv', id: 'lv' }, h('div', { class: 'lv-band' }), h('div', { class: 'lv-grid' }), h('p', { class: 'lv-quiet', hidden: '' }))
+  el.querySelector(':scope > .lv-band').replaceWith(lvBand(m, flow, d))
+  const grid = el.querySelector(':scope > .lv-grid'), cur = [...grid.children]
+  const body = panels.length ? panels : [calmBox('Nothing is moving.', 'No worker is running and no issue in the loop has a traced step. Work shows here the moment cambium picks some up.')]
+  // Reordering moves nodes, which restarts their breath: only when the order really changed.
+  if (cur.length !== body.length || cur.some((c, i) => c !== body[i])) grid.replaceChildren(...body)
+  el.querySelector(':scope > .lv-quiet').replaceWith(quiet)
+  return [el]
+}
+
+function lvJump(graph, node) {
+  gxSel = graph
+  store.set('graphs.sel', graph)
+  gxPin = node && node !== '\\u0000start' ? node : null
+  gxHover = gxPin
+  go('graphs')
+  if (gxPin) requestAnimationFrame(() => {
+    gxShowTip(gxPin)
+    document.querySelector('#gx-svg [data-node="' + CSS.escape(gxPin) + '"]')?.focus({ preventScroll: true })
+  })
+}
+document.addEventListener('keydown', (e) => {
+  if (tab !== 'live' || e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return
+  const n = e.target.closest && e.target.closest('.lv .g-node')
+  if (n) { e.preventDefault(); lvJump(n.closest('[data-lv]').dataset.lv, n.dataset.node) }
+})
+let lvResize = 0
+new ResizeObserver(() => {
+  if (tab !== 'live' || lvResize || !last) return
+  lvResize = requestAnimationFrame(() => {
+    lvResize = 0
+    if ([...lvViews.values()].some((v) => v.svg.isConnected && lvLayout(v.g).dir !== v.layout.dir)) render(last)
+  })
+}).observe($('main'))
+
+const TABS = ['inbox', 'queue', 'live', 'graphs', 'traces', 'intake', 'health']
 // #inbox/<owner>/<name>/<n> selects an inbox item; #traces/<id> opens a trace; #graphs/<name> picks a graph.
 const parseHash = () => {
   const [t, id, name, n] = location.hash.slice(1).split('/')
@@ -2046,6 +2330,9 @@ function tabs(s) {
   $('n-traces').className = 'count' + (traced && tr.errored ? ' attn' : '')
   $('tab-traces').title = tWhy
   $('tab-traces').setAttribute('aria-label', 'Traces: ' + tWhy)
+  const lvN = s.heartbeat.data ? (s.heartbeat.data.workers || []).filter((w) => w.alive !== false).length : null
+  $('n-live').textContent = lvN == null ? '–' : lvN
+  $('tab-live').setAttribute('aria-label', 'Live: ' + (lvN == null ? 'no heartbeat' : plural(lvN, 'worker', 'workers') + ' running now'))
   const [iN, iAttn, iWhy] = intakeBadge(s)
   $('n-intake').textContent = iN
   $('n-intake').className = 'count' + (iAttn ? ' attn' : '')
@@ -2084,6 +2371,10 @@ $('tabs').addEventListener('keydown', (e) => {
 $('main').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-go]')
   if (b) return go(b.dataset.go, true)
+  if (tab === 'live') {
+    const n = e.target.closest('.lv .g-node')
+    if (n) return lvJump(n.closest('[data-lv]').dataset.lv, n.dataset.node)
+  }
   const gb = e.target.closest('[data-graph],[data-gx-drawer],[data-gx-close],[data-gx-play],#gx-tl,.g-node')
   if (gb) {
     if (gb.dataset.graph) return gxPick(gb.dataset.graph)
@@ -2230,6 +2521,7 @@ function render(s) {
   let split = null
   if (tab === 'inbox') for (const x of inbox(s, now)) if (x instanceof Node) body.push(x); else body.push((split = x).ib)
   if (tab === 'queue') body.push(...queues(s, now))
+  if (tab === 'live') body.push(...liveTab(s, now))
   if (tab === 'graphs') body.push(...graphsTab(s))
   if (tab === 'traces') body.push(tracesTab(now))
   if (tab === 'intake') body.push(...intakeTab(s, now))
@@ -2251,9 +2543,9 @@ function render(s) {
     ib.querySelector(':scope > .ib-side').replaceWith(split.side)
     for (const c of [...$('main').children]) if (c !== ib) c.remove()
     ib.before(...body.filter((x) => x !== split.ib))
-  } else if (body.includes($('gx'))) {
-    // The graph drawing is kept (graphsTab patched it): swap what sits around it, leave it in place.
-    const gxEl = $('gx')
+  } else if (body.includes($('gx')) || body.includes($('lv'))) {
+    // The graph drawing is kept (graphsTab or liveTab patched it): swap what sits around it, leave it in place.
+    const gxEl = $('gx') || $('lv')
     for (const c of [...$('main').children]) if (c !== gxEl) c.remove()
     gxEl.before(...body.filter((x) => x !== gxEl))
   } else if (tab === 'traces' && traceSel && traceSig() === lastTraceSig && $('main').querySelector('.trace-head') && !$('down')) {
@@ -2321,6 +2613,7 @@ export const PAGE = `<!doctype html>
 <nav class="tabs" id="tabs" role="tablist" aria-label="Views">
 <button class="tab" role="tab" type="button" id="tab-inbox" data-tab="inbox" aria-controls="main">Inbox <span class="count" id="n-inbox">–</span></button>
 <button class="tab" role="tab" type="button" id="tab-queue" data-tab="queue" aria-controls="main" tabindex="-1">Queue <span class="count" id="n-queue">–</span></button>
+<button class="tab" role="tab" type="button" id="tab-live" data-tab="live" aria-controls="main" tabindex="-1">Live <span class="count" id="n-live">–</span></button>
 <button class="tab" role="tab" type="button" id="tab-graphs" data-tab="graphs" aria-controls="main" tabindex="-1">Graphs</button>
 <button class="tab" role="tab" type="button" id="tab-traces" data-tab="traces" aria-controls="main" tabindex="-1">Traces <span class="count" id="n-traces">–</span></button>
 <button class="tab" role="tab" type="button" id="tab-intake" data-tab="intake" aria-controls="main" tabindex="-1">Intake <span class="count" id="n-intake">–</span></button>
