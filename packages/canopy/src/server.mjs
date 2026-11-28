@@ -32,7 +32,9 @@ export const COST_DAYS_SHOWN = 7
  *   sessions?: import('./sessions.mjs').SessionLogs,
  *   issues?: { get(slug: string, number: number): Promise<import('./github.mjs').IssueRead> },
  *   briefs?: Briefs,
+ *   deeplink?: string,
  * }} AppOptions
+ *   `deeplink`: the URL template for each command's Open link (deeplinkOf); '' shows none.
  * @typedef {{ dir: string, paths: Record<string, string>, exists?: (path: string) => boolean }} Briefs
  *   cambium's session briefs: `<dir>/<owner>__<repo>/issue-<n>.md`, written for the `q:human` items worth an
  *   interactive session. `paths`: each repo's checkout, for the `cd` in the command.
@@ -40,6 +42,21 @@ export const COST_DAYS_SHOWN = 7
 
 /** A POSIX shell word: as is when safe, else single-quoted. @param {string} s */
 export const shellWord = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
+
+/** The default Open link: Ghostty, with the command URL-encoded in place of `{command}`. */
+export const DEFAULT_DEEPLINK = 'ghostty://run?command={command}'
+
+/**
+ * The link that opens a terminal running `command`: the template with `{command}` replaced by the URL-encoded
+ * command, or the encoded command appended when the template has no `{command}`. null for an empty template.
+ *
+ * @param {string} template @param {string} command
+ */
+export function deeplinkOf(template, command) {
+  if (!template) return null
+  const enc = encodeURIComponent(command)
+  return template.includes('{command}') ? template.replaceAll('{command}', enc) : template + enc
+}
 
 /**
  * The session brief cambium wrote for this item, and the command that starts a session with it; null when there is
@@ -103,6 +120,7 @@ export async function buildState({
   notes = [],
   traces,
   briefs,
+  deeplink = DEFAULT_DEEPLINK,
   intakePath,
   readIntake = defaultReadIntake,
 }) {
@@ -127,10 +145,12 @@ export async function buildState({
   const github = withCosts(read, heartbeat.data)
   // Copies: the queue answer is cached and shared between requests.
   const human = github.columns.human.map((i) => {
-    const brief = briefs ? briefOf(briefs, i) : null
+    const found = briefs ? briefOf(briefs, i) : null
+    const brief = found ? { ...found, link: deeplinkOf(deeplink, found.command) } : null
     const decideCommand = isDecide(i) ? decideCommandOf(briefs?.paths ?? {}, i) : null
+    const decideLink = decideCommand ? deeplinkOf(deeplink, decideCommand) : null
     return brief || decideCommand
-      ? { ...i, ...(brief ? { brief } : {}), ...(decideCommand ? { decideCommand } : {}) }
+      ? { ...i, ...(brief ? { brief } : {}), ...(decideCommand ? { decideCommand, decideLink } : {}) }
       : i
   })
   return {

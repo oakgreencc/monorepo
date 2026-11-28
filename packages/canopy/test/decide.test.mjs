@@ -80,6 +80,23 @@ test('decidePart: every status shows the command with Copy and the lens', () => 
   }
 })
 
+test('decidePart: Open sits beside Copy when there is a deeplink, and not otherwise', () => {
+  const open = (/** @type {string | null | undefined} */ url) =>
+    url ? h('a', { class: 'btn', href: url }, 'Open') : null
+  const withLink = decidePart({ decide: null, decideCommand: COMMAND, decideLink: 'x://run?c=1' }, h, link, open)
+  assert.equal(all(withLink).find((n) => n.tag === 'a' && text(n) === 'Open')?.attrs.href, 'x://run?c=1')
+  const without = decidePart({ decide: null, decideCommand: COMMAND, decideLink: null }, h, link, open)
+  assert.equal(
+    all(without).find((n) => n.tag === 'a' && text(n) === 'Open'),
+    undefined,
+  )
+  assert.equal(
+    all(render(null)).find((n) => text(n) === 'Open'),
+    undefined,
+    'no opener: no Open',
+  )
+})
+
 test('decidePart: not started, live, paused and committed read as such', () => {
   assert.match(status(render(DECIDE.none)), /^Not started/)
   assert.equal(status(render(DECIDE.live)), 'Live · at await-answers · round 2 · held by james')

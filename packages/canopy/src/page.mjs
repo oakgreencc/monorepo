@@ -823,13 +823,17 @@ function inboxFigures(st, multi, now) {
           h('span', {}, p.label))))))
 }
 
+// The Open link beside Copy: runs the command in a terminal through the configured deeplink (canopy's deeplink setting).
+const openLink = (url) => (url ? h('a', { class: 'btn', href: url, title: 'Open a terminal running the command' }, 'Open') : null)
+
 // A q:human item cambium wrote a session brief for (cambium briefs.mjs): the command that starts claude in the repo
 // with it. Only items with a brief get one.
 const sessionPart = (b) => h('div', { class: 'part session' },
   h('h3', {}, 'Interactive session', h('span', {}, 'cambium wrote a brief')),
   h('p', { class: 'muted' }, 'Starts claude in the repo, seeded with the issue, its history, the last failure and the approaches already rejected.'),
   h('div', { class: 'cmd' }, h('code', { class: 'mono' }, b.command),
-    h('button', { class: 'btn', type: 'button', 'data-copy': b.command, title: 'Copy the command' }, 'Copy')),
+    h('button', { class: 'btn', type: 'button', 'data-copy': b.command, title: 'Copy the command' }, 'Copy'),
+    openLink(b.link)),
   h('p', { class: 'faint mono', title: 'The brief' }, b.path))
 
 function issuePane(sel, gone, d, multi, now, sig) {
@@ -856,7 +860,7 @@ function issuePane(sel, gone, d, multi, now, sig) {
   const parts = []
   if (gone) parts.push(h('div', { class: 'banner warn part' }, h('b', {}, 'No longer in the inbox. '), "It has left q:human (or is no longer stranded). Showing it as last read; it won't refresh here."))
   // A decision (ask:decide): the /oakgreen:decide command and how far it has got (decide.mjs). Above any brief.
-  if (sel && sel.decideCommand) parts.push(decidePart(sel, h, link))
+  if (sel && sel.decideCommand) parts.push(decidePart(sel, h, link, openLink))
   if (sel && sel.brief) parts.push(sessionPart(sel.brief))
   if (sel && sel.cost && sel.cost.flagged) parts.push(h('div', { class: 'banner warn part' }, h('b', {}, 'Session candidate: '),
     'task workers have spent ' + usd(sel.cost.task) + ' on this issue' + (costFlagUsd != null ? ', over the ' + usd(costFlagUsd) + ' threshold,' : '') + ' with no merged PR. More attempts may not get it there; consider working it in a session.'))

@@ -53,14 +53,15 @@ export function decideStatus(d) {
 }
 
 /**
- * The reading pane's decide part: the status, a link to the answer once committed, and the command with Copy.
- * `link(url, text)` makes the answer link (the page's: http(s) only).
+ * The reading pane's decide part: the status, a link to the answer once committed, and the command with Copy and
+ * Open. `link(url, text)` makes the answer link (the page's: http(s) only); `open(url)` the Open link, or null.
  *
- * @param {{ decide?: DecideSummary | null, decideCommand: string }} it
+ * @param {{ decide?: DecideSummary | null, decideCommand: string, decideLink?: string | null }} it
  * @param {(tag: string, attrs: any, ...kids: any[]) => any} h
  * @param {(url: string | null, text: string) => any} link
+ * @param {(url: string | null | undefined) => any} [open]
  */
-export function decidePart(it, h, link) {
+export function decidePart(it, h, link, open = () => null) {
   const d = it.decide
   const st = decideStatus(d)
   const done = d && d.status === 'done'
@@ -89,6 +90,7 @@ export function decidePart(it, h, link) {
       { class: 'cmd' },
       h('code', { class: 'mono' }, it.decideCommand),
       h('button', { class: 'btn', type: 'button', 'data-copy': it.decideCommand, title: 'Copy the command' }, 'Copy'),
+      open(it.decideLink),
     ),
   )
 }

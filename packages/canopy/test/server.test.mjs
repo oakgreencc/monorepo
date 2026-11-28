@@ -9,7 +9,16 @@ import { main } from '../src/cli.mjs'
 import { resolveSettings } from '../src/config.mjs'
 import { cachedIssues, cachedQueues } from '../src/github.mjs'
 import { emptyColumns, group } from '../src/queues.mjs'
-import { briefOf, buildState, createApp, decideCommandOf, hostnameOf, shellWord } from '../src/server.mjs'
+import {
+  briefOf,
+  buildState,
+  createApp,
+  DEFAULT_DEEPLINK,
+  decideCommandOf,
+  deeplinkOf,
+  hostnameOf,
+  shellWord,
+} from '../src/server.mjs'
 import { graphqlAnswer, heartbeat, T0 } from './fixtures.mjs'
 
 const REPO = 'oakgreencc/monorepo'
@@ -240,6 +249,7 @@ test('session briefs: a q:human item with a brief carries the copy command; one 
   const [withBrief, without] = s.github.columns.human
   assert.equal(withBrief.brief.path, join(dir, 'oakgreencc__monorepo', 'issue-4.md'))
   assert.equal(withBrief.brief.command, `cd '/src/my repo' && claude "$(cat ${withBrief.brief.path})"`)
+  assert.equal(withBrief.brief.link, deeplinkOf(DEFAULT_DEEPLINK, withBrief.brief.command), 'Ghostty by default')
   assert.equal(without.brief, undefined)
   assert.equal(/** @type {any} */ (answer.columns.human[0]).brief, undefined, 'the cached answer is not touched')
 
@@ -254,6 +264,51 @@ test('the page renders the copy command only from an item with a brief', async (
   const { PAGE } = await import('../src/page.mjs')
   assert.match(PAGE, /if \(sel && sel\.brief\) parts\.push\(sessionPart\(sel\.brief\)\)/)
   assert.match(PAGE, /'data-copy': b\.command/)
+  assert.match(PAGE, /openLink\(b\.link\)/)
+})
+
+test('deeplinkOf: {command} becomes the URL-encoded command, else it is appended; empty means none', () => {
+  const cmd = `cd '/src/my repo' && claude "x"`
+  const enc = encodeURIComponent(cmd)
+  assert.equal(DEFAULT_DEEPLINK, 'ghostty://run?command={command}')
+  assert.equal(deeplinkOf(DEFAULT_DEEPLINK, cmd), `ghostty://run?command=${enc}`)
+  assert.equal(deeplinkOf('term://x?a={command}&b={command}', 'a b'), 'term://x?a=a%20b&b=a%20b')
+  assert.equal(deeplinkOf('term://run?cmd=', 'a&b'), 'term://run?cmd=a%26b')
+  assert.equal(deeplinkOf('', cmd), null)
+})
+
+test('buildState: the deeplink setting shapes each Open link; empty hides them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'canopy-deeplink-'))
+  mkdirSync(join(dir, 'oakgreencc__monorepo'), { recursive: true })
+  writeFileSync(join(dir, 'oakgreencc__monorepo', 'issue-4.md'), '# brief')
+  const item = {
+    repo: REPO,
+    number: 4,
+    title: '#4',
+    url: '',
+    createdAt: null,
+    updatedAt: null,
+    labels: ['q:human', 'ask:decide'],
+    why: null,
+    priority: null,
+  }
+  const answer = {
+    repos: [],
+    columns: { ...emptyColumns(), human: [item] },
+    prs: [],
+    stranded: [],
+    fetchedAt: null,
+    cached: false,
+  }
+  const queues = { get: async () => answer }
+  const briefs = { dir, paths: {} }
+  const base = { statePath: stateFile(heartbeat()), repos: [REPO], queues, now: () => T0, briefs }
+  const custom = (await buildState({ ...base, deeplink: 'iterm2://cmd?c={command}' })).github.columns.human[0]
+  assert.equal(custom.brief.link, `iterm2://cmd?c=${encodeURIComponent(custom.brief.command)}`)
+  assert.equal(custom.decideLink, `iterm2://cmd?c=${encodeURIComponent(custom.decideCommand)}`)
+  const off = (await buildState({ ...base, deeplink: '' })).github.columns.human[0]
+  assert.equal(off.brief.link, null)
+  assert.equal(off.decideLink, null)
 })
 
 test('resolveSettings: briefs live under the cambium home; repo paths come from its config', () => {
@@ -307,6 +362,6 @@ test('decide items: an ask:decide q:human item carries the /oakgreen:decide comm
 
 test('the page renders the decide part only from an item with a decide command', async () => {
   const { PAGE } = await import('../src/page.mjs')
-  assert.match(PAGE, /if \(sel && sel\.decideCommand\) parts\.push\(decidePart\(sel, h, link\)\)/)
+  assert.match(PAGE, /if \(sel && sel\.decideCommand\) parts\.push\(decidePart\(sel, h, link, openLink\)\)/)
   assert.match(PAGE, /function decidePart\(/)
 })
