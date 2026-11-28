@@ -6,6 +6,7 @@
  * App via `GRAFT_APP`).
  */
 import { spawn } from 'node:child_process'
+import { botLoginOf, graftAppOf } from './config.mjs'
 import { parseMarker } from './marker.mjs'
 import { Q, QUEUE_LABELS, RUNNING } from './labels.mjs'
 import { BASE_FIELDS, baseHealthOf } from './base-health.mjs'
@@ -635,10 +636,13 @@ export function exec(cmd, args, { input, cwd, env } = {}) {
  * @returns {GitHub}
  */
 export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
-  const env = { ...process.env, ...(config.graft.app ? { GRAFT_APP: config.graft.app } : {}) }
+  const envOf = (/** @type {string} */ slug) => {
+    const app = graftAppOf(config, slug)
+    return { ...process.env, ...(app ? { GRAFT_APP: app } : {}) }
+  }
   const cwdOf = (/** @type {string} */ slug) => config.repos.find((r) => r.slug === slug)?.path
   const graft = (/** @type {string} */ slug, /** @type {string[]} */ args, input = undefined) =>
-    run(config.graft.command, [...args, '--repo', slug], { input, cwd: cwdOf(slug), env })
+    run(config.graft.command, [...args, '--repo', slug], { input, cwd: cwdOf(slug), env: envOf(slug) })
   const json = async (/** @type {Promise<string>} */ p) => JSON.parse(await p)
   /** @type {Map<string, { at: number, tips: string, part: Record<string, any>, dirty: boolean }>} */
   const kept = new Map()
@@ -707,7 +711,7 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         issues.nodes.push(...(more?.nodes ?? []))
         info = more?.pageInfo
       }
-      const snap = normalize(data, { botLogin: config.graft.botLogin, release, health })
+      const snap = normalize(data, { botLogin: botLoginOf(config, slug), release, health })
       snap.rateLimit = (data?.data ?? data)?.rateLimit ?? null
       if (snap.release) snap.release.fresh = due
       const unread = unreadCloses(snap)
@@ -720,7 +724,7 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         const one = await Promise.all(unread.map((n) => ask([n]).catch(() => null)))
         return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
       })
-      return addIssues(snap, more, unread, config.graft.botLogin)
+      return addIssues(snap, more, unread, botLoginOf(config, slug))
     },
     async probe(slug, etags) {
       const repo = config.repos.find((x) => x.slug === slug)
@@ -947,7 +951,7 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         const one = await Promise.all(numbers.map((n) => ask([n]).catch(() => null)))
         return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
       })
-      return addIssues({ issues: new Map(), prs: [] }, data, numbers, config.graft.botLogin).issues
+      return addIssues({ issues: new Map(), prs: [] }, data, numbers, botLoginOf(config, slug)).issues
     },
     async addBlockedBy(slug, number, blocker) {
       // The dependencies API takes the blocker's database id, not its number.

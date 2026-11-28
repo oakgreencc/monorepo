@@ -23,6 +23,7 @@ import { dispatch, lostLeaseOf, nodeOf, openBlockers } from './graphs/dispatch.m
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { byPriorityThenAge, move, Q, RUNNING, WAIT, WHY } from './labels.mjs'
 import { newMarker, withHistory } from './marker.mjs'
+import { botLoginOf } from './config.mjs'
 import { humanReplies, replyAuthor, stateSince } from './human-reply.mjs'
 import { each, eachWorker, staleLeases } from './tick.mjs'
 import { markerTrace, turnTracer } from './tracing.mjs'
@@ -130,7 +131,7 @@ export function intakeCandidates(deps, ctx) {
         issue.labels.includes(Q.intake) &&
         !issue.labels.includes(RUNNING) &&
         !store.worker(slug, issue.number) &&
-        (replied(deps, issue) || (!deferredPast(issue, ctx.now) && !openBlockers(issue).length))
+        (replied(deps, slug, issue) || (!deferredPast(issue, ctx.now) && !openBlockers(issue).length))
       )
         candidates.push({ slug, issue, snap })
   const order = byPriorityThenAge(config.priorityLabels)
@@ -188,7 +189,7 @@ async function park(deps, ctx) {
     restingIntake(deps, ctx),
     async (c) => {
       const { issue } = c
-      if (replied(deps, issue)) return
+      if (replied(deps, c.slug, issue)) return
       const open = openBlockers(issue)
       const m = issue.stateComment?.marker
       const atBlocked = m?.graph === dispatch.name && m.node === 'blocked'
@@ -225,12 +226,12 @@ const unblockedSince = (blockers, since) =>
 /**
  * Parked at `deferred` or `blocked` with a human reply since: the human may be saying it is not waiting on anything,
  * so triage looks now. Starting triage moves the marker on, so the same reply wakes it once.
- * @param {Deps} deps @param {import('./github.mjs').Issue} issue
+ * @param {Deps} deps @param {string} slug @param {import('./github.mjs').Issue} issue
  */
-function replied(deps, issue) {
+function replied(deps, slug, issue) {
   const m = issue.stateComment?.marker
   if (!(m?.graph === dispatch.name && (m.node === 'deferred' || m.node === 'blocked'))) return false
-  return humanReplies(issue, { since: stateSince(m), botLogin: deps.config.graft.botLogin }).length > 0
+  return humanReplies(issue, { since: stateSince(m), botLogin: botLoginOf(deps.config, slug) }).length > 0
 }
 
 /**
@@ -242,8 +243,8 @@ function replied(deps, issue) {
  * @param {Deps} deps @param {Ctx} ctx
  */
 async function wake(deps, ctx) {
-  const botLogin = deps.config.graft.botLogin
-  for (const [slug, snap] of ctx.snaps)
+  for (const [slug, snap] of ctx.snaps) {
+    const botLogin = botLoginOf(deps.config, slug)
     await each(
       deps,
       [...snap.issues.values()].filter(
@@ -282,6 +283,7 @@ async function wake(deps, ctx) {
       },
       (issue) => ({ repo: slug, issue: issue.number }),
     )
+  }
 }
 
 /** @param {Deps} deps @param {Ctx} ctx */

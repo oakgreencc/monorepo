@@ -49,6 +49,7 @@
     "name": "cambium"
   },
   "dependencies": {
+    "@oakgreencc/graft": "workspace:*",
     "@oakgreencc/mycelium": "workspace:*",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.301.2",

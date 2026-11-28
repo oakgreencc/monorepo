@@ -8,7 +8,7 @@
  * The triage worker runs in a read-only checkout (workers.mjs `readOnly`): detached at the base branch, no install,
  * no Edit/Write. It reads code to judge the issue, and nothing it could leave behind is worth keeping.
  */
-import { capsFor } from '../config.mjs'
+import { botLoginOf, capsFor } from '../config.mjs'
 import { z } from 'zod'
 import { defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
 import { iso, key, markerOf, MIN, setLabels, setMarker } from '../issue-state.mjs'
@@ -165,12 +165,17 @@ const startTriage = declare(
       }
       // A human reply since the issue last waited (on a needs-human, defer or blocked reason) is the answer to it.
       const reply = m0.reply ?? replyContextOf(markerOf(issue))
-      const replies = reply ? quoted(humanReplies(issue, { since: reply.since, botLogin: config.graft.botLogin })) : []
+      const replies = reply
+        ? quoted(humanReplies(issue, { since: reply.since, botLogin: botLoginOf(config, slug) }))
+        : []
       await land(ctx, 'triaging', {
         ...m0,
         reply,
         // The inputs this worker sees; to-human keeps them on a needs-human verdict, so the stall fallback re-triages it only on a change.
-        fingerprint: { hash: fingerprintOf(issue, snap, { botLogin: config.graft.botLogin }), at: iso(ctx.tick.now) },
+        fingerprint: {
+          hash: fingerprintOf(issue, snap, { botLogin: botLoginOf(config, slug) }),
+          at: iso(ctx.tick.now),
+        },
         deferUntil: null,
         host: config.host,
         start: iso(ctx.tick.now),

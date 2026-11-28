@@ -13,7 +13,9 @@ With the `package.json` form, graft protects the `"graft"` key, not the whole fi
 
 Legacy names are still read: `.agit.json`, the `"agit"` key, `AGIT_*` variables.
 
-The machine settings (which App acts for which owner) are the `graft` section of `~/.oakgreen/forest.json` (`$OAKGREEN_FOREST_CONFIG_PATH` names another file): `defaultApp`, and `owners`, a map of lowercased owner login to App slug. `graft setup app` writes it. Without `$GRAFT_HOME`, no `graft` section while `~/.config/graft` is still there makes graft refuse and name `oakgreen config migrate`.
+The machine settings (which App acts for which repository) live in `~/.oakgreen/forest.json` (`$OAKGREEN_FOREST_CONFIG_PATH` names another file): each `projects` entry's `app`, keyed by `owner/name`, and the `graft` section's `defaultApp` and `owners`, a map of lowercased owner login to App slug. `graft setup app` writes the `graft` section. graft refuses and names `oakgreen config migrate` when `forest.json` still lists repositories the old way (`cambium.repos`, `mycelium.repo`, `canopy.repos`), or, without `$GRAFT_HOME`, when there is no `graft` section while `~/.config/graft` is still there.
+
+The App for a repository: `$GRAFT_APP`, then `app` in the repository's policy, then `projects["owner/name"].app`, then `owners[owner]`, then `defaultApp`. A repository not in `projects` resolves as before.
 
 ## Fields
 
@@ -36,7 +38,7 @@ Every field is optional.
 | `payload.ceilingBytes` | `524288` | Most one publish may add to a single path. |
 | `payload.neverPublish` | `["*.log"]` | Patterns never published, at any size. |
 | `minVersion` | `null` | Oldest graft allowed to act on this repository. An older graft refuses every verb, and its session-start hook says so. |
-| `app` | `null` | App slug that acts for this repository. `null`: by owner, then default. |
+| `app` | `null` | App slug that acts for this repository. `null`: the repository's `projects` entry, then by owner, then default. |
 
 ## Example
 
@@ -62,7 +64,7 @@ Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` k
 | State | Location | Tracked |
 | --- | --- | --- |
 | Project policy | `.graft.json` | yes |
-| Machine settings (`defaultApp`, `owners`) | `graft` section of `~/.oakgreen/forest.json` | no |
+| Machine settings (`defaultApp`, `owners`; each project's `app`) | `graft` section and `projects` map of `~/.oakgreen/forest.json` | no |
 | Protected paths | CODEOWNERS | yes |
 | App identity and private key | `$GRAFT_HOME/apps/<slug>/`, default `~/.oakgreen/graft/apps/<slug>/` (mode 0600, directory 0700) | no |
 | Token cache | `~/.oakgreen/graft/cache/` (mode 0600) | no |

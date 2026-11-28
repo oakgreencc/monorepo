@@ -19,7 +19,7 @@ test('--dry-run prints what it would do and writes nothing', async () => {
     github: gh.client,
   })
   assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /would write the "cambium" section of .*\.oakgreen\/forest\.json/)
+  assert.match(r.out, /would write the "cambium" section and projects\["o\/r"\] of .*\.oakgreen\/forest\.json/)
   assert.match(r.out, /would create .*\.oakgreen\/env \(0600/)
   assert.match(r.out, /would create label q:task on o\/r/)
   assert.doesNotMatch(r.out, /would create label q:intake/)
@@ -41,8 +41,9 @@ test('creates the missing labels and a config skeleton, then is a no-op', async 
     ALL_LABELS.filter((l) => l !== 'q:intake'),
   )
   assert.ok(gh.created.every((c) => c.repo === 'o/r' && /^[0-9a-f]{6}$/.test(c.label.color)))
-  const config = JSON.parse(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8')).cambium
-  assert.deepEqual(config.repos, [{ slug: 'o/r', path: cwd, baseBranch: 'main' }])
+  const forest = JSON.parse(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8'))
+  assert.deepEqual(forest.projects, { 'o/r': { path: cwd, baseBranch: 'main', app: null } })
+  assert.equal(forest.cambium.repos, undefined, 'repos live in the projects map')
   assert.equal(statSync(join(home, '.oakgreen/env')).mode & 0o777, 0o600, "secrets file is the owner's alone")
   assert.doesNotMatch(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8'), /TOKEN|KEY|PASSWORD/)
   assert.match(first.out, /Remaining human steps:[\s\S]*graft setup app[\s\S]*oakgreen start/)
@@ -74,7 +75,8 @@ test('never overwrites an unparsable forest.json; adds the cambium section besid
   assert.equal(r2.code, 0, r2.out)
   const forest = JSON.parse(readFileSync(join(other, '.oakgreen/forest.json'), 'utf8'))
   assert.deepEqual(forest.canopy, { port: 4400 })
-  assert.equal(forest.cambium.repos[0].slug, 'o/r')
+  assert.deepEqual(Object.keys(forest.projects), ['o/r'])
+  assert.ok(forest.cambium)
 })
 
 test('without any repository it asks for one instead of guessing', async () => {
@@ -83,9 +85,9 @@ test('without any repository it asks for one instead of guessing', async () => {
   const { exec } = fakeExec({ git: () => ({ code: 2, stderr: 'no remote' }) })
   const r = await run(['setup'], { home, cwd: home, env: {}, exec, github: gh.client })
   assert.equal(r.code, 0)
-  const config = JSON.parse(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8')).cambium
-  assert.equal(config.repos[0].slug, 'OWNER/NAME')
-  assert.match(r.out, /Set cambium\.repos\[0\]\.slug/)
+  const forest = JSON.parse(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8'))
+  assert.equal(forest.projects, undefined, 'no repo is guessed')
+  assert.match(r.out, /Add your repo to .*"projects": \{ "owner\/name"/)
   assert.match(r.out, /oakgreen setup --repo owner\/name/)
 })
 

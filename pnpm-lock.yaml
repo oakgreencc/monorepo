@@ -20,6 +20,9 @@ importers:
 
   packages/cambium:
     dependencies:
+      '@oakgreencc/graft':
+        specifier: workspace:*
+        version: link:../graft
       '@oakgreencc/mycelium':
         specifier: workspace:*
         version: link:../mycelium
@@ -55,7 +58,11 @@ importers:
         specifier: ^7.29.0
         version: 7.29.14
 
-  packages/canopy: {}
+  packages/canopy:
+    dependencies:
+      '@oakgreencc/graft':
+        specifier: workspace:*
+        version: link:../graft
 
   packages/deadwood: {}
 
@@ -63,6 +70,9 @@ importers:
 
   packages/mycelium:
     dependencies:
+      '@oakgreencc/graft':
+        specifier: workspace:*
+        version: link:../graft
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0

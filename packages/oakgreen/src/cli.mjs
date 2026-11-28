@@ -28,10 +28,11 @@ const USAGE = `oakgreen ${PKG.version} — the oakgreen stack in one command
   oakgreen proxy install [--port n] [--dry-run]   write its launchd agent (oakgreen start does this)
   oakgreen <tool> [args...]     run ${Object.keys(TOOLS).join(', ')}
 
-  oakgreen config migrate [--dry-run]   move this machine's old per-service files into ~/.oakgreen
+  oakgreen config migrate [--dry-run]   move this machine's old per-service files into ~/.oakgreen and rewrite
+                                        forest.json into its current shape (one "projects" map); --dry-run prints it
 
 --config is forest.json (default $OAKGREEN_FOREST_CONFIG_PATH, then ~/.oakgreen/forest.json): the stack's config,
-one section per service. Secrets live in ~/.oakgreen/env (0600); state and logs in ~/.oakgreen/<service>/.
+a "projects" map keyed by owner/name, then one section per service. Secrets live in ~/.oakgreen/env (0600); state and logs in ~/.oakgreen/<service>/.
 `
 
 /**
@@ -215,10 +216,12 @@ export async function main(argv, ports = {}) {
   // mycelium's settings (forest.json, ~/.oakgreen/env) count as its environment, as they do for mycelium itself.
   // A machine not yet migrated, or a broken forest.json, is doctor's to report: the plain environment stands in.
   let merged = env
+  /** @type {{ slug: string, env: Record<string, string | undefined> }[]} */
+  let myceliumProjects = []
   try {
-    merged = withEnvFile(env, { home, config: values.config }).env
+    ;({ env: merged, projects: myceliumProjects } = withEnvFile(env, { home, config: values.config }))
   } catch {}
-  const shared = { env: merged, home, cwd, config: values.config, repo: values.repo, github }
+  const shared = { env: merged, home, cwd, config: values.config, repo: values.repo, github, myceliumProjects }
 
   if (verb === 'doctor') {
     const checks = await runDoctor({

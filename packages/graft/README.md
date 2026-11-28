@@ -88,7 +88,18 @@ Or put the same object under an `"graft"` key in the root `package.json`; `graft
 
 graft protects that key, not the whole file: an edit, publish or merge that changes `"graft"` needs a grant, while a dependency bump stays ordinary. GitHub cannot enforce a key, so `graft doctor` warns unless CODEOWNERS also owns `/package.json`; own it, or use `.graft.json`, when you want GitHub's review as the hard boundary.
 
-Defaults and the reasoning behind each: [src/config.mjs](src/config.mjs). Machine identity (which App acts for which owner) is the `graft` section of `~/.oakgreen/forest.json` (`$OAKGREEN_FOREST_CONFIG_PATH` names another file), never the repo; App keys live in `$GRAFT_HOME/apps/<slug>/` (default `~/.oakgreen/graft`), mode 0600. A machine still holding `~/.config/graft` with no `graft` section is refused, naming `oakgreen config migrate`.
+Defaults and the reasoning behind each: [src/config.mjs](src/config.mjs). Machine identity (which App acts for which repo) lives in `~/.oakgreen/forest.json` (`$OAKGREEN_FOREST_CONFIG_PATH` names another file), never the repo; App keys live in `$GRAFT_HOME/apps/<slug>/` (default `~/.oakgreen/graft`), mode 0600. The App for `owner/name` is the first of: `$GRAFT_APP`, the repo policy's `app`, forest.json's `projects["owner/name"].app`, the `graft` section's `owners[owner]`, then its `defaultApp`; so a repo not listed in `projects` keeps working by owner.
+
+```json
+{
+  "projects": { "you/app": { "path": "~/src/app", "app": "you-app-agents" } },
+  "graft": { "defaultApp": "you-agents", "owners": { "you": "you-agents" } }
+}
+```
+
+A machine still holding `~/.config/graft` with no `graft` section is refused, and so is a forest.json that lists repos the old way (`cambium.repos`, `mycelium.repo`, `canopy.repos`); both name `oakgreen config migrate`.
+
+`src/forest.mjs`, exported as `@oakgreencc/graft/forest`, is the one home of forest.json's schema for the whole stack: paths, reading and writing, the `projects` map's validation, `projectsFor(service)`, `{ "env": "KEY" }` secret refs, and the old-shape and pre-forest refusals. cambium, canopy, mycelium and oakgreen import it; graft has no dependencies, so it costs them nothing.
 
 REST reads go through an ETag cache in `~/.oakgreen/graft/cache/http/` ([src/github/http-cache.mjs](src/github/http-cache.mjs)): a repeated GET sends `If-None-Match`, and a 304 is served from the cache without spending rate limit. `GRAFT_HTTP_CACHE=0` turns it off. `graft api --header 'k: v'` (repeatable) sends a request header; `Authorization` is refused, since graft sends the token. `--include` prints the status line (`HTTP 200`), the `etag` and rate-limit headers, a blank line, then the body; not with `--paginate` or `--out`. A caller that sends its own `If-None-Match` bypasses the cache and gets GitHub's answer as is: a 304 exits 0 with `HTTP 304` under `--include` and an empty body, so a poller can tell "unchanged" from "changed" for free (cambium's probe). A GraphQL answer that is a `RATE_LIMIT` error is thrown as `graphql: rate limited until <reset>: …`, so a poller can wait out the reset.
 

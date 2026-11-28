@@ -19,7 +19,11 @@ Package: `@oakgreencc/canopy`. Node ≥ 22, no runtime dependencies. GitHub is r
 
 ## Flags
 
-Each flag may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `repos`, `cache`, `graft`, `deeplink`). A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section. With no `cambium` section while `~/.cambium` or `~/.canopy` is still there, canopy exits 2 and names `oakgreen config migrate`.
+Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `cache`, `graft`, `deeplink`). A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section.
+
+The repositories are the entries of `forest.json`'s `projects` map, with or without a `canopy` subsection. A project whose subsection says `"canopy": { "hidden": true }` is left off the page.
+
+canopy exits 2 and names `oakgreen config migrate` when `forest.json` still lists repositories the old way (`canopy.repos`, `cambium.repos`, `mycelium.repo`), or has no `cambium` section while `~/.cambium` or `~/.canopy` is still there.
 
 | Flag                  | Default                                                                                         |
 | --------------------- | ----------------------------------------------------------------------------------------------- |
@@ -31,7 +35,7 @@ Each flag may instead be set in the `canopy` section of `~/.oakgreen/forest.json
 | `--logs <dir>`        | `paths.logs` from cambium's section (or `<paths.home>/logs`), else `~/.oakgreen/cambium/logs`           |
 | `--intake <file>`     | `$MYCELIUM_STATUS`, else mycelium's `status`, else `~/.oakgreen/mycelium/status.json`                    |
 | `--config <file>`     | `forest.json`: `$OAKGREEN_FOREST_CONFIG_PATH`, else `~/.oakgreen/forest.json`                    |
-| `--repo <owner/name>` | Repeatable. Else cambium's `repos[].slug`, else the heartbeat's repos.                       |
+| `--repo <owner/name>` | Repeatable. Else every project not hidden, else the heartbeat's repos.                       |
 | `--cache <seconds>`   | `60`; minimum `15`. Applies to GitHub reads only.                                               |
 | `--graft <cmd>`       | `graft`                                                                                         |
 | `--deeplink <url>`    | `ghostty://run?command={command}`. URL behind each command's **Open** button: `{command}` becomes the URL-encoded command, else it is appended. `''` hides **Open**. |
@@ -76,7 +80,7 @@ Approvals are matched before the other groups.
 
 ### Interactive session
 
-A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<name>/issue-<n>.md`, currently `why:budget` only) shows **Interactive session** in the reading pane: the command `cd <repo path> && claude "$(cat <brief>)"` a **Copy** button, and an **Open** button that follows `--deeplink` with the command URL-encoded, to start it in your terminal (Ghostty by default). The repo path comes from `repos[].path` in the cambium config; without one the command has no `cd`. Items without a brief show nothing.
+A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<name>/issue-<n>.md`, currently `why:budget` only) shows **Interactive session** in the reading pane: the command `cd <repo path> && claude "$(cat <brief>)"` a **Copy** button, and an **Open** button that follows `--deeplink` with the command URL-encoded, to start it in your terminal (Ghostty by default). The repo path is the project's `path` in `forest.json`; without one the command has no `cd`. Items without a brief show nothing.
 
 ### Queue placement
 
@@ -94,7 +98,7 @@ A **stranded** issue is open, carries no queue label, and its `agent/*` PR close
 
 ### Intake
 
-Read from mycelium's [status file](/reference/mycelium/#status-file); filings are counted from its `mycelium.intake` spans. The tab badge counts configured sources and turns amber when one is failing or overdue, or mycelium is not running.
+Read from mycelium's [status file](/reference/mycelium/#status-file), every project's sources in one table (each named with its project when there are several); filings are counted from its `mycelium.intake` spans. The tab badge counts configured sources and turns amber when one is failing or overdue, or mycelium is not running.
 
 | State          | Meaning                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -146,7 +150,7 @@ Only `GET` and `HEAD` are answered, and only for a loopback `Host` (or the `--ho
 | `heartbeat` | `{ status, path, message, stale, ageMs, staleAfterMs, data }`. `status`: `ok`, `missing`, `unreadable`, `unknown-version`. `stale` after 3 × `tickSeconds`.                                                                                                                                                                                                                                                                                                                     |
 | `github`    | `{ repos, columns: { intake, waiting, task, running, human, promote }, prs, stranded, flagged, fetchedAt, cached, source, fallback }`. `source`: `cambium`, `github` or `mixed`. `fallback`: why canopy read GitHub itself, or `null`. A `human` item with a session brief carries `brief: { path, command }`. Each column and stranded item has `cost`: `{ usd, triage, task, rescue, runs, flagged }`, or `null`. `flagged`: session candidates not in `q:human` or stranded. |
 | `traces`    | `{ status, path, message, files, malformed, total, errored, byIssue, progress, recent, flow }`. `status`: `ok`, `missing`, `unreadable`.                                                                                                                                                                                                                                                                                                                                        |
-| `intake`    | `{ status, path, message, running, data, activity }`. `status`: `ok`, `missing`, `unreadable`, `unknown-version`. `data.sources[]` adds `state` to the status file's entry. `activity`: `{ bySource: { <source>: { day, week, lastAt } }, recent }`, or `null` without traces.                                                                                                                                                                                                  |
+| `intake`    | `{ status, path, message, running, data, activity }`. `status`: `ok`, `missing`, `unreadable`, `unknown-version`. `data.repos` lists the projects; `data.sources[]` is every project's sources, each with `project` and `state` added; `data.notify` joins the projects' notifiers. `activity`: `{ bySource: { <source>: { day, week, lastAt } }, recent }`, or `null` without traces.                                                                                                                                                                                                  |
 | `cost`      | `{ days, flagUsd }`. `days`: the last 7 UTC days, oldest first, each `{ day, triage, task, rescue, total }` in US dollars. `flagUsd`: the heartbeat's `costFlagUsd`, or `null`.                                                                                                                                                                                                                                                                                                 |
 
 ## Inputs
@@ -155,7 +159,7 @@ Only `GET` and `HEAD` are answered, and only for a loopback `Host` (or the `--ho
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Heartbeat      | cambium's `state.json`, schema [`version: 1`](/reference/cambium/heartbeat/). Any other version is reported, not parsed.                                                              |
 | Traces         | The local collector's OTLP/JSON file and rotated backups (`traces-<time>.jsonl`), newest first, up to 64 MB. Re-parsed only when size or mtime changes.                               |
-| Intake         | mycelium's status file, schema `version: 1`. Any other version is reported, not parsed.                                                                                               |
+| Intake         | mycelium's status file, schema `version: 2`. Any other version is reported, not parsed.                                                                                               |
 | Session briefs | `<paths.home>/briefs/` from cambium's section, else `~/.oakgreen/cambium/briefs/`. Checked for each `q:human` item on every `/api/state`.                                                     |
 | Queues         | cambium's [queue view](#queue-view). Else GitHub labels, through `graft graphql`, each repository's answer cached for `--cache` seconds; a failed refresh keeps the last good answer. |
 | Issue pane     | GitHub, through `graft graphql`, cached per issue for `--cache` seconds.                                                                                                              |

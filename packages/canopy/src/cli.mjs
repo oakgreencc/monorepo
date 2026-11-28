@@ -18,8 +18,9 @@ usage: canopy [--port <n>] [--host <addr>] [--state <file>] [--queues <file>] [-
        canopy install [--dry-run]   write the launchd agent; it takes no flags, settings come from forest.json
                                     (start it: oakgreen start canopy; --dry-run prints it)
 
-Every flag may instead be set in the "canopy" section of forest.json (port, host, state, queues, traces, logs,
-intake, repos, cache, graft, deeplink); a flag wins. Defaults come from the "cambium" section and ~/.oakgreen.
+Every flag but --repo may instead be set in the "canopy" section of forest.json (port, host, state, queues,
+traces, logs, intake, cache, graft, deeplink); a flag wins. The repos are forest.json's "projects", less any with
+"canopy": { "hidden": true }. Defaults come from the "cambium" section and ~/.oakgreen.
 
   --port <n>         listen port (default ${DEFAULT_PORT})
   --host <addr>      listen address (default ${DEFAULT_HOST}; loopback only unless you say otherwise)
@@ -31,7 +32,7 @@ intake, repos, cache, graft, deeplink); a flag wins. Defaults come from the "cam
                      <paths.home>/logs)
   --intake <file>    mycelium's status file (default: $MYCELIUM_STATUS, else ~/.oakgreen/mycelium/status.json)
   --config <file>    forest.json (default: $OAKGREEN_FOREST_CONFIG_PATH, else ~/.oakgreen/forest.json)
-  --repo <o/n>       repository to show queues for; repeatable (default: the config's repos, else the heartbeat's)
+  --repo <o/n>       repository to show queues for; repeatable (default: forest.json's projects, else the heartbeat's)
   --cache <seconds>  how long a GitHub answer is reused, when canopy reads GitHub itself (default ${DEFAULT_TTL_MS / 1000}, minimum ${MIN_TTL_MS / 1000})
   --graft <cmd>      graft binary (default: graft on PATH)
   --deeplink <url>   URL behind each command's Open button; {command} becomes the URL-encoded command, else it is

@@ -1,7 +1,7 @@
 // @ts-check
 /** The launchd agent for `mycelium run`: KeepAlive restarts it whenever it exits. Settings stay in forest.json and ~/.oakgreen/env. */
 import { join } from 'node:path'
-import { FOREST_PATH_ENV, serviceDir } from './forest.mjs'
+import { FOREST_PATH_ENV, serviceDir } from '@oakgreencc/graft/forest'
 
 export const LABEL = 'com.oakgreencc.mycelium'
 

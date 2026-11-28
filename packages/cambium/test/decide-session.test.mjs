@@ -49,7 +49,7 @@ function session(h = harness({ issues: [fixture()] })) {
   const cfg = join(home, 'forest.json')
   writeFileSync(
     cfg,
-    JSON.stringify({ cambium: { host: 'mac', repos: [{ slug: SLUG, path: '/repo' }], paths: { home } } }),
+    JSON.stringify({ projects: { [SLUG]: { path: '/repo' } }, cambium: { host: 'mac', paths: { home } } }),
   )
   /** @type {string[]} */
   const out = []

@@ -26,6 +26,10 @@
     "graft": "bin/graft.mjs",
     "agit": "bin/graft.mjs"
   },
+  "exports": {
+    "./forest": "./src/forest.mjs",
+    "./package.json": "./package.json"
+  },
   "files": [
     "bin/",
     "src/",

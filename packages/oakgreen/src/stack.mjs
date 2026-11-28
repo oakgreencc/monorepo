@@ -100,17 +100,17 @@ export function heartbeatFreshness(file, now) {
 export const isSlug = (slug) => /^[\w.-]+\/[\w.-]+$/.test(slug ?? '')
 
 /**
- * `--repo` wins; else every repo in the cambium config; else `$MYCELIUM_REPO`.
+ * `--repo` wins; else every project in forest.json's `projects` map.
  *
- * @param {{ repo?: string, config: any, env: Env }} ctx
+ * @param {{ repo?: string, forest: Record<string, any> | null }} ctx
  * @returns {string[]}
  */
-export function configuredRepos({ repo, config, env }) {
+export function configuredRepos({ repo, forest }) {
   if (repo) return [repo]
-  const fromConfig = Array.isArray(config?.repos) ? config.repos.map((/** @type {any} */ r) => r?.slug) : []
-  const slugs = fromConfig.filter(isSlug)
-  if (slugs.length) return slugs
-  return env.MYCELIUM_REPO ? [env.MYCELIUM_REPO] : []
+  const projects = forest?.projects
+  return projects && typeof projects === 'object' && !Array.isArray(projects)
+    ? Object.keys(projects).filter(isSlug)
+    : []
 }
 
 /** @param {string} start @returns {string | null} */
@@ -149,20 +149,19 @@ export function myceliumSources(env) {
     .filter(([, spec]) => spec.any.some(set))
     .map(([source, spec]) => ({
       source,
-      missing: [
-        ...spec.all.filter((alts) => !alts.some(set)).map((alts) => alts.join(' or ')),
-        ...(set('MYCELIUM_REPO') ? [] : ['MYCELIUM_REPO']),
-      ],
+      missing: spec.all.filter((alts) => !alts.some(set)).map((alts) => alts.join(' or ')),
     }))
 }
 
-/** @param {string} slug @param {string} path */
-export const cambiumSkeleton = (slug, path) => ({
-  repos: [{ slug, path, baseBranch: 'main' }],
+/** The `cambium` section `oakgreen setup` writes: machine-wide settings only; the repo is a project. */
+export const cambiumSkeleton = () => ({
   phases: { task: { cap: 2, wallClockMinutes: 60, maxTurns: 200, maxAttempts: 3 } },
   graft: { command: 'graft', app: null, botLogin: null },
   worker: { command: 'claude', args: [], graftApp: null },
 })
+
+/** The `projects` entry `oakgreen setup` writes for a clone. @param {string} path */
+export const projectSkeleton = (path) => ({ path, baseBranch: 'main', app: null })
 
 /** @param {string} url @returns {string | null} */
 export function slugFromRemote(url) {

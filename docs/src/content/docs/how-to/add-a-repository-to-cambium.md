@@ -15,18 +15,20 @@ The repository needs graft set up and the App installed on it: see [Set up graft
 
    Run it from a clone of that repository to also get the label guide `docs/agents/triage-labels.md`. Commit it.
 
-2. Add an entry to `repos` in the `cambium` section of `~/.oakgreen/forest.json`:
+2. Add the repository to the `projects` map of `~/.oakgreen/forest.json`, keyed by `owner/name`:
 
    ```json
-   { "slug": "owner/name", "path": "~/src/name", "baseBranch": "main" }
+   "projects": {
+     "owner/name": { "path": "~/src/name", "baseBranch": "main" }
+   }
    ```
 
-   `path` is a local clone; worktrees are added from it.
+   `path` is a local clone; worktrees are added from it. To have another GitHub App act for it, add `"app": "<slug>"`.
 
-   If the repository has no CI check named `ci` yet, add `"requiredCheck": null`. Otherwise its base never reads green and the red-base gate never clears. If the check has another name, give that name.
+   If the repository has no CI check named `ci` yet, add `"cambium": { "requiredCheck": null }`. Otherwise its base never reads green and the red-base gate never clears. If the check has another name, give that name.
 
 3. Add `.claude/worktrees` to the repository's `.gitignore`.
-4. Save the file. The daemon re-reads it before every tick; `repos` changes need no restart.
+4. Save the file. The daemon re-reads it before every tick; `projects` changes need no restart.
 5. Check on the next tick:
 
    ```sh

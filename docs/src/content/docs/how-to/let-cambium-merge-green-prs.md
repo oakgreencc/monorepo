@@ -15,7 +15,7 @@ By default cambium never merges a task PR. A merge queue, auto-merge or a person
    { "engine": "graph", "merge": "green" }
    ```
 
-   To do this for one repository only, put `"merge": "green"` on its `repos[]` entry instead.
+   To do this for one repository only, put `"merge": "green"` in its project's `cambium` subsection instead.
 
 4. `engine` is read only at start, so restart:
 

@@ -16,8 +16,9 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | `! labels on <repo>: …` from `oakgreen setup` | The App lacks Issues: write or is not installed there. Run `graft doctor`, then setup again. |
 | `cambium status`: `skipped: no usable cambium config` | The config is missing or not valid JSON. Run `oakgreen setup`, or fix the file it names. |
 | `cambium heartbeat`: `no heartbeat` right after start | The first tick has not finished. Wait 30 s. Still failing: read `~/.oakgreen/cambium/logs/cambium.launchd.err.log`. |
+| A service exits naming `oakgreen config migrate`, or doctor fails `forest.json shape` | `forest.json` still lists repositories the old way (`cambium.repos`, `mycelium.repo`, `canopy.repos`). Run `oakgreen config migrate`, then `oakgreen start`. |
 | `oakgreen start` skips cambium | No config at the default path. Run `cambium install --config <file>`, then `oakgreen start cambium`. |
-| `oakgreen start` skips mycelium | No source configured, or `repo` missing from the `mycelium` section of `~/.oakgreen/forest.json`. |
+| `oakgreen start` skips mycelium | No project in `~/.oakgreen/forest.json` has a `mycelium` subsection with a source. |
 | `Bootstrap failed: 5: Input/output error` | Use `oakgreen reload <service>` instead of raw `launchctl`; it waits for the old process to exit. |
 | `oakgreen services` shows nothing useful on Linux or Windows | Services are macOS only. graft, canker and deadwood still work. |
 
@@ -27,7 +28,7 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | --- | --- |
 | Workers fail with `claude: command not found` | The agent captured `PATH` before Claude Code was installed. Run `cambium install`, then `oakgreen reload cambium`. |
 | Every task fails and none go to `q:human` | The base branch is red; cambium waits for it to go green. Look for the issue labelled `red-base`. |
-| A repository's tasks never start | Its base reads red because no `ci` check runs on it. Set `"requiredCheck": null`, or the real check name, on its `repos[]` entry. |
+| A repository's tasks never start | Its base reads red because no `ci` check runs on it. Set `"requiredCheck": null`, or the real check name, in its project's `cambium` subsection. |
 | A task is requeued as `spawn-failed` | The worktree's install, hydrate or prepare step failed. The stderr tail is in the issue's state comment and the worker's `err.log`. |
 | `q:intake` issues are never triaged | Triage needs `"engine": "graph"` and `phases.dispatch.cap` above 0. |
 | `GraphQL budget spent; reads paused until …` in the heartbeat | The App installation's hourly GraphQL budget ran low, so cambium stops reading that repository until the reset. Workers keep running. Close canopy tabs you are not using; each open tab refetches queues every `--cache` seconds. |

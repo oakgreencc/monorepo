@@ -7,14 +7,15 @@ sidebar:
 
 This fits a repository where agents merge into one branch (say `develop`) and releases come from another (`main`). It needs the graph engine.
 
-1. On the repository's `repos[]` entry in the `cambium` section of `~/.oakgreen/forest.json`:
+1. On the repository's entry in the `projects` map of `~/.oakgreen/forest.json`:
 
    ```json
-   {
-     "slug": "owner/app",
+   "owner/app": {
      "path": "~/src/app",
      "baseBranch": "develop",
-     "release": { "enabled": true, "time": "06:00", "from": "develop", "to": "main", "check": "cd" }
+     "cambium": {
+       "release": { "enabled": true, "time": "06:00", "from": "develop", "to": "main", "check": "cd" }
+     }
    }
    ```
 
@@ -38,12 +39,12 @@ canopy's **Promote** lane lists closed issues whose work is merged into `from` b
 
 ## Count work as released only once it deploys
 
-By default an issue leaves the Promote lane once its PR is in `to`. To keep it there until the production deploy succeeds, name the deploy workflow:
+By default an issue leaves the Promote lane once its PR is in `to`. To keep it there until the production deploy succeeds, name the deploy workflow in the project's `cambium` subsection:
 
 ```json
 "release": { "enabled": true, "from": "develop", "to": "main", "signal": { "workflow": "cd.yml" } }
 ```
 
-The issue then leaves the lane once the newest completed `cd.yml` run on `to` is green on a commit that contains its PR. While the newest run is red, it stays. Details: [`repos[].release`](/reference/cambium/configuration/#repos).
+The issue then leaves the lane once the newest completed `cd.yml` run on `to` is green on a commit that contains its PR. While the newest run is red, it stays. Details: [`release`](/reference/cambium/configuration/#projects).
 
 Node details: [cambium graphs](/reference/cambium/graphs/).

@@ -16,6 +16,10 @@ export const BACKFILL_HOURS = 24
  *   pull: (cursor: any, at: { now: number, since: number }) => Promise<{ envelope: import('./envelope.mjs').Envelope | null, cursor: any }[]>,
  * }} Source
  * @typedef {{ get: (key: string) => any, set: (key: string, cursor: any) => void }} State
+ * @typedef {{ project?: string | null, intake?: ReturnType<typeof import('./intake.mjs').createIntake>, state?: State }} Scope
+ *   Whose a source or job is in a run over several projects: its project, and that project's intake (dedupe) and
+ *   cursors. Absent, the run's own.
+ * @typedef {{ name: string, intervalMs: number, run: (now: number) => Promise<string> }} Job
  */
 
 const NEEDS = {
@@ -137,15 +141,17 @@ export async function pass(source, { intake, state, now, backfillMs, dryRun = fa
 
 /**
  * Every source on its own interval until `signal` aborts. A failed pass is
- * reported and retried at the next interval; it never stops the others.
+ * reported and retried at the next interval; it never stops the others. A
+ * source or job with a {@link Scope} runs with its project's intake and
+ * cursors, and its reports name the project.
  *
- * @param {Source[]} sources
+ * @param {(Source & Scope)[]} sources
  * @param {Omit<Parameters<typeof pass>[1], 'now'> & {
  *   now?: () => number,
  *   sleep: (ms: number) => Promise<void>,
  *   signal?: AbortSignal,
  *   report?: (line: string) => void,
- *   jobs?: { name: string, intervalMs: number, run: (now: number) => Promise<string> }[],
+ *   jobs?: (Job & Scope)[],
  *   observe?: (r: import('./status.mjs').PassReport) => void,
  * }} ctx
  */
@@ -153,39 +159,42 @@ export async function runLoop(
   sources,
   { now = Date.now, sleep, signal, report = () => {}, jobs = [], observe = () => {}, ...ctx },
 ) {
-  const due = new Map([...sources, ...jobs].map((s) => [s.name, 0]))
+  const keyOf = (/** @type {{ name: string } & Scope} */ s) => (s.project ? `${s.project} ${s.name}` : s.name)
+  const said = (/** @type {Scope} */ s, /** @type {string} */ line) => report(s.project ? `${s.project} ${line}` : line)
+  const due = new Map([...sources, ...jobs].map((s) => [keyOf(s), 0]))
   while (!signal?.aborted) {
     for (const s of sources) {
       if (signal?.aborted) break
       const t = now()
-      if (t < /** @type {number} */ (due.get(s.name))) continue
-      ctx.intake.reset()
-      const at = { name: s.name, at: t, nextAt: t + s.intervalMs }
+      if (t < /** @type {number} */ (due.get(keyOf(s)))) continue
+      const intake = s.intake ?? ctx.intake
+      intake.reset()
+      const at = { name: s.name, project: s.project ?? null, at: t, nextAt: t + s.intervalMs }
       try {
-        const { created, commented, skipped } = await pass(s, { ...ctx, now: t })
-        report(`${s.name}: ${created} created, ${commented} commented, ${skipped} skipped`)
+        const { created, commented, skipped } = await pass(s, { ...ctx, intake, state: s.state ?? ctx.state, now: t })
+        said(s, `${s.name}: ${created} created, ${commented} commented, ${skipped} skipped`)
         observe({ ...at, ms: now() - t, tally: { created, commented, skipped } })
       } catch (err) {
-        report(`${s.name}: ${/** @type {Error} */ (err).message}`)
+        said(s, `${s.name}: ${/** @type {Error} */ (err).message}`)
         observe({ ...at, ms: now() - t, error: /** @type {Error} */ (err).message })
       }
-      due.set(s.name, t + s.intervalMs)
+      due.set(keyOf(s), t + s.intervalMs)
     }
     // After the sources, so an intent filed this round is answered this round.
     for (const j of jobs) {
       if (signal?.aborted) break
       const t = now()
-      if (t < /** @type {number} */ (due.get(j.name))) continue
-      const at = { name: j.name, at: t, nextAt: t + j.intervalMs }
+      if (t < /** @type {number} */ (due.get(keyOf(j)))) continue
+      const at = { name: j.name, project: j.project ?? null, at: t, nextAt: t + j.intervalMs }
       try {
         const message = await j.run(t)
-        report(message)
+        said(j, message)
         observe({ ...at, ms: now() - t, message })
       } catch (err) {
-        report(`${j.name}: ${/** @type {Error} */ (err).message}`)
+        said(j, `${j.name}: ${/** @type {Error} */ (err).message}`)
         observe({ ...at, ms: now() - t, error: /** @type {Error} */ (err).message })
       }
-      due.set(j.name, t + j.intervalMs)
+      due.set(keyOf(j), t + j.intervalMs)
     }
     if (signal?.aborted) break
     await sleep(Math.max(0, Math.min(...due.values()) - now()))

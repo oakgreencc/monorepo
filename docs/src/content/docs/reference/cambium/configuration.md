@@ -1,13 +1,13 @@
 ---
 title: cambium configuration
-description: The "cambium" section of forest.json, every key and default, and the target repository's "cambium" key.
+description: The "cambium" section of forest.json, each project's cambium settings, every key and default, and the target repository's "cambium" key.
 sidebar:
   order: 2
 ---
 
-The `cambium` section of `forest.json`: `--config`, else `$OAKGREEN_FOREST_CONFIG_PATH`, else `~/.oakgreen/forest.json`. Only `repos` is required. Secrets never go here; they go in `~/.oakgreen/env`.
+cambium reads `forest.json`: `--config`, else `$OAKGREEN_FOREST_CONFIG_PATH`, else `~/.oakgreen/forest.json`. Its repositories are the entries of the top-level [`projects`](#projects) map; the `cambium` section holds the machine-wide settings and the defaults a project overrides. Secrets never go in `forest.json`; they go in `~/.oakgreen/env`.
 
-No section while an old `~/.cambium` exists: cambium exits 1 and names `oakgreen config migrate`.
+cambium exits 1 and names `oakgreen config migrate` when `forest.json` still lists repositories the old way (`cambium.repos`, `mycelium.repo` or `canopy.repos`), or when it has no section while an old `~/.cambium` exists.
 
 The defaults below are the section's contents.
 
@@ -20,7 +20,6 @@ The defaults below are the section's contents.
   "tickSeconds": 30,
   "stepTimeoutSeconds": 20,
   "fullReadEvery": 4,
-  "repos": [{ "slug": "oakgreencc/monorepo", "path": "~/OGCC/monorepo", "baseBranch": "main" }],
   "phases": {
     "task": { "cap": 2, "wallClockMinutes": 60, "maxTurns": 200, "maxAttempts": 3, "maxReworks": 3 },
     "dispatch": {
@@ -72,11 +71,11 @@ The defaults below are the section's contents.
 
 ## Reloading
 
-The daemon re-reads `forest.json` before every tick. Changes to caps, limits, `tickSeconds`, `repos`, `priorityLabels`, `release` and `worker` apply without a restart (logged as `config reloaded: <keys>`).
+The daemon re-reads `forest.json` before every tick. Changes to caps, limits, `tickSeconds`, `projects`, `priorityLabels`, `release` and `worker` apply without a restart (logged as `config reloaded: <keys>`).
 
 `host`, `engine`, `paths`, `logs` and `graft` are fixed at start. A change logs `restart cambium to apply` once.
 
-A file that does not load, or has no `repos`, keeps the running config and logs one warning until fixed.
+A file that does not load, or has no project for cambium, keeps the running config and logs one warning until fixed.
 
 ## Top level
 
@@ -89,7 +88,7 @@ A file that does not load, or has no `repos`, keeps the running config and logs 
 | `fullReadEvery`      | `4`        | Ticks. A repo whose probe answers 304 Not Modified throughout reuses its last snapshot; every `fullReadEvery`th tick reads it in full anyway, since check results change no timestamp the probe sees. `1` reads in full every tick, without the probe. See [one tick](/explanation/architecture/#one-tick). |
 | `mergeQueueMinutes`  | `120`      | A submitted PR not merged after this long goes to `q:human` (`why:approve`).                              |
 | `mergeStallMinutes`  | `20`       | A PR with auto-merge armed and green checks that GitHub still reports `BLOCKED` this long after arming is [stalled](/reference/cambium/graphs/#stalled-merges). An agent PR goes to `q:human` (`why:approve`); any other PR gets one `warn` event and a heartbeat entry. The reason names the blocker where GitHub exposes it: a missing required check, a code-owner review, approvals short of the count required, the rulesets on the base. `0` turns both off. |
-| `watchEveryMinutes`  | `5`        | How often each repo's [`watch`](#reposwatch) workflows are read. `0` turns watching off. |
+| `watchEveryMinutes`  | `5`        | How often each repo's [`watch`](#watched-workflows) workflows are read. `0` turns watching off. |
 | `merge`              | `"none"`   | Who merges a Task PR: `"none"` (merge queue, auto-merge or a human) or `"green"` (cambium, once CI is green; graph engine). Overridable per repo. |
 | `priorityLabels`     | four `priority:*` | Scheduling order, first is highest. Unlabelled issues sort after all of them.                     |
 | `costFlagUsd`        | `10`       | US dollars. An issue whose task-phase [cost](/reference/cambium/labels-and-state/#cost) is over this, with no merged PR, is flagged in the heartbeat and in canopy's Inbox as a session candidate. `0` turns the flag off. |
@@ -98,24 +97,47 @@ A file that does not load, or has no `repos`, keeps the running config and logs 
 
 | Key                   | Default | Meaning                                                                                                   |
 | --------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `intake.adopt`        | `true`  | An open issue in no queue gains `q:intake`, so it is triaged without anyone adding the label. Skipped: issues cambium has handled (they have a state comment), issues an agent PR names, and issues labelled `watch`, `red-base`, `rescue` or `stall`. Those are opened with their own queue (a `watch` issue in `q:task` or `q:human`, per [`repos[].watch`](#reposwatch)). |
+| `intake.adopt`        | `true`  | An open issue in no queue gains `q:intake`, so it is triaged without anyone adding the label. Skipped: issues cambium has handled (they have a state comment), issues an agent PR names, and issues labelled `watch`, `red-base`, `rescue` or `stall`. Those are opened with their own queue (a `watch` issue in `q:task` or `q:human`, per [`watch`](#watched-workflows)). |
 | `intake.ignoreLabels` | `[]`    | Issues with any of these labels are never adopted, such as tracking or parent issues.                     |
 
-## `repos[]`
+## Projects
+
+cambium acts on every entry of the top-level `projects` map that has a `path` or a `cambium` subsection. The key is the repository, `owner/name`. `path`, `baseBranch` and `app` are shared with the other services; the rest sits in the project's `cambium` subsection.
+
+```json
+{
+  "projects": {
+    "oakgreencc/monorepo": {
+      "path": "~/OGCC/monorepo",
+      "baseBranch": "main",
+      "app": "oakgreen-bot",
+      "cambium": { "merge": "green", "requiredCheck": "ci", "watch": ["release.yml"] }
+    }
+  }
+}
+```
+
+Shared keys:
+
+| Key          | Default             | Meaning                                                                                   |
+| ------------ | ------------------- | ----------------------------------------------------------------------------------------- |
+| `path`       | required for cambium | Local clone. Worktrees are added from it; `graft` runs in it.                            |
+| `baseBranch` | `"main"`            | Branch Task PRs land on.                                                                  |
+| `app`        | see [`graft`, `worker`](#graft-worker) | GitHub App that acts for this repository, for cambium's own `graft` calls and its workers. |
+
+`cambium` subsection (any other key is refused):
 
 | Key             | Default            | Meaning                                                                                       |
 | --------------- | ------------------ | --------------------------------------------------------------------------------------------- |
-| `slug`          | required           | `owner/name`.                                                                                 |
-| `path`          | required           | Local clone. Worktrees are added from it; `graft` runs in it.                                 |
-| `baseBranch`    |                    | Branch Task PRs land on.                                                                      |
 | `requiredCheck` | `"ci"`             | Check whose runs on `baseBranch` decide [red base](/explanation/merging-and-red-base/). `null` turns the gate and repair off. |
 | `merge`         | top-level `merge`  | Per-repo override.                                                                            |
 | `release`       | see below          | Per-repo release settings (graph engine).                                                     |
 | `phases`        | `{}`               | Per-repo overrides of `wallClockMinutes` and `maxTurns`, by phase: `{ "task": { "wallClockMinutes": 120 } }`. Other keys are refused. |
-| `watch`         | `[]`               | Workflows whose latest run must be green. See [`repos[].watch`](#reposwatch). |
+| `watch`         | `[]`               | Workflows whose latest run must be green. See [watched workflows](#watched-workflows). |
 | `decide`        | top-level `decide` | Per-repo hosted decisions. `answerers` merge over the top level's, per channel. See [`decide`](#decide). |
+| `botLogin`      | `graft.botLogin`   | The project App's login, when it differs from the top-level one. Only state markers written by it are trusted. |
 
-`repos[].release`: `{ "enabled", "time", "readEveryMinutes", "from", "to", "check", "signal" }`. `enabled`, `time` and `readEveryMinutes` default to the top-level `release`; `from` to `baseBranch`; `to` to `"main"`; `check` to the repo's `requiredCheck`; `signal` to `"merged"`. A release is cut at the newest `from` commit where `check` is green; `null` cuts at the tip. A repo whose `from` equals `to` has no promotion PR.
+`release`: `{ "enabled", "time", "readEveryMinutes", "from", "to", "check", "signal" }`. `enabled`, `time` and `readEveryMinutes` default to the top-level `release`; `from` to `baseBranch`; `to` to `"main"`; `check` to the repo's `requiredCheck`; `signal` to `"merged"`. A release is cut at the newest `from` commit where `check` is green; `null` cuts at the tip. A repo whose `from` equals `to` has no promotion PR.
 
 `signal` decides when a closed issue loses `q:promote`:
 
@@ -124,9 +146,9 @@ A file that does not load, or has no `repos`, keeps the running config and logs 
 
 Any other value is refused.
 
-### `repos[].watch`
+### Watched workflows
 
-Each entry is a workflow file name (`"cd.yml"`), or `{ "workflow", "branch", "issue", "agent" }`. `branch` defaults to the repo's `baseBranch`; `issue` and `agent` default to `true`.
+Each entry of a project's `cambium.watch` is a workflow file name (`"cd.yml"`), or `{ "workflow", "branch", "issue", "agent" }`. `branch` defaults to the repo's `baseBranch`; `issue` and `agent` default to `true`.
 
 Every `watchEveryMinutes`, cambium reads the newest completed push or schedule run of each workflow on its branch. Cancelled and skipped runs are passed over.
 
@@ -153,7 +175,7 @@ Verdicts are kept in the store across restarts, and each repo's are in the heart
 | Key                         | Default | Meaning                                                              |
 | --------------------------- | ------- | -------------------------------------------------------------------- |
 | `task.cap`                  | `2`     | Live Task workers, counted from tracked processes.                   |
-| `task.wallClockMinutes`     | `60`    | Worker killed past this. A repo may override it (`repos[].phases`). |
+| `task.wallClockMinutes`     | `60`    | Worker killed past this. A project may override it (`cambium.phases`). |
 | `task.maxTurns`             | `200`   | Passed as `--max-turns`.                                             |
 | `task.maxAttempts`          | `3`     | Attempts before `q:human` + `why:budget`.                            |
 | `task.maxReworks`           | `3`     | Reworks of one PR before `q:human` + `why:budget`.                   |
@@ -256,17 +278,17 @@ Session briefs: `<paths.home>/briefs/<owner>__<name>/issue-<n>.md`, one per open
 | Key               | Default    | Meaning                                                                                           |
 | ----------------- | ---------- | ------------------------------------------------------------------------------------------------- |
 | `graft.command`   | `"graft"`  | graft executable.                                                                                 |
-| `graft.app`       | `null`     | App cambium acts as (`GRAFT_APP` for its own `graft` calls).                                      |
-| `graft.botLogin`  | `null`     | That App's login. When set, only state markers written by it are trusted.                         |
+| `graft.app`       | `null`     | App cambium acts as (`GRAFT_APP` for its own `graft` calls). A project's `app` wins for its repo. |
+| `graft.botLogin`  | `null`     | That App's login. When set, only state markers written by it are trusted. A project's `cambium.botLogin` wins. |
 | `worker.command`  | `"claude"` | Worker executable.                                                                                |
 | `worker.args`     | `[]`       | Extra arguments appended to the worker command.                                                   |
-| `worker.graftApp` | `null`     | App workers act as (`GRAFT_APP` in the worker's environment). Never shared with `graft.app`.     |
+| `worker.graftApp` | `null`     | App workers act as (`GRAFT_APP` in the worker's environment). Never shared with `graft.app`. A project's `app` wins for its repo. |
 | `worker.fetch`    | `true`     |                                                                                                   |
 | `worker.env`      | `{}`       | Extra environment for every worker; string values only.                                           |
 
 ## Target repository: `"cambium"` key
 
-Read from the root `package.json` of the central checkout (`repos[].path`) at each worker start. Every field is optional.
+Read from the root `package.json` of the central checkout (the project's `path`) at each worker start. Every field is optional.
 
 ```json
 "cambium": {
@@ -286,7 +308,7 @@ Read from the root `package.json` of the central checkout (`repos[].path`) at ea
 | `hydrate.files`   | `[]`                              | Git-ignored files copied likewise. `"hydrate": false` disables.                                             |
 | `prepare`         | `[]`                              | Commands run with `sh -c` in the worktree, in order.                                                        |
 
-- Worktree path: `<repos[].path>/<root>/<topic>`, topic being the branch less its first segment (`agent/12-fix-the-tick` → `12-fix-the-tick`).
+- Worktree path: `<path>/<root>/<topic>`, topic being the branch less its first segment (`agent/12-fix-the-tick` → `12-fix-the-tick`).
 - Created with `git fetch origin <baseBranch>` then `git worktree add --no-track -B <branch> <dir> origin/<baseBranch>`.
 - A retry keeps the branch of its first attempt; an existing PR's branch wins over both.
 - Prepare order: install-fresh, hydrate, prepare. A failure exits with `cambium: prepare failed: …` and is requeued as `spawn-failed`.

@@ -7,19 +7,21 @@ sidebar:
 
 mycelium turns external reports into `q:intake` issues. Each event becomes an **envelope**, is fingerprinted, and either opens one intent issue or comments on the open intent with the same fingerprint.
 
-Package: `@oakgreencc/mycelium`. Node ≥ 22. Dependencies: OpenTelemetry only. GitHub access through `graft api`; `graft` must be on `PATH` and set up for the target repository.
+Package: `@oakgreencc/mycelium`. Node ≥ 22. Dependencies: OpenTelemetry only. GitHub access through `graft api`; `graft` must be on `PATH` and set up for each target repository.
+
+mycelium serves every entry of `forest.json`'s `projects` map that has a `mycelium` subsection; each project's intake files into its own repository (the entry's key). One process, one Discord bot and one guild serve them all.
 
 ## Commands
 
 | Command | Behaviour |
 | --- | --- |
-| `mycelium poll <discord\|asc\|testflight\|play\|vitals\|device-logs> [--dry-run]` | One pass over one source. Refused when the source's settings are missing. |
-| `mycelium run [--dry-run]` | Every configured source, each on its own interval, then the notifier and the broker. Sources with missing settings are skipped. |
-| `mycelium notify [--dry-run]` | One notifier pass. |
+| `mycelium poll <discord\|asc\|testflight\|play\|vitals\|device-logs> [--dry-run]` | One pass over one source, for every project that configures it. Refused when no project does. |
+| `mycelium run [--dry-run]` | Every project's configured sources, each on its own interval, then each project's notifier and the broker. Sources with missing settings are skipped. |
+| `mycelium notify [--dry-run]` | One notifier pass per project. |
 | `mycelium broker` | One broker pass: post the outbox, read thread replies into the inbox. Needs `MYCELIUM_DECISIONS_CHANNEL`. |
-| `mycelium install [--dry-run]` | Writes the launchd agent `com.oakgreencc.mycelium` (`KeepAlive`, `mycelium run`). Refused with no configured source or no `MYCELIUM_REPO`. |
+| `mycelium install [--dry-run]` | Writes the launchd agent `com.oakgreencc.mycelium` (`KeepAlive`, `mycelium run`). Refused when no project configures a source. |
 
-`--dry-run` prints one JSON line per envelope with the planned action (`create` with title, body and labels, or `comment` with the issue number). No GitHub writes, no cursor moves.
+`--repo <owner/name>` limits a command to that project; it must be one with a `mycelium` subsection. `--dry-run` prints one JSON line per envelope with the planned action (`create` with title, body and labels, or `comment` with the issue number). No GitHub writes, no cursor moves.
 
 The agent's plist holds only `PATH` (captured at install), `HOME` and an explicit `OAKGREEN_FOREST_CONFIG_PATH`; never settings or credentials. Log: `~/.oakgreen/mycelium/logs/mycelium.log`.
 
@@ -57,40 +59,56 @@ All source requests are GETs, plus Google's OAuth token exchange and the Cognito
 
 ## Settings
 
-Read from three places, highest first:
+In `forest.json`, a setting is written in camelCase without the prefix (`discordChannels` for `MYCELIUM_DISCORD_CHANNELS`). A list joins with commas.
+
+Machine-wide settings (marked M) are read from three places, highest first:
 
 1. The environment.
 2. `~/.oakgreen/env`: credentials (marked †), `KEY=value` lines, `#` comments, values bare or quoted. Mode 600.
-3. The `mycelium` section of `~/.oakgreen/forest.json`: every other setting, in camelCase without the prefix (`repo` for `MYCELIUM_REPO`, `discordChannels` for `MYCELIUM_DISCORD_CHANNELS`). A list joins with commas.
+3. The top-level `mycelium` section of `~/.oakgreen/forest.json`.
 
-A credential or an unknown key in `forest.json` is refused. No `mycelium` section while `~/.mycelium` is still there: mycelium exits 1 and names `oakgreen config migrate`.
+Project settings (marked P) go in `projects["owner/name"].mycelium`; the project's repository is its key. The `MYCELIUM_<SOURCE>_INTERVAL_S` settings are machine-wide defaults a project may override.
+
+A project's credential is the `MYCELIUM_*` key in `~/.oakgreen/env`, unless the project names another: `"ascKeyP8": { "env": "OTHER_ASC_KEY_P8" }`. A named key that is not set fails, naming the project and the key. The Discord token is machine-wide.
+
+```json
+{
+  "projects": {
+    "owner/name": {
+      "mycelium": { "discordChannels": ["123", "forum:456"], "ascAppId": "1234567890", "ascKeyP8": { "env": "OTHER_ASC_KEY_P8" } }
+    }
+  },
+  "mycelium": { "discordGuild": "789", "backfillHours": 24 }
+}
+```
+
+Refused: a literal credential in `forest.json`, an unknown key, a project setting in the top-level section, and the Discord token or guild in a project. mycelium exits 1 and names `oakgreen config migrate` when `forest.json` still lists repositories the old way (`mycelium.repo`, `cambium.repos`, `canopy.repos`), or has no `mycelium` section while `~/.mycelium` is still there.
 
 | Variable | Meaning |
 | --- | --- |
-| `MYCELIUM_REPO` | `owner/name` that receives intents (or `--repo`). |
-| `MYCELIUM_STATE` | Cursor file (or `--state`). |
-| `MYCELIUM_STATUS` | Status file, default `~/.oakgreen/mycelium/status.json`. |
-| `MYCELIUM_BACKFILL_HOURS` | First-run window. Default 24. |
-| `MYCELIUM_<SOURCE>_INTERVAL_S` | `run` interval per source (`DISCORD`, `ASC`, `TESTFLIGHT`, `PLAY`, `VITALS`, `DEVICELOG`). |
-| `MYCELIUM_NOTIFY_INTERVAL_S` | Notifier interval in `run`. Default 60. |
-| `MYCELIUM_DISCORD_TOKEN` † | Bot token. |
-| `MYCELIUM_DISCORD_CHANNELS` | Comma list of channel ids; `forum:<id>` for a forum channel. |
-| `MYCELIUM_DISCORD_GUILD` | Guild id. Required for forum channels. |
-| `MYCELIUM_DISCORD_NOTIFY` | `true` answers Discord reporters. |
-| `MYCELIUM_DECISIONS_CHANNEL` | Text channel for the broker's threads. Refused if also in `MYCELIUM_DISCORD_CHANNELS`. Unset: no broker. |
-| `MYCELIUM_BROKER_DB` | Broker store. Default `~/.oakgreen/mycelium/broker.db`. |
-| `MYCELIUM_BROKER_INTERVAL_S` | Broker interval in `run`. Default 30. |
+| `MYCELIUM_STATE` M | Cursor file (or `--state`). |
+| `MYCELIUM_STATUS` M | Status file, default `~/.oakgreen/mycelium/status.json`. |
+| `MYCELIUM_BACKFILL_HOURS` M | First-run window. Default 24. |
+| `MYCELIUM_<SOURCE>_INTERVAL_S` M, P | `run` interval per source (`DISCORD`, `ASC`, `TESTFLIGHT`, `PLAY`, `VITALS`, `DEVICELOG`). |
+| `MYCELIUM_NOTIFY_INTERVAL_S` M | Notifier interval in `run`. Default 60. |
+| `MYCELIUM_DISCORD_TOKEN` † M | Bot token. |
+| `MYCELIUM_DISCORD_CHANNELS` P | Comma list of channel ids; `forum:<id>` for a forum channel. |
+| `MYCELIUM_DISCORD_GUILD` M | Guild id. Required for forum channels. |
+| `MYCELIUM_DISCORD_NOTIFY` P | `true` answers Discord reporters. |
+| `MYCELIUM_DECISIONS_CHANNEL` M | Text channel for the broker's threads. Refused if also any project's intake channel. Unset: no broker. |
+| `MYCELIUM_BROKER_DB` M | Broker store. Default `~/.oakgreen/mycelium/broker.db`. |
+| `MYCELIUM_BROKER_INTERVAL_S` M | Broker interval in `run`. Default 30. |
 | `MYCELIUM_ASC_KEY_ID`, `MYCELIUM_ASC_ISSUER_ID` † | App Store Connect API key, shared by `asc` and `testflight`. |
 | `MYCELIUM_ASC_KEY_P8` † | The `.p8` PEM, or its base64. |
-| `MYCELIUM_ASC_APP_ID` | The app's numeric App Store Connect id. |
-| `MYCELIUM_PLAY_PACKAGE` | Android package name (`play` and `vitals`). |
-| `MYCELIUM_PLAY_KEY_JSON` † / `MYCELIUM_PLAY_KEY_PATH` | Service-account key, inline or as a path. |
-| `MYCELIUM_DEVICELOG_API` | Device Log API base; `/v3` is added unless present. |
-| `MYCELIUM_DEVICELOG_POOL_ID`, `MYCELIUM_DEVICELOG_CLIENT_ID` | Cognito user pool and app client. |
+| `MYCELIUM_ASC_APP_ID` P | The app's numeric App Store Connect id. |
+| `MYCELIUM_PLAY_PACKAGE` P | Android package name (`play` and `vitals`). |
+| `MYCELIUM_PLAY_KEY_JSON` † / `MYCELIUM_PLAY_KEY_PATH` P | Service-account key, inline or as a path. |
+| `MYCELIUM_DEVICELOG_API` P | Device Log API base; `/v3` is added unless present. |
+| `MYCELIUM_DEVICELOG_POOL_ID`, `MYCELIUM_DEVICELOG_CLIENT_ID` P | Cognito user pool and app client. |
 | `MYCELIUM_DEVICELOG_USER`, `MYCELIUM_DEVICELOG_PASSWORD` † | Log reader sign-in. |
 | `MYCELIUM_DEVICELOG_TOTP_SECRET` † | Log reader's base32 TOTP secret. |
-| `MYCELIUM_DEVICELOG_STAGE` | Stage in the identity. Default `prod`. |
-| `MYCELIUM_DEVICELOG_CRASHES` | `true` also files `kind: crash` logs, grouped by signature. |
+| `MYCELIUM_DEVICELOG_STAGE` P | Stage in the identity. Default `prod`. |
+| `MYCELIUM_DEVICELOG_CRASHES` P | `true` also files `kind: crash` logs, grouped by signature. |
 
 Tracing uses the standard `OTEL_*` variables; see [telemetry](/reference/cambium/telemetry/).
 
@@ -128,7 +146,7 @@ Deduplication reads every open `q:intake` issue once per pass, not the search in
 
 ## Notifier
 
-Answers reporters where they reported, for sources with a channel turned on. Only `discord` has one (`MYCELIUM_DISCORD_NOTIFY=true`).
+Answers reporters where they reported, per project, for sources with a channel turned on. Only `discord` has one (the project's `discordNotify: true`).
 
 | When | Message |
 | --- | --- |
@@ -162,7 +180,7 @@ The bot needs Create Public Threads and Send Messages in Threads on the decision
 
 ## State
 
-One cursor per source in `$MYCELIUM_STATE`, else `~/.oakgreen/mycelium/state.json`. The cursor moves after each envelope is filed. With no cursor, a source starts `MYCELIUM_BACKFILL_HOURS` back.
+One cursor per project and source in one file, `$MYCELIUM_STATE`, else `~/.oakgreen/mycelium/state.json`: `{ "projects": { "<owner/name>": { "cursors": { … } } } }`. A file from before projects holds one flat `cursors`; when mycelium serves a single project, they become that project's. The cursor moves after each envelope is filed. With no cursor, a source starts `MYCELIUM_BACKFILL_HOURS` back.
 
 ## Status file
 
@@ -170,9 +188,10 @@ One cursor per source in `$MYCELIUM_STATE`, else `~/.oakgreen/mycelium/state.jso
 
 | Field | Shape |
 | --- | --- |
-| `version` | `1` |
-| `pid`, `host`, `repo` | The process, its host and `MYCELIUM_REPO`. |
+| `version` | `2` |
+| `pid`, `host` | The process and its host. |
 | `startedAt`, `updatedAt`, `stoppedAt` | ISO times; `stoppedAt` is `null` while running. |
+| `projects` | One entry per project, keyed by `owner/name`: `{ sources, notify }`. |
 | `sources[]` | Every source, configured or not: `{ name, configured, needs, target, intervalMs, last, nextAt }`. `needs`: what an unconfigured source lacks. `target`: what it reads (channel count, app id, package, stage); never a credential. |
 | `sources[].last` | `{ at, ms, ok, created, commented, skipped }`, or `{ at, ms, ok: false, error }`; `null` before the first pass. |
-| `notify` | `{ channels, intervalMs, last, nextAt }`, or `null` when no channel is on. |
+| `notify` | The project's notifier: `{ channels, intervalMs, last, nextAt }`, or `null` when no channel is on. |

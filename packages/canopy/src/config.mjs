@@ -2,7 +2,14 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { assertMigrated, FOREST_PATH_ENV, forestPath, readForest, sectionOf } from './forest.mjs'
+import {
+  assertMigrated,
+  FOREST_PATH_ENV,
+  forestPath,
+  projectsFor,
+  readForest,
+  sectionOf,
+} from '@oakgreencc/graft/forest'
 
 const SLUG = /^[\w.-]+\/[\w.-]+$/
 
@@ -10,11 +17,12 @@ export const expandHome = (/** @type {string} */ p, home = homedir()) =>
   p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p
 
 /**
- * canopy's settings, from forest.json (forest.mjs): flags first, then the environment, then its `canopy` section,
- * then what cambium's `cambium` section implies, then the defaults under `~/.oakgreen`.
+ * canopy's settings, from forest.json (`@oakgreencc/graft/forest`): flags first, then the environment, then its
+ * `canopy` section, then what cambium's `cambium` section implies, then the defaults under `~/.oakgreen`.
  *
- * The `canopy` section may set `port`, `host`, `cache` (seconds), `graft`, `deeplink`, `repos`, and the paths `state`,
- * `queues`, `traces`, `logs`, `intake`. From the `cambium` section only `paths` and `repos[].slug`/`path` are read.
+ * The `canopy` section may set `port`, `host`, `cache` (seconds), `graft`, `deeplink`, and the paths `state`, `queues`,
+ * `traces`, `logs`, `intake`. The repos are the `projects` map's, less those whose `canopy` subsection says
+ * `"hidden": true`; each project's `path` is its checkout. From the `cambium` section only `paths` is read.
  *
  * @param {{ state?: string, config?: string, repos?: string[], traces?: string, intake?: string, queues?: string, logs?: string }} flags
  * @param {{ env?: Record<string, string | undefined>, home?: string, read?: (p: string) => string | null,
@@ -29,7 +37,7 @@ export const expandHome = (/** @type {string} */ p, home = homedir()) =>
  *   `paths.queues`, then `<paths.home>/queues.json`.
  *   `logsPath`: cambium's worker logs: `--logs`, then `canopy.logs`, then cambium's `paths.logs`, then
  *   `<paths.home>/logs`.
- *   `briefs`: where cambium writes session briefs (`<home>/briefs`) and each repo's checkout (`repos[].path`).
+ *   `briefs`: where cambium writes session briefs (`<home>/briefs`) and each repo's checkout (its project's `path`).
  *   `serve`: the `canopy` section's port, host, cache, graft and deeplink, for the flags to override.
  *   Throws on a machine still holding the pre-forest files (run `oakgreen config migrate`).
  */
@@ -85,17 +93,20 @@ export function resolveSettings(
       '~/.oakgreen/mycelium/status.json',
   )
 
-  const ownRepos = Array.isArray(own.repos) ? own.repos : []
+  /** @type {import('@oakgreencc/graft/forest').Project[]} */
+  let projects = []
+  try {
+    projects = projectsFor(forest, 'canopy')
+  } catch (err) {
+    configError = `${configPath}: ${/** @type {Error} */ (err).message}`
+  }
   const listed = flags.repos?.length
     ? flags.repos
-    : ownRepos.length
-      ? ownRepos
-      : (Array.isArray(cfg?.repos) ? cfg.repos : []).map((/** @type {any} */ r) => r?.slug).filter(Boolean)
+    : projects.filter((p) => p.section?.hidden !== true).map((p) => p.slug)
   for (const r of listed) if (!SLUG.test(r)) throw new Error(`repo must be owner/name, got ${r}`)
   /** @type {Record<string, string>} */
   const paths = {}
-  for (const r of Array.isArray(cfg?.repos) ? cfg.repos : [])
-    if (isSlug(r?.slug) && typeof r?.path === 'string' && r.path) paths[r.slug] = at(r.path)
+  for (const p of projects) if (p.path) paths[p.slug] = at(p.path)
   const briefs = { dir: at(join(homeDir, 'briefs')), paths }
   return {
     statePath,

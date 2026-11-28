@@ -6,7 +6,7 @@
  * step that throws or times out is recorded and the tick moves on. Nothing
  * here waits on a worker.
  */
-import { capsFor } from './config.mjs'
+import { botLoginOf, capsFor } from './config.mjs'
 import { watchStates, watchWorkflows } from './watch.mjs'
 import { stallStates, watchStalls } from './merge-stall.mjs'
 import { stallState } from './stall.mjs'
@@ -279,7 +279,7 @@ function keepRead(deps, slug, read, { snap = true } = {}) {
 
 /** What the snapshot read depends on in the config: a change reads afresh. @param {Deps} deps @param {string} slug */
 const readKey = (deps, slug) =>
-  JSON.stringify([deps.config.repos.find((r) => r.slug === slug), deps.config.intake, deps.config.graft.botLogin])
+  JSON.stringify([deps.config.repos.find((r) => r.slug === slug), deps.config.intake, botLoginOf(deps.config, slug)])
 
 /**
  * An open PR whose state may change with no `updatedAt` to show it: checks running, in the merge queue, or

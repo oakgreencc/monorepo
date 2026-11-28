@@ -1,16 +1,16 @@
 // @ts-check
 /**
  * The status file: what `mycelium run` is doing, for pages such as canopy to read without importing mycelium or
- * opening the settings file. It names each source, whether it is configured (and what it lacks if not), what it reads
+ * opening the settings file. One file for every project (`projects`, keyed by owner/name). For each it names each source, whether it is configured (and what it lacks if not), what it reads
  * (an app id, a package, a channel count: identifiers, never credentials), its interval, its last pass and when the
  * next is due. Rewritten atomically at start, after every pass and at a clean stop.
  */
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
-import { serviceDir } from './forest.mjs'
+import { serviceDir } from '@oakgreencc/graft/forest'
 
-export const STATUS_VERSION = 1
+export const STATUS_VERSION = 2
 
 /** `$MYCELIUM_STATUS`, else `~/.oakgreen/mycelium/status.json`. @param {Record<string, string | undefined>} env @param {string} [home] */
 export const defaultStatusPath = (env, home = undefined) =>
@@ -58,8 +58,16 @@ export function targetOf(name, env) {
  * @typedef {{ name: string, configured: boolean, needs: string | null, target: string | null,
  *   intervalMs: number | null, last: LastPass | null, nextAt: string | null }} SourceStatus
  * @typedef {{ name: string, intervalMs: number, last: LastPass | null, nextAt: string | null }} JobStatus
- * @typedef {{ name: string, at: number, ms: number, nextAt: number, tally?: { created: number, commented: number,
- *   skipped: number }, message?: string, error?: string }} PassReport
+ * @typedef {{ name: string, project?: string | null, at: number, ms: number, nextAt: number, tally?: { created: number,
+ *   commented: number, skipped: number }, message?: string, error?: string }} PassReport
+ */
+
+/**
+ * @typedef {{
+ *   slug: string,
+ *   sources: Omit<SourceStatus, 'last' | 'nextAt'>[],
+ *   notify: { channels: string[], intervalMs: number } | null,
+ * }} ProjectInput
  */
 
 /**
@@ -67,9 +75,7 @@ export function targetOf(name, env) {
  *
  * @param {{
  *   path: string,
- *   repo: string | null,
- *   sources: Omit<SourceStatus, 'last' | 'nextAt'>[],
- *   notify: { channels: string[], intervalMs: number } | null,
+ *   projects: ProjectInput[],
  *   now?: () => number,
  *   write?: (path: string, text: string) => void,
  *   pid?: number,
@@ -78,29 +84,37 @@ export function targetOf(name, env) {
  */
 export function createStatus({
   path,
-  repo,
-  sources,
-  notify,
+  projects,
   now = Date.now,
   write = atomicWrite,
   pid = process.pid,
   host = hostname(),
 }) {
   const iso = (/** @type {number} */ t) => new Date(t).toISOString()
+  /** @type {Record<string, { sources: SourceStatus[], notify: (JobStatus & { channels: string[] }) | null }>} */
+  const byProject = {}
+  for (const p of projects)
+    byProject[p.slug] = {
+      sources: p.sources.map(
+        (s) => /** @type {SourceStatus} */ ({ ...s, last: null, nextAt: s.configured ? iso(now()) : null }),
+      ),
+      notify:
+        p.notify &&
+        /** @type {JobStatus & { channels: string[] }} */ ({
+          name: 'notify',
+          ...p.notify,
+          last: null,
+          nextAt: iso(now()),
+        }),
+    }
   const doc = {
     version: STATUS_VERSION,
     pid,
     host,
-    repo,
     startedAt: iso(now()),
     updatedAt: iso(now()),
     stoppedAt: /** @type {string | null} */ (null),
-    sources: sources.map(
-      (s) => /** @type {SourceStatus} */ ({ ...s, last: null, nextAt: s.configured ? iso(now()) : null }),
-    ),
-    notify:
-      notify &&
-      /** @type {JobStatus & { channels: string[] }} */ ({ name: 'notify', ...notify, last: null, nextAt: iso(now()) }),
+    projects: byProject,
   }
   const flush = () => {
     doc.updatedAt = iso(now())
@@ -113,9 +127,10 @@ export function createStatus({
   flush()
   return {
     doc,
-    /** One source or job finished a pass. @param {PassReport} r */
+    /** One source or job of one project finished a pass. @param {PassReport} r */
     pass(r) {
-      const entry = r.name === 'notify' ? doc.notify : doc.sources.find((s) => s.name === r.name)
+      const p = r.project ? doc.projects[r.project] : undefined
+      const entry = !p ? undefined : r.name === 'notify' ? p.notify : p.sources.find((s) => s.name === r.name)
       if (!entry) return
       entry.last = {
         at: iso(r.at),
@@ -130,8 +145,10 @@ export function createStatus({
     },
     stop() {
       doc.stoppedAt = iso(now())
-      for (const s of doc.sources) s.nextAt = null
-      if (doc.notify) doc.notify.nextAt = null
+      for (const p of Object.values(doc.projects)) {
+        for (const s of p.sources) s.nextAt = null
+        if (p.notify) p.notify.nextAt = null
+      }
       flush()
     },
   }

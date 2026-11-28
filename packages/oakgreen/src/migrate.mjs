@@ -13,6 +13,11 @@
  *   ~/.oakgreen/proxy.json              → forest.json `proxy`
  *   ~/.oakgreen/logs/*                  → ~/.oakgreen/proxy/logs/*
  *
+ * Then forest.json takes its current shape ({@link reshape}): every repo one entry of a `projects` map keyed by
+ * owner/name, from cambium's `repos[]`, mycelium's `repo` (with its sources) and canopy's `repos`; and a mycelium path
+ * setting under `~/.mycelium` or `$XDG_STATE_HOME/mycelium` points into `~/.oakgreen/mycelium`, also in a section
+ * migrated before. Running it again changes nothing.
+ *
  * Files move by rename, so their bytes do not change. The otelcol config and agent are rewritten to the new paths;
  * the other agents that name an old path are removed, for `oakgreen start` to write afresh. Nothing is overwritten:
  * a destination that exists, or a section forest.json already has, stops the whole migration before it changes
@@ -33,7 +38,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { forestKeyOf, SETTING_KEYS } from '@oakgreencc/mycelium/envfile'
+import { envKeyOf, forestKeyOf, PROJECT_KEYS, SETTING_KEYS } from '@oakgreencc/mycelium/envfile'
 import {
   envFilePath,
   envLine,
@@ -41,9 +46,10 @@ import {
   legacyPaths,
   oakgreenDir,
   parseEnvFile,
+  projectsOf,
   readForest,
   writeAtomic,
-} from '@oakgreencc/mycelium/forest'
+} from '@oakgreencc/graft/forest'
 import { SERVICES, plistOf, statusOf } from './services.mjs'
 
 /**
@@ -55,7 +61,8 @@ import { SERVICES, plistOf, statusOf } from './services.mjs'
  *   env: Record<string, string>, envPath: string,
  *   steps: Step[], services: Set<string>, conflicts: string[], cleanup: string[],
  * }} Plan
- *   `folded`: the sections added to forest.json, with where each came from. `env`: lines added to the env file.
+ *   `folded`: the sections added to forest.json, with where each came from, and each reshaping of it ({@link reshape}).
+ *   `env`: lines added to the env file.
  *   `services`: the launchd agents that must not be loaded. `cleanup`: old directories removed once empty.
  */
 
@@ -207,6 +214,12 @@ export function planMigration({ home, env }) {
   if (entries(proxyLogs).length) plan.services.add('proxy')
   moveAll(proxyLogs, join(og, 'proxy', 'logs'))
 
+  // The projects map, and mycelium paths that still point at its old directories.
+  const shaped = reshape(forest, { home, xdgState: legacy.mycelium[1] })
+  plan.forest = shaped.forest
+  plan.folded.push(...shaped.lines)
+  plan.conflicts.push(...shaped.conflicts)
+
   // Agents still naming an old path: removed, so `oakgreen start` writes them afresh.
   for (const name of ['cambium', 'mycelium', 'canopy', 'proxy']) {
     const plist = plistOf(home, `com.oakgreencc.${name}`)
@@ -217,6 +230,156 @@ export function planMigration({ home, env }) {
     plan.steps.push({ kind: 'unlink', path: plist, why: `names an old path; oakgreen start ${name} writes a new one` })
   }
   return plan
+}
+
+/** A project's shared facts; the rest of a cambium `repos[]` entry is its `cambium` subsection. */
+const SHARED = ['path', 'baseBranch', 'app']
+/** mycelium settings that are paths. */
+const MYCELIUM_PATHS = ['state', 'status', 'brokerDb']
+
+/**
+ * forest.json in its current shape, from any older one. Pure: `forest` is not changed.
+ *
+ * - cambium `repos[]`: each `{ slug, path, baseBranch, app, ...rest }` becomes `projects[slug]` with `path`,
+ *   `baseBranch`, `app` and a `cambium` subsection holding the rest.
+ * - mycelium `repo`: the section's project settings (its sources) move to `projects[repo].mycelium`; the machine-wide
+ *   ones stay.
+ * - canopy `repos`: each is a project; a project it did not list is `canopy: { hidden: true }`.
+ * - mycelium `state`, `status`, `brokerDb` (and a project's `playKeyPath`) under `~/.mycelium` or
+ *   `$XDG_STATE_HOME/mycelium`: under `~/.oakgreen/mycelium`.
+ *
+ * `lines` says what changed; `conflicts`, what it could not decide.
+ *
+ * @param {Record<string, any>} input @param {{ home: string, xdgState: string }} where
+ * @returns {{ forest: Record<string, any>, lines: string[], conflicts: string[] }}
+ */
+export function reshape(input, { home, xdgState }) {
+  const forest = structuredClone(input)
+  /** @type {string[]} */
+  const lines = []
+  /** @type {string[]} */
+  const conflicts = []
+  const isObj = (/** @type {unknown} */ v) => !!v && typeof v === 'object' && !Array.isArray(v)
+  if (forest.projects !== undefined && !isObj(forest.projects)) {
+    conflicts.push('forest.json: "projects" is not an object; fix it by hand')
+    return { forest: input, lines, conflicts }
+  }
+  /** @type {Record<string, any>} */
+  const projects = { ...(forest.projects ?? {}) }
+  const entry = (/** @type {string} */ slug) => {
+    projects[slug] ??= {}
+    return projects[slug]
+  }
+  /** Set `key` of a project, unless it already holds a different value. */
+  const put = (
+    /** @type {string} */ slug,
+    /** @type {string} */ key,
+    /** @type {any} */ value,
+    /** @type {string} */ from,
+  ) => {
+    const p = entry(slug)
+    if (p[key] === undefined || JSON.stringify(p[key]) === JSON.stringify(value)) p[key] = value
+    else conflicts.push(`projects["${slug}"].${key} is already set; ${from} not moved`)
+  }
+
+  const cambium = forest.cambium
+  if (isObj(cambium) && cambium.repos !== undefined) {
+    const repos = Array.isArray(cambium.repos) ? cambium.repos : []
+    for (const r of repos) {
+      if (!isObj(r) || typeof r.slug !== 'string') {
+        conflicts.push(`cambium.repos: ${JSON.stringify(r)} has no slug; fix it by hand`)
+        continue
+      }
+      const { slug, ...rest } = r
+      for (const k of SHARED) if (rest[k] !== undefined) put(slug, k, rest[k], `cambium.repos[${slug}].${k}`)
+      const sub = Object.fromEntries(Object.entries(rest).filter(([k]) => !SHARED.includes(k)))
+      if (Object.keys(sub).length) put(slug, 'cambium', sub, `cambium.repos[${slug}]`)
+      else entry(slug)
+    }
+    const { repos: _, ...kept } = cambium
+    forest.cambium = kept
+    lines.push(
+      `reshape cambium.repos → projects (${
+        repos
+          .map((r) => r?.slug)
+          .filter(Boolean)
+          .join(', ') || 'none'
+      })`,
+    )
+  }
+
+  const mycelium = forest.mycelium
+  if (isObj(mycelium)) {
+    const own = Object.keys(mycelium).filter((k) => PROJECT_KEYS.includes(envKeyOf(k)))
+    const slug = typeof mycelium.repo === 'string' && mycelium.repo ? mycelium.repo : null
+    if (mycelium.repo !== undefined || own.length) {
+      if (!slug)
+        conflicts.push(
+          `mycelium.${own[0] ?? 'repo'}: mycelium names no repo to move it to; put it in projects["owner/name"].mycelium by hand`,
+        )
+      else {
+        const moved = Object.fromEntries(own.map((k) => [k, mycelium[k]]))
+        const prior = entry(slug).mycelium ?? {}
+        for (const [k, v] of Object.entries(moved))
+          if (prior[k] !== undefined && JSON.stringify(prior[k]) !== JSON.stringify(v))
+            conflicts.push(`projects["${slug}"].mycelium.${k} is already set; mycelium.${k} not moved`)
+        entry(slug).mycelium = { ...moved, ...prior }
+        forest.mycelium = Object.fromEntries(Object.entries(mycelium).filter(([k]) => k !== 'repo' && !own.includes(k)))
+        lines.push(
+          `reshape mycelium.repo and ${own.length ? own.join(', ') : 'no source'} → projects["${slug}"].mycelium`,
+        )
+      }
+    }
+  }
+
+  const canopy = forest.canopy
+  if (isObj(canopy) && canopy.repos !== undefined) {
+    const listed = (Array.isArray(canopy.repos) ? canopy.repos : []).filter((s) => typeof s === 'string')
+    for (const s of listed) entry(s)
+    if (listed.length)
+      for (const [s, p] of Object.entries(projects))
+        if (!listed.includes(s)) p.canopy = { ...(p.canopy ?? {}), hidden: true }
+    const { repos: _, ...kept } = canopy
+    forest.canopy = kept
+    lines.push(`reshape canopy.repos → projects (${listed.join(', ') || 'none'}); the others hidden from canopy`)
+  }
+
+  if (Object.keys(projects).length) forest.projects = projects
+
+  // mycelium paths still under its old directories.
+  const olds = [
+    '~/.mycelium',
+    join(home, '.mycelium'),
+    xdgState,
+    '~/.local/state/mycelium',
+    join(home, '.local', 'state', 'mycelium'),
+  ]
+  const repathed = (/** @type {unknown} */ v) => {
+    if (typeof v !== 'string') return null
+    for (const old of olds)
+      if (v === old || v.startsWith(`${old}/`)) return `~/.oakgreen/mycelium${v.slice(old.length)}`
+    return null
+  }
+  const fix = (
+    /** @type {Record<string, any>} */ section,
+    /** @type {string[]} */ keys,
+    /** @type {string} */ where,
+  ) => {
+    for (const k of keys) {
+      const to = repathed(section[k])
+      if (!to) continue
+      lines.push(`repath ${where}.${k}: ${section[k]} → ${to}`)
+      section[k] = to
+    }
+  }
+  if (isObj(forest.mycelium)) fix(forest.mycelium, MYCELIUM_PATHS, 'mycelium')
+  try {
+    for (const [s, p] of Object.entries(projectsOf(forest)))
+      if (isObj(p.mycelium)) fix(p.mycelium, ['playKeyPath'], `projects["${s}"].mycelium`)
+  } catch (err) {
+    conflicts.push(/** @type {Error} */ (err).message)
+  }
+  return { forest, lines, conflicts }
 }
 
 /**
@@ -294,7 +457,12 @@ function removeIfEmpty(dir) {
  */
 export function describePlan(plan) {
   const lines = []
-  for (const f of plan.folded) lines.push(`fold   ${plan.forestPath}: ${f}`)
+  for (const f of plan.folded)
+    lines.push(
+      /^(reshape|repath) /.test(f)
+        ? `${f.split(' ')[0].padEnd(6)} ${plan.forestPath}: ${f.slice(f.indexOf(' ') + 1)}`
+        : `fold   ${plan.forestPath}: ${f}`,
+    )
   const keys = Object.keys(plan.env)
   if (keys.length) lines.push(`secret ${plan.envPath} (0600): ${keys.join(', ')}`)
   for (const s of plan.steps)
@@ -344,6 +512,10 @@ export async function runMigrate({ home, env, dryRun, exec, uid, print }) {
     return 1
   }
   if (dryRun) {
+    if (forestChanged) {
+      print(`${plan.forestPath} would read:`)
+      for (const l of JSON.stringify(plan.forest, null, 2).split('\n')) print(`  ${l}`)
+    }
     print('(dry run: nothing changed)')
     return 0
   }

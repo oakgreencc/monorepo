@@ -269,7 +269,7 @@ export async function run(argv, deps = {}) {
   if (owner) {
     let creds = null
     try {
-      creds = readAppCredentials({ owner, project: ctx.config, env: ctx.env })
+      creds = readAppCredentials({ owner, repo, project: ctx.config, env: ctx.env })
       add(ok(`App credentials${creds.slug ? ` (${creds.slug})` : ''}`))
     } catch (err) {
       add(fail('App credentials', /** @type {Error} */ (err).message))

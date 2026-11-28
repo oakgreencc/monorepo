@@ -39,36 +39,97 @@ test('withEnvFile: environment over ~/.oakgreen/env over forest.json over defaul
   assert.equal(envFilePath({ home: '/h' }), '/h/.oakgreen/env')
   const read = reader({
     '/h/.oakgreen/forest.json': JSON.stringify({
-      mycelium: { repo: 'forest/repo', backfillHours: 12, discordChannels: ['1', 'forum:2'], discordNotify: true },
+      projects: { 'forest/repo': { mycelium: { discordChannels: ['1', 'forum:2'], discordNotify: true } } },
+      mycelium: { backfillHours: 12, discordGuild: 'g' },
     }),
     '/h/.oakgreen/env': 'MYCELIUM_DISCORD_TOKEN=t\nMYCELIUM_BACKFILL_HOURS=6\n',
   })
   const r = withEnvFile(
-    { MYCELIUM_REPO: 'env/repo', MYCELIUM_NOTIFY_INTERVAL_S: '' },
+    { MYCELIUM_DISCORD_GUILD: 'env-g', MYCELIUM_NOTIFY_INTERVAL_S: '' },
     { home: '/h', read, exists: none },
   )
   assert.equal(r.file, '/h/.oakgreen/env')
   assert.equal(r.forest, '/h/.oakgreen/forest.json')
-  assert.equal(r.env.MYCELIUM_REPO, 'env/repo', 'the environment beats forest.json')
+  assert.equal(r.env.MYCELIUM_DISCORD_GUILD, 'env-g', 'the environment beats forest.json')
   assert.equal(r.env.MYCELIUM_BACKFILL_HOURS, '6', 'the env file beats forest.json')
   assert.equal(r.env.MYCELIUM_DISCORD_TOKEN, 't')
-  assert.equal(r.env.MYCELIUM_DISCORD_CHANNELS, '1,forum:2')
-  assert.equal(r.env.MYCELIUM_DISCORD_NOTIFY, 'true')
   assert.equal(r.env.MYCELIUM_NOTIFY_INTERVAL_S, undefined, 'unset everywhere: the default applies')
+  assert.equal(r.projects.length, 1)
+  const [p] = r.projects
+  assert.equal(p.slug, 'forest/repo')
+  assert.equal(p.env.MYCELIUM_REPO, 'forest/repo', "the project's key is its repo")
+  assert.equal(p.env.MYCELIUM_DISCORD_CHANNELS, '1,forum:2')
+  assert.equal(p.env.MYCELIUM_DISCORD_NOTIFY, 'true')
+  assert.equal(p.env.MYCELIUM_DISCORD_TOKEN, 't', 'the one Discord client serves every project')
+  assert.equal(p.env.MYCELIUM_DISCORD_GUILD, 'env-g')
   assert.deepEqual(withEnvFile({ A: '1' }, { home: '/h', read: () => null, exists: none }), {
     env: { A: '1' },
     file: null,
     forest: '/h/.oakgreen/forest.json',
+    projects: [],
   })
 })
 
-test('withEnvFile: $OAKGREEN_FOREST_CONFIG_PATH names another forest.json', () => {
-  const read = reader({ '/etc/forest.json': '{"mycelium":{"repo":"o/elsewhere"}}' })
-  const env = { OAKGREEN_FOREST_CONFIG_PATH: '/etc/forest.json' }
-  assert.equal(withEnvFile(env, { home: '/h', read, exists: none }).env.MYCELIUM_REPO, 'o/elsewhere')
+test('withEnvFile: two projects, each its own sources; a project without a mycelium subsection is skipped', () => {
+  const read = reader({
+    '/h/.oakgreen/forest.json': JSON.stringify({
+      projects: {
+        'acme/one': { mycelium: { discordChannels: ['1'], ascAppId: '11' } },
+        'acme/two': { mycelium: { discordChannels: ['2'], playPackage: 'com.two', ascKeyP8: { env: 'TWO_P8' } } },
+        'acme/three': { path: '~/three' },
+      },
+    }),
+    '/h/.oakgreen/env': 'MYCELIUM_ASC_KEY_P8=machine-key\nTWO_P8=two-key\nMYCELIUM_DISCORD_TOKEN=t\n',
+  })
+  const r = withEnvFile({ MYCELIUM_ASC_APP_ID: 'leak' }, { home: '/h', read, exists: none })
+  assert.deepEqual(
+    r.projects.map((p) => [
+      p.slug,
+      p.env.MYCELIUM_DISCORD_CHANNELS,
+      p.env.MYCELIUM_ASC_APP_ID,
+      p.env.MYCELIUM_PLAY_PACKAGE,
+    ]),
+    [
+      ['acme/one', '1', '11', undefined],
+      ['acme/two', '2', undefined, 'com.two'],
+    ],
+    "a project's settings never leak into another, nor the environment's into either",
+  )
+  assert.equal(r.projects[0].env.MYCELIUM_ASC_KEY_P8, 'machine-key', 'no key named: the machine-wide one')
+  assert.equal(r.projects[1].env.MYCELIUM_ASC_KEY_P8, 'two-key', 'a named key from ~/.oakgreen/env')
 })
 
-test('withEnvFile: a credential in forest.json is refused; so is an unknown key', () => {
+test('withEnvFile: a named key not in ~/.oakgreen/env names the project and the key; a literal credential is refused', () => {
+  const at = (/** @type {object} */ mycelium, env = '') =>
+    withEnvFile(
+      {},
+      {
+        home: '/h',
+        read: reader({
+          '/h/.oakgreen/forest.json': JSON.stringify({ projects: { 'acme/one': { mycelium } } }),
+          '/h/.oakgreen/env': env,
+        }),
+        exists: none,
+      },
+    )
+  assert.throws(
+    () => at({ ascKeyP8: { env: 'SEKTOR_ASC_KEY_P8' } }),
+    /projects\["acme\/one"\]\.mycelium\.ascKeyP8: SEKTOR_ASC_KEY_P8 is not set/,
+  )
+  assert.throws(() => at({ ascKeyP8: '-----BEGIN PRIVATE KEY-----' }), /ascKeyP8 is a credential/)
+  assert.throws(() => at({ ascKeyP8: { file: 'x' } }), /must be \{ "env": "KEY" \}/)
+  assert.throws(() => at({ discordToken: { env: 'T' } }, 'T=t'), /one Discord client and guild/)
+  assert.throws(() => at({ state: '/s.json' }), /not a project's mycelium setting/)
+  assert.equal(at({ ascKeyP8: { env: 'K' } }, 'K=k').projects[0].env.MYCELIUM_ASC_KEY_P8, 'k')
+})
+
+test('withEnvFile: $OAKGREEN_FOREST_CONFIG_PATH names another forest.json', () => {
+  const read = reader({ '/etc/forest.json': '{"projects":{"o/elsewhere":{"mycelium":{}}}}' })
+  const env = { OAKGREEN_FOREST_CONFIG_PATH: '/etc/forest.json' }
+  assert.equal(withEnvFile(env, { home: '/h', read, exists: none }).projects[0].slug, 'o/elsewhere')
+})
+
+test('withEnvFile: a credential in forest.json is refused; so is an unknown key, and a project setting at the top', () => {
   const at = (/** @type {object} */ mycelium) =>
     withEnvFile(
       {},
@@ -76,6 +137,12 @@ test('withEnvFile: a credential in forest.json is refused; so is an unknown key'
     )
   assert.throws(() => at({ discordToken: 'x' }), /credential; set MYCELIUM_DISCORD_TOKEN in ~\/\.oakgreen\/env/)
   assert.throws(() => at({ nope: 1 }), /not a mycelium setting/)
+  assert.throws(() => at({ discordChannels: ['1'] }), /belongs to a project.*oakgreen config migrate/)
+})
+
+test('withEnvFile: the old shape (mycelium.repo) is refused, naming oakgreen config migrate', () => {
+  const read = reader({ '/h/.oakgreen/forest.json': '{"mycelium":{"repo":"o/r"}}' })
+  assert.throws(() => withEnvFile({}, { home: '/h', read, exists: none }), /mycelium\.repo.*oakgreen config migrate/)
 })
 
 test('withEnvFile: only the old ~/.mycelium there fails, naming oakgreen config migrate', () => {
@@ -133,7 +200,7 @@ test('install: refused with no source or no repository; --dry-run prints and wri
     install(['install'], { MYCELIUM_REPO: 'o/r' }),
     /no source is configured.*\/Users\/me\/\.oakgreen\/forest\.json.*\/Users\/me\/\.oakgreen\/env/,
   )
-  await assert.rejects(install(['install'], DISCORD), /MYCELIUM_REPO/)
+  await assert.rejects(install(['install'], DISCORD), /no repository/)
   const dry = await install(['install', '--dry-run'], {})
   assert.equal(dry.code, 0)
   assert.equal(dry.writes.length, 0)

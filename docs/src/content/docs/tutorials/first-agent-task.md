@@ -37,7 +37,7 @@ This installs `oakgreen` with cambium, canopy and the other tools.
 oakgreen setup --repo you/sandbox
 ```
 
-You will see it write the `cambium` section of `~/.oakgreen/forest.json`, create the queue labels (`q:intake`, `q:task`, `q:human` and the rest) on the sandbox, and write a label guide for agents into the clone. It ends with a list of remaining steps; we do them next.
+You will see it write the `cambium` section of `~/.oakgreen/forest.json` and add the sandbox to its `projects` map, create the queue labels (`q:intake`, `q:task`, `q:human` and the rest) on the sandbox, and write a label guide for agents into the clone. It ends with a list of remaining steps; we do them next.
 
 ## 3. Point cambium at your App
 
@@ -45,10 +45,19 @@ Open `~/.oakgreen/forest.json`. Fill in the App's slug (the name `graft doctor` 
 
 ```json
 {
-  "repos": [{ "slug": "you/sandbox", "path": "/Users/you/sandbox", "baseBranch": "main", "requiredCheck": null }],
-  "phases": { "task": { "cap": 1, "wallClockMinutes": 60, "maxTurns": 200, "maxAttempts": 3 } },
-  "graft": { "command": "graft", "app": "you-agents", "botLogin": "you-agents[bot]" },
-  "worker": { "command": "claude", "args": [], "graftApp": "you-agents" }
+  "projects": {
+    "you/sandbox": {
+      "path": "/Users/you/sandbox",
+      "baseBranch": "main",
+      "app": "you-agents",
+      "cambium": { "requiredCheck": null }
+    }
+  },
+  "cambium": {
+    "phases": { "task": { "cap": 1, "wallClockMinutes": 60, "maxTurns": 200, "maxAttempts": 3 } },
+    "graft": { "command": "graft", "botLogin": "you-agents[bot]" },
+    "worker": { "command": "claude", "args": [] }
+  }
 }
 ```
 

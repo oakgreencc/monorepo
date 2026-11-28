@@ -25,8 +25,7 @@
     ".": "./src/index.mjs",
     "./broker": "./src/broker.mjs",
     "./envfile": "./src/envfile.mjs",
-    "./package.json": "./package.json",
-    "./forest": "./src/forest.mjs"
+    "./package.json": "./package.json"
   },
   "bin": {
     "mycelium": "bin/mycelium.mjs"
@@ -50,6 +49,7 @@
     "name": "mycelium"
   },
   "dependencies": {
+    "@oakgreencc/graft": "workspace:*",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
     "@opentelemetry/resources": "^3.1.1",

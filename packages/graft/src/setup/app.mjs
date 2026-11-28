@@ -158,7 +158,8 @@ export function saveApp({ app, owner, env = process.env }) {
   writeFileSync(pem, app.pem.endsWith('\n') ? app.pem : `${app.pem}\n`, { mode: 0o600 })
   chmodSync(pem, 0o600) // writeFileSync's mode applies only on create
 
-  const cfg = { ...loadUserConfig(env) }
+  // `apps` is read from the projects map, never written to the graft section.
+  const { apps: _apps, ...cfg } = loadUserConfig(env)
   cfg.owners = { ...(cfg.owners ?? {}) }
   if (login) cfg.owners[login.toLowerCase()] = app.slug
   const madeDefault = !cfg.defaultApp

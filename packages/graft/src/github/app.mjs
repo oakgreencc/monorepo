@@ -33,14 +33,14 @@ export const appDir = (slug, env = process.env) => join(graftHome(env), 'apps', 
  *
  * `GRAFT_APP_ID` + `GRAFT_PRIVATE_KEY_PATH` win outright — CI, containers, and
  * anything else that injects credentials. Otherwise the App is chosen by
- * `appFor` (env `GRAFT_APP`, the project's `app`, the owner map, the machine
- * default) and read from its directory. The App id and PEM are the only key
+ * `appFor` (env `GRAFT_APP`, the project's `app`, forest.json's
+ * `projects[owner/repo].app`, the owner map, the machine default) and read from its directory. The App id and PEM are the only key
  * material an agent session ever holds, and they are the App's, not a human's.
  *
- * @param {{ owner?: string, project?: { app?: string | null } | null, env?: NodeJS.ProcessEnv }} [input]
+ * @param {{ owner?: string, repo?: string, project?: { app?: string | null } | null, env?: NodeJS.ProcessEnv }} [input]
  * @returns {{ appId: string, keyPem: string, slug: string | null }}
  */
-export function readAppCredentials({ owner, project = null, env = process.env } = {}) {
+export function readAppCredentials({ owner, repo, project = null, env = process.env } = {}) {
   if (env.GRAFT_APP_ID && env.GRAFT_PRIVATE_KEY_PATH) {
     return {
       appId: env.GRAFT_APP_ID,
@@ -48,7 +48,7 @@ export function readAppCredentials({ owner, project = null, env = process.env } 
       slug: env.GRAFT_APP ?? null,
     }
   }
-  const slug = appFor({ owner, project, user: loadUserConfig(env), env })
+  const slug = appFor({ owner, repo, project, user: loadUserConfig(env), env })
   if (!slug) throw new NoAppError(owner)
   const dir = appDir(slug, env)
   const meta = JSON.parse(readFileSync(join(dir, 'app.json'), 'utf8'))
@@ -575,7 +575,7 @@ export function createClient({
  * @param {{ owner: string, repo: string, project?: { app?: string | null } | null, env?: NodeJS.ProcessEnv, fetch?: typeof globalThis.fetch, report?: (line: string) => void }} input
  */
 export async function clientFor({ owner, repo, project = null, env = process.env, fetch = globalThis.fetch, report }) {
-  const { appId, keyPem } = readAppCredentials({ owner, project, env })
+  const { appId, keyPem } = readAppCredentials({ owner, repo, project, env })
   const token = await cachedInstallationToken({ owner, repo, appId, keyPem, env, fetch })
   return createClient({ token, fetch, report, cache: httpCacheFor(env) })
 }

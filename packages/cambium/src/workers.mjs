@@ -22,6 +22,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { graftAppOf, workerAppOf } from './config.mjs'
 import { readConvention, topicOf } from './convention.mjs'
 import { exec as defaultExec } from './github.mjs'
 
@@ -164,7 +165,10 @@ export function processSpawner({
   sys = realWorktreeSys,
 }) {
   const git = (/** @type {string} */ repoPath, /** @type {string[]} */ args) => exec('git', ['-C', repoPath, ...args])
-  const graftEnv = { ...process.env, ...(config.graft.app ? { GRAFT_APP: config.graft.app } : {}) }
+  const graftEnv = (/** @type {string} */ slug) => {
+    const app = graftAppOf(config, slug)
+    return { ...process.env, ...(app ? { GRAFT_APP: app } : {}) }
+  }
   const trash = join(config.paths.home, 'trash')
   // A previous daemon's erase may have died with it (a reboot): finish the job.
   if (existsSync(trash)) for (const d of readdirSync(trash)) sys.erase(join(trash, d))
@@ -224,7 +228,7 @@ export function processSpawner({
         ['status', ...(branch ? [branch] : []), '-C', worktree, '--repo', repo.slug],
         {
           cwd: worktree,
-          env: graftEnv,
+          env: graftEnv(repo.slug),
         },
       )
     } catch (err) {
@@ -343,7 +347,9 @@ export function processSpawner({
                 prepare: convention.prepare,
               },
         ),
-        ...(config.worker.graftApp ? { GRAFT_APP: config.worker.graftApp } : {}),
+        ...(workerAppOf(config, repo.slug)
+          ? { GRAFT_APP: /** @type {string} */ (workerAppOf(config, repo.slug)) }
+          : {}),
         // config.worker.env (e.g. Claude Code's own telemetry), then this start's (TRACEPARENT).
         ...config.worker.env,
         ...extraEnv,
