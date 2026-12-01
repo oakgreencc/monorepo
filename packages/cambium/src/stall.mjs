@@ -9,8 +9,9 @@
  * 2. **Overdue defer:** a `wait:deferred` issue still parked `stall.overdueMinutes` past its `deferUntil` is
  *    unparked the same way.
  * 3. **Circular `blockedBy`:** a cycle among open issues' `blockedBy` links, or a parked `wait:blocked` issue (parked
- *    `graceMinutes`) whose chain of open blockers ends at a `q:human` issue. Each is reported once: one `q:human`
- *    issue ({@link STALL_LABEL}) that names it, closed once it is gone. Same pattern as `red-base` and `watch`.
+ *    `graceMinutes`) whose chain of open blockers ends at a `q:human` issue. The issues involved (a cycle's members;
+ *    a chain's parked issues and the `q:human` issue it ends at) carry the {@link STALL_LABEL} label while it holds,
+ *    and lose it once no loop holds them. No issue is filed. Report issues an older cambium filed are closed.
  * 4. **Starved:** no `q:task`, nothing `running`, `q:intake` holding only `wait:blocked` / `wait:deferred` issues,
  *    and no PR merged for `stall.starvedHours`. One `warn` event when it starts, one `info` when it ends; the
  *    heartbeat carries it while it holds (`repos[].stall.starved`).
@@ -36,11 +37,12 @@ import { retriageDecision } from './triage-inputs.mjs'
  * @typedef {import('./github.mjs').Issue} Issue
  * @typedef {import('./github.mjs').Snapshot} Snapshot
  * @typedef {{ everyMinutes: number, starvedHours: number, graceMinutes: number, overdueMinutes: number }} StallConfig
- * @typedef {{ key: string, kind: 'cycle' | 'human', members: number[], end: number | null, issue: number | null }} Loop
+ * @typedef {{ key: string, kind: 'cycle' | 'human', members: number[], end: number | null }} Loop
  *   `cycle`: `members` block each other in a ring. `human`: the parked `members` wait, through open blockers, on
- *   `end`, which is in `q:human`. `issue`: the report cambium opened (null until one opens).
+ *   `end`, which is in `q:human`.
  * @typedef {{ since: string, parked: number[], lastMergeAt: string | null }} Starved
- * @typedef {{ checkedAt: string | null, starved: Starved | null, loops: Loop[] }} StallState
+ * @typedef {{ checkedAt: string | null, starved: Starved | null, loops: Loop[], labeled: number[] }} StallState
+ *   `labeled`: the issues this fallback put {@link STALL_LABEL} on, so it removes only its own.
  */
 
 export { STALL_LABEL }
@@ -51,12 +53,20 @@ const HOUR = 60 * MIN
 export const stallKey = (slug) => `stall:${slug}`
 
 /** @returns {StallState} */
-const empty = () => ({ checkedAt: null, starved: null, loops: [] })
+const empty = () => ({
+  checkedAt: null,
+  starved: null,
+  loops: [],
+  labeled: [],
+})
 
 /** The stored state, as the heartbeat shows it. @param {import('./store.mjs').Store} store @param {string} slug */
 export function stallState(store, slug) {
   try {
-    return /** @type {StallState} */ ({ ...empty(), ...JSON.parse(store.get(stallKey(slug)) ?? 'null') })
+    return /** @type {StallState} */ ({
+      ...empty(),
+      ...JSON.parse(store.get(stallKey(slug)) ?? 'null'),
+    })
   } catch {
     return empty()
   }
@@ -79,7 +89,10 @@ export function idleSince(issue) {
     const blockers = issue.blockedBy ?? []
     if (blockers.some((b) => b.state === 'OPEN')) return null
     const closed = blockers.map((b) => Date.parse(b.closedAt ?? '')).filter(Number.isFinite)
-    return { kind: 'orphan', since: closed.length ? Math.max(entered, ...closed) : entered }
+    return {
+      kind: 'orphan',
+      since: closed.length ? Math.max(entered, ...closed) : entered,
+    }
   }
   if (issue.labels.includes(WAIT.deferred)) {
     const until = Date.parse(m?.deferUntil ?? '')
@@ -98,13 +111,13 @@ const edges = (snap, issue) =>
  *   one that blocks itself.
  * - Chains: each `wait:blocked` issue parked `graceMs` or longer whose open blockers lead to a `q:human` issue,
  *   grouped by that issue.
- * @param {Snapshot} snap @param {{ now: number, graceMs: number }} o @returns {Omit<Loop, 'issue'>[]}
+ * @param {Snapshot} snap @param {{ now: number, graceMs: number }} o @returns {Loop[]}
  */
 export function loopsOf(snap, { now, graceMs }) {
   const nodes = [...snap.issues.values()].filter(open)
   /** @type {Map<number, number[]>} */
   const out = new Map(nodes.map((i) => [i.number, edges(snap, i)]))
-  /** @type {Omit<Loop, 'issue'>[]} */
+  /** @type {Loop[]} */
   const loops = []
 
   // Tarjan's strongly connected components.
@@ -138,7 +151,12 @@ export function loopsOf(snap, { now, graceMs }) {
     }
     if (scc.length > 1 || (out.get(v) ?? []).includes(v)) {
       scc.sort((a, b) => a - b)
-      loops.push({ key: `cycle:${scc.join(',')}`, kind: 'cycle', members: scc, end: null })
+      loops.push({
+        key: `cycle:${scc.join(',')}`,
+        kind: 'cycle',
+        members: scc,
+        end: null,
+      })
     }
   }
   for (const n of [...out.keys()].sort((a, b) => a - b)) if (!seen.has(n)) strong(n)
@@ -168,7 +186,12 @@ export function loopsOf(snap, { now, graceMs }) {
     }
   }
   for (const [end, starts] of [...byEnd].sort((a, b) => a[0] - b[0]))
-    loops.push({ key: `human:${end}`, kind: 'human', members: [...starts].sort((a, b) => a - b), end })
+    loops.push({
+      key: `human:${end}`,
+      kind: 'human',
+      members: [...starts].sort((a, b) => a - b),
+      end,
+    })
   return loops
 }
 
@@ -193,61 +216,20 @@ export function starvedOf(snap, { now, starvedMs, workers }) {
   if (!intake.length || !intake.every(parked)) return null
   const last = lastMergeOf(snap)
   if (last !== null && now - last < starvedMs) return null
-  return { parked: intake.map((i) => i.number).sort((a, b) => a - b), lastMergeAt: last === null ? null : iso(last) }
+  return {
+    parked: intake.map((i) => i.number).sort((a, b) => a - b),
+    lastMergeAt: last === null ? null : iso(last),
+  }
 }
 
-/** @param {string} slug @param {Omit<Loop, 'issue'>} l */
-const reportTitle = (slug, l) =>
+/** What a loop is, for the log. @param {Loop} l */
+const describe = (l) =>
   l.kind === 'cycle'
-    ? `Stalled: ${[...l.members, l.members[0]].map((n) => `#${n}`).join(' → ')} block each other in ${slug}`
-    : `Stalled: ${l.members.map((n) => `#${n}`).join(', ')} wait on #${l.end}, which is in q:human, in ${slug}`
+    ? `${[...l.members, l.members[0]].map((n) => `#${n}`).join(' → ')} block each other`
+    : `${l.members.map((n) => `#${n}`).join(', ')} wait on #${l.end}, which is in q:human`
 
-/** @param {Omit<Loop, 'issue'>} l */
-function reportBody(l) {
-  const list = l.members.map((n) => `- #${n}`)
-  const what =
-    l.kind === 'cycle'
-      ? [
-          'These open issues block each other through GitHub "blocked by" links, so none of them can start:',
-          '',
-          ...list,
-        ]
-      : [
-          `These parked issues wait, through GitHub "blocked by" links, on #${l.end}, which is in \`q:human\`:`,
-          '',
-          ...list,
-          '',
-          `Nothing moves until #${l.end} is answered or closed.`,
-        ]
-  return [
-    ...what,
-    '',
-    l.kind === 'cycle'
-      ? 'Remove one "blocked by" link, or close one of them, to break the cycle.'
-      : `Answer or close #${l.end}, or remove the "blocked by" links that wait on it.`,
-    '',
-    'Opened by cambium because the queue stalled. cambium closes this issue once the loop is gone.',
-  ].join('\n')
-}
-
-/**
- * One `q:human` report for a loop; `q:human` alone when the repo has no {@link STALL_LABEL} label. null when neither
- * works (logged), so the next check tries again.
- * @param {Deps} deps @param {string} slug @param {Omit<Loop, 'issue'>} l
- */
-async function openReport(deps, slug, l) {
-  const issue = { title: reportTitle(slug, l), body: reportBody(l) }
-  for (const labels of [[Q.human, STALL_LABEL], [Q.human]])
-    try {
-      return (await deps.github.createIssue(slug, { ...issue, labels })).number
-    } catch (err) {
-      const msg = /** @type {Error} */ (err)?.message ?? String(err)
-      if (labels.length > 1 && /does not exist|not found/i.test(msg)) continue
-      deps.log('error', `stall: opening an issue: ${msg}`, { repo: slug })
-      return null
-    }
-  return null
-}
+/** The issues a loop involves, labelled while it holds. @param {Loop} l */
+const involvedIn = (l) => (l.end === null ? l.members : [...l.members, l.end])
 
 /**
  * Back to triage: the dispatch graph's entry node, the marker's context (defer reason, blockers, counts) kept so
@@ -272,7 +254,10 @@ async function unpark(deps, ctx, slug, issue, reason) {
   })
   await setLabels(deps, slug, issue, move(issue.labels, Q.intake))
   ctx.touched.add(key(slug, issue.number))
-  deps.log('info', `stall: unparked to triage: ${reason}`, { repo: slug, issue: issue.number })
+  deps.log('info', `stall: unparked to triage: ${reason}`, {
+    repo: slug,
+    issue: issue.number,
+  })
 }
 
 /**
@@ -317,45 +302,73 @@ async function checkRepo(deps, ctx, slug, snap) {
     (issue) => ({ repo: slug, issue: issue.number }),
   )
 
-  // 3: report each loop once; close the reports of loops that are gone.
-  const found = loopsOf(snap, { now: ctx.now, graceMs: graceMinutes * MIN })
-  const byKey = new Map(prev.loops.map((l) => [l.key, l]))
-  /** @type {Loop[]} */
-  const loops = []
-  for (const l of found) {
-    const had = byKey.get(l.key)
-    byKey.delete(l.key)
-    let issue = had?.issue ?? null
-    if (issue === null) {
-      issue = await openReport(deps, slug, l)
-      deps.log('warn', `stall: ${reportTitle(slug, l)}${issue !== null ? `; opened #${issue}` : ''}`, {
+  // 3: label the issues each loop involves; unlabel those no loop holds any more.
+  const loops = loopsOf(snap, { now: ctx.now, graceMs: graceMinutes * MIN })
+  const before = new Set(prev.loops.map((l) => l.key))
+  for (const l of loops) if (!before.has(l.key)) deps.log('warn', `stall: ${describe(l)}`, { repo: slug })
+  /** @type {Set<number>} */
+  const want = new Set()
+  for (const l of loops) for (const n of involvedIn(l)) want.add(n)
+  /** @type {Set<number>} */
+  const labeled = new Set()
+  for (const n of want) {
+    const i = snap.issues.get(n)
+    if (!i) continue
+    if (i.labels.includes(STALL_LABEL)) {
+      if (prev.labeled.includes(n)) labeled.add(n)
+      continue
+    }
+    try {
+      await setLabels(deps, slug, i, { add: [STALL_LABEL], remove: [] })
+      labeled.add(n)
+    } catch (err) {
+      deps.log('error', `stall: labelling #${n}: ${/** @type {Error} */ (err)?.message ?? err}`, {
         repo: slug,
-        ...(issue !== null ? { issue } : {}),
+        issue: n,
       })
     }
-    loops.push({ ...l, issue })
   }
-  for (const gone of byKey.values()) {
-    if (gone.issue === null) continue
+  for (const n of prev.labeled) {
+    if (want.has(n)) continue
+    const i = snap.issues.get(n)
+    if (!i?.labels.includes(STALL_LABEL)) continue
+    try {
+      await setLabels(deps, slug, i, { add: [], remove: [STALL_LABEL] })
+      deps.log('info', `stall: #${n} is no longer in a loop; ${STALL_LABEL} removed`, { repo: slug, issue: n })
+    } catch (err) {
+      deps.log('error', `stall: unlabelling #${n}: ${/** @type {Error} */ (err)?.message ?? err}`, {
+        repo: slug,
+        issue: n,
+      })
+      labeled.add(n)
+    }
+  }
+  // Report issues an older cambium filed for a loop: closed, since the label replaces them.
+  for (const old of /** @type {{ issue?: number | null }[]} */ (prev.loops)) {
+    if (typeof old.issue !== 'number') continue
     try {
       await deps.github.close(
         slug,
-        gone.issue,
-        `The loop is gone: ${gone.members.map((n) => `#${n}`).join(', ')} no longer ${gone.kind === 'cycle' ? 'block each other' : `wait on #${gone.end}`} (${iso(ctx.now)}).`,
-        { reason: 'completed' },
+        old.issue,
+        `cambium no longer files stall reports: the issues involved carry the \`${STALL_LABEL}\` label instead.`,
+        { reason: 'not_planned' },
       )
-      const i = snap.issues.get(gone.issue)
+      const i = snap.issues.get(old.issue)
       if (i) i.state = 'CLOSED'
-      deps.log('info', `stall: loop ${gone.key} is gone; closed #${gone.issue}`, { repo: slug, issue: gone.issue })
     } catch (err) {
-      deps.log('error', `stall: closing #${gone.issue}: ${/** @type {Error} */ (err)?.message ?? err}`, { repo: slug })
-      loops.push(gone)
+      deps.log('error', `stall: closing old report #${old.issue}: ${/** @type {Error} */ (err)?.message ?? err}`, {
+        repo: slug,
+      })
     }
   }
 
   // 4: starvation, once on, once off.
   const workers = deps.store.workers().filter((w) => w.repo === slug).length
-  const s = starvedOf(snap, { now: ctx.now, starvedMs: starvedHours * HOUR, workers })
+  const s = starvedOf(snap, {
+    now: ctx.now,
+    starvedMs: starvedHours * HOUR,
+    workers,
+  })
   /** @type {Starved | null} */
   const starved = s ? { since: prev.starved?.since ?? iso(ctx.now), ...s } : null
   if (starved && !prev.starved)
@@ -367,7 +380,15 @@ async function checkRepo(deps, ctx, slug, snap) {
     )
   else if (!starved && prev.starved) deps.log('info', `stall: queue moving again`, { repo: slug })
 
-  deps.store.set(stallKey(slug), JSON.stringify({ checkedAt: iso(ctx.now), starved, loops }))
+  deps.store.set(
+    stallKey(slug),
+    JSON.stringify({
+      checkedAt: iso(ctx.now),
+      starved,
+      loops,
+      labeled: [...labeled].sort((a, b) => a - b),
+    }),
+  )
 
   // 5: re-triage only the q:human issues involved, only when their inputs changed.
   /** @type {Set<number>} */
@@ -381,7 +402,6 @@ async function checkRepo(deps, ctx, slug, snap) {
       const i = snap.issues.get(n)
       for (const b of i ? edges(snap, i) : []) involved.add(b)
     }
-  const reports = new Set(loops.map((l) => l.issue))
   const o = { botLogin: botLoginOf(deps.config, slug) }
   const human = [...involved]
     .map((n) => snap.issues.get(n))
@@ -391,7 +411,6 @@ async function checkRepo(deps, ctx, slug, snap) {
         open(i) &&
         i.labels.includes(Q.human) &&
         !i.labels.includes(WHY.approve) &&
-        !reports.has(i.number) &&
         !isLiveDecision(i.decideComment?.marker) &&
         !busy(i),
     )

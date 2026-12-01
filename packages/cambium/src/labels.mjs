@@ -12,7 +12,10 @@ export const RUNNING = 'running'
  * `wait:deferred` rests at the dispatch graph's `deferred` node until `deferUntil`; `wait:blocked` has open GitHub
  * `blockedBy` issues. Any queue move drops them unless it names one again.
  */
-export const WAIT = /** @type {const} */ ({ deferred: 'wait:deferred', blocked: 'wait:blocked' })
+export const WAIT = /** @type {const} */ ({
+  deferred: 'wait:deferred',
+  blocked: 'wait:blocked',
+})
 /**
  * Why an issue is in q:human. Beside it, an `ask:*` label (ask.mjs) may say what the person is asked to do. Both
  * leave with `q:human`; a new hand-off into it replaces the ask.
@@ -28,7 +31,7 @@ export const WHY = /** @type {const} */ ({
 /** Marks a root-cause ticket the rescue graph filed (graphs/rescue.mjs). Not a `why:` label: those leave with `q:human`. */
 export const RESCUE_LABEL = 'rescue'
 
-/** Marks a report the stall fallback opened for a blocked-by loop (stall.mjs). */
+/** Marks an issue caught in a blocked-by loop (stall.mjs); older cambium versions put it on a report they filed. */
 export const STALL_LABEL = 'stall'
 
 /** @param {string[]} labels */
