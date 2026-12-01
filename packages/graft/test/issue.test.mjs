@@ -24,6 +24,7 @@ import {
 import { emptyDir, github } from './routes.mjs'
 
 const ISSUE = '/repos/o/r/issues/7'
+const COMMENTS = `${ISSUE}/comments?per_page=100`
 const at = (client) => ({ client, owner: 'o', repo: 'r', number: 7 })
 /** @param {{ method: string, path: string, body: any }[]} calls */
 const trace = (calls) => calls.map((c) => [c.method, c.path, c.body])
@@ -44,12 +45,29 @@ const issue7 = {
   closed_at: null,
 }
 
+const comments7 = [
+  {
+    user: { login: 'cambium[bot]' },
+    body: 'triage: needs a repro',
+    html_url: 'https://github.com/o/r/issues/7#issuecomment-1',
+    created_at: '2026-09-01T01:00:00Z',
+    updated_at: '2026-09-01T01:00:00Z',
+  },
+  {
+    user: null,
+    body: null,
+    html_url: 'https://github.com/o/r/issues/7#issuecomment-2',
+    created_at: '2026-09-01T02:00:00Z',
+    updated_at: '2026-09-01T03:00:00Z',
+  },
+]
+
 // ---------------------------------------------------------------------------
 // The operations
 // ---------------------------------------------------------------------------
 
-test('readIssue returns the issue with labels and assignees as plain names, and a body etag', async () => {
-  const { client } = github({ [`GET ${ISSUE}`]: issue7 })
+test('readIssue returns the issue with labels and assignees as plain names, a body etag, and its comments', async () => {
+  const { client } = github({ [`GET ${ISSUE}`]: issue7, [`GET ${COMMENTS}`]: comments7 })
   assert.deepEqual(await readIssue(at(client)), {
     number: 7,
     title: 'A bug',
@@ -61,7 +79,22 @@ test('readIssue returns the issue with labels and assignees as plain names, and 
     body: 'body text',
     etag: 'd9fbbc91492fbb3ba8e57ca15b039134e7098030a89578315a4c354f9117ccf2',
     url: 'https://github.com/o/r/issues/7',
-    comments: 2,
+    comments: [
+      {
+        author: 'cambium[bot]',
+        body: 'triage: needs a repro',
+        url: 'https://github.com/o/r/issues/7#issuecomment-1',
+        createdAt: '2026-09-01T01:00:00Z',
+        updatedAt: '2026-09-01T01:00:00Z',
+      },
+      {
+        author: null,
+        body: '',
+        url: 'https://github.com/o/r/issues/7#issuecomment-2',
+        createdAt: '2026-09-01T02:00:00Z',
+        updatedAt: '2026-09-01T03:00:00Z',
+      },
+    ],
     pullRequest: false,
     createdAt: '2026-09-01T00:00:00Z',
     updatedAt: '2026-09-02T00:00:00Z',
@@ -69,8 +102,14 @@ test('readIssue returns the issue with labels and assignees as plain names, and 
   })
 })
 
+test('readIssue does not ask for comments when the issue has none', async () => {
+  const { client, calls } = github({ [`GET ${ISSUE}`]: { ...issue7, comments: 0 } })
+  assert.deepEqual(/** @type {any} */ (await readIssue(at(client))).comments, [])
+  assert.deepEqual(trace(calls), [['GET', ISSUE, undefined]])
+})
+
 test('readIssue says when the number is a pull request', async () => {
-  const { client } = github({ [`GET ${ISSUE}`]: { ...issue7, pull_request: { url: 'x' } } })
+  const { client } = github({ [`GET ${ISSUE}`]: { ...issue7, pull_request: { url: 'x' } }, [`GET ${COMMENTS}`]: [] })
   assert.equal(/** @type {any} */ (await readIssue(at(client))).pullRequest, true)
 })
 
@@ -89,13 +128,14 @@ test('a read that cannot complete is UNREADABLE, never null, and records one lin
       /403/,
     ],
     ['not an issue', { [`GET ${ISSUE}`]: { message: 'odd' } }, /not an issue/],
+    ['comments forbidden', { [`GET ${ISSUE}`]: issue7, [`GET ${COMMENTS}`]: { status: 403, body: {} } }, /403/],
   ])) {
     /** @type {{ what: string, error: string }[]} */
     const failures = []
     const out = await readIssue({ ...at(github(routes).client), failures })
     assert.equal(out, UNREADABLE, label)
     assert.equal(failures.length, 1, label)
-    assert.equal(failures[0].what, 'o/r#7')
+    assert.match(failures[0].what, /^o\/r#7( comments)?$/, label)
     assert.match(failures[0].error, status, label)
     assert.ok(!failures[0].error.includes('\n'), label)
   }

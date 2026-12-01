@@ -33,7 +33,7 @@ Beyond the write path, the agent's everyday GitHub work has verbs too — JSON o
 
 ```sh
 graft ci wait <sha|branch> [--check ci]            # exit 0 green, 1 red, 2 unknowable
-graft issue read 42                                # includes the body etag `issue edit` needs
+graft issue read 42                                # with its comments, and the body etag `issue edit` needs
 graft issue create --title "…" --body-file b.md [--labels bug]
 graft issue comment 42 --body-file c.md            # `--body-file -` reads stdin
 graft issue close 42 --body-file c.md [--reason not_planned]

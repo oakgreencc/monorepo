@@ -3,7 +3,7 @@
  * `graft issue` — read and write issues as the App. Bodies come from files,
  * answers are JSON on stdout.
  *
- *   graft issue read <n>
+ *   graft issue read <n>             the issue and its comments, oldest first
  *   graft issue create --title <t> --body-file <f> [--labels a,b]
  *   graft issue comment <n> --body-file <f>
  *   graft issue close <n> --body-file <f> [--reason completed|not_planned|duplicate]
