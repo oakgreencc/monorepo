@@ -289,8 +289,8 @@ Every `stall.everyMinutes`, per repo, in order. No agent decides.
 | -------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Orphan blocker       | `wait:blocked`, every "blocked by" issue closed, still parked `stall.graceMinutes` after the last one closed.    | Unpark: marker to `start-triage` (history `unpark`), `wait:*` removed.                          |
 | Overdue defer        | `wait:deferred`, still parked `stall.overdueMinutes` past `deferUntil`.                                         | Unpark.                                                                                        |
-| Cycle                | Open issues whose open "blocked by" links form a cycle.                                                         | One `q:human` + `stall` issue naming it, and a `warn`. Closed once the cycle is gone.          |
-| Chain into `q:human` | `wait:blocked`, parked `stall.graceMinutes`, its open blockers leading to a `q:human` issue.                     | One `q:human` + `stall` issue per `q:human` issue at the end. Closed once nothing waits on it. |
+| Cycle                | Open issues whose open "blocked by" links form a cycle.                                                         | `stall` label on each member, and a `warn`. Removed once the cycle is gone.                     |
+| Chain into `q:human` | `wait:blocked`, parked `stall.graceMinutes`, its open blockers leading to a `q:human` issue.                     | `stall` label on the parked issues and the end issue. Removed once nothing waits on it.        |
 | Starved              | No `q:task`, nothing `running`, `q:intake` only `wait:*` issues, no merge for `stall.starvedHours`.             | One `warn` when it starts, one `info` when it ends. The heartbeat's `repos[].stall` shows it.  |
 
 Then the `q:human` issues involved (a cycle's members, a chain's end, what starved issues wait on) go back to `q:intake` without their `why:*`, if their triage inputs changed. Never `why:approve`, an issue holding `running`, or the rest of `q:human`.
@@ -298,7 +298,7 @@ Then the `q:human` issues involved (a cycle's members, a chain's end, what starv
 When triage answers needs-human, the marker keeps a fingerprint of what triage saw:
 
 - title and body
-- labels, except `q:*`, `why:*`, `ask:*`, `wait:*` and `running`
+- labels, except `q:*`, `why:*`, `ask:*`, `wait:*`, `running` and `stall`
 - human comments (not `graft.botLogin`, not a bot)
 - GitHub "blocked by" issues and their states
 - agent PRs naming the issue and their states
@@ -309,6 +309,8 @@ When triage answers needs-human, the marker keeps a fingerprint of what triage s
 | Matches                                                            | No.       |
 | Differs (an input changed, or a new rubric)                        | Yes.      |
 | None (another route to `q:human`, or written before fingerprints)  | No.       |
+
+No issue is filed for a loop. cambium removes only the `stall` labels it added; one added by hand stays. A report issue an older cambium filed for a loop is closed (`not_planned`).
 
 The stall fallback replaced a daily re-triage of every `q:human` issue (`retriage.*`, removed).
 

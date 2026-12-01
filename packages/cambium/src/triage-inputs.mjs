@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto'
 import { branchIssue } from './github.mjs'
 import { isReply, selfLogins } from './human-reply.mjs'
-import { RUNNING } from './labels.mjs'
+import { RUNNING, STALL_LABEL } from './labels.mjs'
 
 /**
  * @typedef {import('./github.mjs').Issue} Issue
@@ -32,9 +32,10 @@ export const TRIAGE_RUBRIC = 2
 /**
  * cambium's own labels: moving an issue between queues is not a change triage should see. `ask:*` above all: the
  * move into `q:intake` drops it before `start-triage` takes the fingerprint and a needs-human verdict sets it again,
- * so counting it would make every such verdict look changed by the next tick. @param {string} l
+ * so counting it would make every such verdict look changed by the next tick. `stall` too: the stall fallback puts
+ * it on the very issues it then checks for changes. @param {string} l
  */
-const cambiumLabel = (l) => l === RUNNING || /^(q|why|ask|wait):/.test(l)
+const cambiumLabel = (l) => l === RUNNING || l === STALL_LABEL || /^(q|why|ask|wait):/.test(l)
 
 /**
  * The inputs, in a stable order. @param {Issue} issue @param {Snapshot | undefined} snap
