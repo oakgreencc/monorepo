@@ -89,7 +89,7 @@ graft issue label <n> [--add a,b] [--remove c,d]
 
 | Action | Behaviour |
 | --- | --- |
-| `read` | The issue as JSON, with the `etag` that `edit` needs. Exit 1 with nothing on stdout if unreadable. |
+| `read` | The issue and all its comments (oldest first) as JSON, with the `etag` that `edit` needs. Exit 1 with nothing on stdout if unreadable. |
 | `create` | Opens an issue. Added labels must exist. |
 | `comment` | Comments on an issue or PR. |
 | `close` | Comments, then closes. |

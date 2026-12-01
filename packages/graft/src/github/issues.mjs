@@ -36,11 +36,20 @@ export const UNREADABLE = Symbol('unreadable')
  * @property {string} body
  * @property {string} etag                  `bodyEtag(body)` — what `editIssueBody` checks before it writes
  * @property {string | null} url
- * @property {number} comments              the count; the comments themselves are another read
+ * @property {Comment[]} comments           every comment, oldest first
  * @property {boolean} pullRequest          GitHub serves pull requests from the issues endpoint too
  * @property {string | null} createdAt
  * @property {string | null} updatedAt
  * @property {string | null} closedAt
+ */
+
+/**
+ * @typedef {object} Comment
+ * @property {string | null} author         login
+ * @property {string} body
+ * @property {string | null} url
+ * @property {string | null} createdAt
+ * @property {string | null} updatedAt
  */
 
 /**
@@ -72,10 +81,23 @@ export function labelsOf(from) {
 const loginsOf = (raw) => (raw?.assignees ?? []).map((/** @type {any} */ a) => a.login)
 
 /**
+ * @param {any} raw  a REST issue comment
+ * @returns {Comment}
+ */
+const toComment = (raw) => ({
+  author: raw.user?.login ?? null,
+  body: raw.body ?? '',
+  url: raw.html_url ?? null,
+  createdAt: raw.created_at ?? null,
+  updatedAt: raw.updated_at ?? null,
+})
+
+/**
  * @param {any} raw  the REST issue object
+ * @param {any[]} comments  its REST comments
  * @returns {Issue}
  */
-function toIssue(raw) {
+function toIssue(raw, comments) {
   return {
     number: raw.number,
     title: raw.title ?? '',
@@ -87,7 +109,7 @@ function toIssue(raw) {
     body: raw.body ?? '',
     etag: bodyEtag(raw.body ?? ''),
     url: raw.html_url ?? null,
-    comments: raw.comments ?? 0,
+    comments: comments.map(toComment),
     pullRequest: Boolean(raw.pull_request),
     createdAt: raw.created_at ?? null,
     updatedAt: raw.updated_at ?? null,
@@ -96,7 +118,8 @@ function toIssue(raw) {
 }
 
 /**
- * One issue, or `UNREADABLE`.
+ * One issue with all its comments, or `UNREADABLE` — the issue or its
+ * comments; half an issue is not returned.
  *
  * @param {{ client: import('./app.mjs').Client, owner: string, repo: string, number: number, failures?: Failure[] }} input
  * @returns {Promise<Issue | typeof UNREADABLE>}
@@ -114,7 +137,20 @@ export async function readIssue({ client, owner, repo, number, failures = [] }) 
     failures.push({ what, error: 'the response was not an issue' })
     return UNREADABLE
   }
-  return toIssue(raw)
+  // Skip the request when GitHub says there are none.
+  let comments = []
+  if (raw.comments)
+    try {
+      comments = await client.paginate(`/repos/${owner}/${repo}/issues/${number}/comments?per_page=100`)
+    } catch (err) {
+      failures.push({ what: `${what} comments`, error: oneLine(err) })
+      return UNREADABLE
+    }
+  if (!Array.isArray(comments)) {
+    failures.push({ what: `${what} comments`, error: 'the response was not a comment list' })
+    return UNREADABLE
+  }
+  return toIssue(raw, comments)
 }
 
 /**
