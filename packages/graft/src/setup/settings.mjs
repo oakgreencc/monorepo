@@ -14,10 +14,11 @@
  *            Environment rather than `git config` so it binds agent sessions
  *            only and never changes the human's own git.
  *   hooks    the Claude Code hooks: credentials, PR writes, protected paths,
- *            the worktree sync (and its session-start twin for Claude Code
- *            desktop, which makes worktrees without EnterWorktree), and the
- *            session-start check that the env above actually reached the
- *            session (session-env.mjs). Tracked
+ *            the worktree sync and finish (ExitWorktree in the CLI, a Stop
+ *            warning in desktop sessions), the desktop worktree bootstrap at
+ *            session start (desktop makes worktrees without EnterWorktree),
+ *            and the session-start check that the env above actually reached
+ *            the session (session-env.mjs). Tracked
  *            in the project, so every contributor's sessions get them.
  *   perms    `graft`, the read-only git and the worktree tools the workflow
  *            uses, allowed without a prompt (the tool is the gate; a prompt,
@@ -116,6 +117,9 @@ export function claudeHooks() {
         hooks: [hook('graft hook sync-worktree', { timeout: 60, statusMessage: 'Syncing worktree to its base' })],
       },
     ],
+    // Desktop sessions never call ExitWorktree: warn before the app deletes the worktree.
+    // A no-op outside claude-desktop. Runs every turn, so it gives up after 8s.
+    Stop: [{ hooks: [hook('graft hook warn-worktree', { timeout: 15 })] }],
     // Raw git's binding is loaded once, at session start: say so when it is wrong.
     // Claude Code desktop makes its worktree without EnterWorktree: bootstrap it here.
     SessionStart: [
@@ -180,7 +184,8 @@ export function mergeSettings(existing, { env, hooks, allow = ALLOW, deny = DENY
       for (const group of groups) {
         let target = list.find((g) => g.matcher === group.matcher)
         if (!target) {
-          target = { matcher: group.matcher, hooks: [] }
+          // An event without matchers (Stop) gets a group without one.
+          target = group.matcher === undefined ? { hooks: [] } : { matcher: group.matcher, hooks: [] }
           list.push(target)
         }
         // Hooks written while graft was agit become graft's, never a second copy.
@@ -222,7 +227,14 @@ export function missingFromSettings(settings) {
     .flat()
     .flatMap((g) => /** @type {any} */ (g)?.hooks ?? [])
     .map((h) => String(h?.command ?? ''))
-  for (const name of ['guard-credentials', 'guard-pr-writes', 'guard-protected', 'finish-worktree', 'session-check'])
+  for (const name of [
+    'guard-credentials',
+    'guard-pr-writes',
+    'guard-protected',
+    'finish-worktree',
+    'warn-worktree',
+    'session-check',
+  ])
     if (!commands.some((c) => c.includes(`hook ${name}`))) missing.push(`hooks: graft hook ${name}`)
   return missing
 }

@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import * as credentials from '../src/hooks/guard-credentials.mjs'
 import * as prWrites from '../src/hooks/guard-pr-writes.mjs'
 import * as protectedGuard from '../src/hooks/guard-protected.mjs'
-import { HOOKS, envelope, respond } from '../src/hooks/index.mjs'
+import { HELP, HOOKS, envelope, respond } from '../src/hooks/index.mjs'
 import { executedCommands } from '../src/hooks/shell-text.mjs'
 
 const bash = (command, extra = {}) => JSON.stringify({ tool_name: 'Bash', tool_input: { command }, ...extra })
@@ -21,7 +21,7 @@ const bash = (command, extra = {}) => JSON.stringify({ tool_name: 'Bash', tool_i
 test('host: every hook module has the shape the host runs', async () => {
   for (const [name, load] of Object.entries(HOOKS)) {
     const mod = await load()
-    assert.ok(['PreToolUse', 'PostToolUse', 'SessionStart'].includes(mod.event), name)
+    assert.ok(['PreToolUse', 'PostToolUse', 'SessionStart', 'Stop'].includes(mod.event), name)
     assert.equal(typeof mod.decide, 'function', name)
   }
 })
@@ -34,6 +34,8 @@ test("host: a guard's message is a deny; a notice's is shown as context", () => 
     systemMessage: 'synced',
     hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'synced' },
   })
+  // Stop takes no hookSpecificOutput: the message is for the human.
+  assert.deepEqual(envelope('Stop', 'unpublished'), { systemMessage: 'unpublished' })
 })
 
 test('host: fails OPEN — unreadable input, a throwing hook, or no opinion all answer nothing', async () => {
@@ -115,4 +117,56 @@ test('guard-protected through the host: `rm CODEOWNERS` in a real checkout is de
   assert.match(JSON.parse(String(viaEnv)).hookSpecificOutput.permissionDecisionReason, /--session from-env/)
 
   assert.equal(await respond(protectedGuard, bash('rm src/x.ts', { cwd: dir }), { env }), null)
+})
+
+// ---------------------------------------------------------------------------
+// `graft hook <name> --help`: help, never a run
+// ---------------------------------------------------------------------------
+
+const GRAFT = new URL('../bin/graft.mjs', import.meta.url).pathname
+
+test('host: `graft hook <name> --help` / `-h` prints help, exits 0, reads no stdin and acts on nothing', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'graft-help-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+  execFileSync('git', ['init', '-q', dir], { env: gitEnv })
+  const head = () => execFileSync('git', ['-C', dir, 'status', '--porcelain', '--ignored'], { encoding: 'utf8' })
+  const before = head()
+  // An event every hook would act on, were it run.
+  const event = JSON.stringify({
+    cwd: dir,
+    tool_name: 'Bash',
+    tool_input: { command: 'git push', action: 'remove' },
+    tool_response: `Created worktree at ${dir}`,
+  })
+  for (const name of Object.keys(HOOKS)) {
+    for (const flag of ['--help', '-h']) {
+      const out = execFileSync(process.execPath, [GRAFT, 'hook', name, flag], {
+        cwd: dir,
+        input: event,
+        encoding: 'utf8',
+        env: gitEnv,
+      })
+      assert.match(out, new RegExp(`usage: graft hook ${name}`), `${name} ${flag}`)
+      assert.match(out, /Event: /, name)
+      assert.match(out, /Changes: /, name)
+      assert.doesNotMatch(out, /systemMessage|hookSpecificOutput/, `${name} ${flag} ran the hook`)
+    }
+  }
+  assert.equal(head(), before)
+  assert.deepEqual(Object.keys(HELP).sort(), Object.keys(HOOKS).sort())
+})
+
+test('host: empty stdin is no event — the hook is not asked', async () => {
+  let asked = false
+  const spy = {
+    event: /** @type {const} */ ('PostToolUse'),
+    decide: () => {
+      asked = true
+      return 'acted'
+    },
+  }
+  assert.equal(await respond(spy, ''), null)
+  assert.equal(await respond(spy, ' \n'), null)
+  assert.equal(asked, false)
 })
