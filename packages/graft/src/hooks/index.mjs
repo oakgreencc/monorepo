@@ -16,6 +16,7 @@
  *                                                       warn, read-only, while the worktree holds work
  *                                                       GitHub lacks, before the app deletes it
  *   session-check       SessionStart                    is raw git bound to the App?
+ *   bootstrap-worktree  SessionStart                    desktop worktree: sync + worktreeSetup, once
  *
  * THE HOST owns what every hook would otherwise repeat: reading the event
  * JSON on stdin, the failure posture, and the answer's envelope. A hook is a
@@ -42,6 +43,7 @@ export const HOOKS = {
   'finish-worktree': () => import('./finish-worktree.mjs'),
   'warn-worktree': () => import('./warn-worktree.mjs'),
   'session-check': () => import('./session-check.mjs'),
+  'bootstrap-worktree': () => import('./bootstrap-worktree.mjs'),
 }
 
 /**
@@ -120,7 +122,7 @@ export const HELP = {
       'Record the commit a new worktree starts on, then fast-forward it (and the main checkout) to the base branch.',
     event: 'PostToolUse, matcher EnterWorktree',
     changes:
-      'Fetches origin; writes graft-entered-at in the worktree git dir; fast-forwards the new worktree and the main checkout base branch. Never discards: dirty or diverged trees are left as they are.',
+      'Fetches origin; writes graft-entered-at in the worktree git dir; fast-forwards the new worktree and the main checkout base branch. Never discards: dirty or diverged trees are left as they are. In a linked worktree, then runs the policy worktreeSetup and writes graft-bootstrapped; a worktree already bootstrapped is left alone.',
   },
   'finish-worktree': {
     purpose: 'Run `graft worktree done` before an ExitWorktree remove (CLI sessions).',
@@ -137,6 +139,13 @@ export const HELP = {
     purpose: 'Warn when raw git in the session is not bound to the App, or graft is older than minVersion.',
     event: 'SessionStart',
     changes: 'Nothing. It shows a warning.',
+  },
+  'bootstrap-worktree': {
+    purpose:
+      'Bootstrap a Claude desktop session worktree, which the app creates without EnterWorktree (desktop sessions only).',
+    event: 'SessionStart',
+    changes:
+      'Once per linked worktree: what sync-worktree does, and moves a worktree with no commits of its own onto the base when it cannot fast-forward; runs the policy worktreeSetup; writes graft-bootstrapped in the worktree git dir.',
   },
 }
 

@@ -61,7 +61,7 @@ Full walkthrough: [skills/graft/references/setup.md](skills/graft/references/set
 | `src/codeowners.mjs`, `src/protected.mjs` | CODEOWNERS parsed with GitHub's semantics → the protection policy                                                                              |
 | `src/maintainer.mjs`                      | scoped, session-bound grants in `.git/graft/`                                                                                                  |
 | `src/github/`                             | the App client; issue reads/writes (`graft issue`); check verdicts (`graft ci wait`)                                                           |
-| `src/hooks/`                              | Claude Code hooks: credential guard, protected-path guard, PR-write guard, worktree sync                                                       |
+| `src/hooks/`                              | Claude Code hooks: credential guard, protected-path guard, PR-write guard, worktree sync and desktop bootstrap                                 |
 | `src/status.mjs`, `src/worktree.mjs`      | `graft status`, and `graft worktree done`: rewind a merged worktree so ExitWorktree passes (`graft pr merge` runs it in the PR's own worktree) |
 | `src/setup/`                              | `graft setup` (App manifest flow, project bootstrap) and `graft doctor`                                                                        |
 
@@ -79,12 +79,15 @@ Releases are cut automatically from `main`: [docs/releasing.md](docs/releasing.m
   "mergeableBases": ["develop"],
   "requiredCheck": "ci",
   "validate": { "command": "npm run ci" },
+  "worktreeSetup": "node scripts/hydrate-worktree.mjs",
   "hooks": { "path": ".githooks", "required": ["pre-push"] },
   "protected": { "owners": ["@you"], "extra": [], "impossible": [".github/workflows/**"] },
   "payload": { "ceilingBytes": 524288, "neverPublish": ["*.log"] },
   "minVersion": "0.1.0"
 }
 ```
+
+`worktreeSetup` runs once per new linked worktree, after graft puts it on the base: from the `EnterWorktree` hook (`graft hook sync-worktree`), or at session start in Claude Code desktop, which makes its worktree without `EnterWorktree` (`graft hook bootstrap-worktree`, active only when `CLAUDE_CODE_ENTRYPOINT=claude-desktop`). A marker in the worktree's git dir (`graft-bootstrapped`) makes the second path a no-op. See [src/bootstrap.mjs](src/bootstrap.mjs).
 
 Or put the same object under an `"graft"` key in the root `package.json`; `graft setup project` asks which (`--config-in`). One place only: both present is refused.
 
