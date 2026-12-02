@@ -76,9 +76,12 @@ export function envelope(kind, message) {
  * @returns {Promise<string | null>}
  */
 export async function respond(hook, input, { env = process.env } = {}) {
+  // No event is no event: acting on `{}` would guess one (sync-worktree would
+  // fall back to the cwd and move it).
+  if (!input || !input.trim()) return null
   let event
   try {
-    event = JSON.parse(input || '{}')
+    event = JSON.parse(input)
   } catch {
     return null // unreadable event: no opinion
   }
@@ -91,17 +94,104 @@ export async function respond(hook, input, { env = process.env } = {}) {
   return message ? JSON.stringify(envelope(hook.event, message)) : null
 }
 
-const USAGE = `usage: graft hook <${Object.keys(HOOKS).join('|')}>
+/**
+ * What `graft hook <name> --help` prints: what the hook is for, the event it
+ * expects, and what it may change. Kept here, not in the modules, so help
+ * never loads a hook (loading is cheap, but help must not depend on it).
+ */
+export const HELP = {
+  'guard-credentials': {
+    purpose: "Deny Bash commands that would use a human's credentials (git push, gh auth, an SSH key, …).",
+    event: 'PreToolUse, matcher Bash',
+    changes: 'Nothing. It may deny the tool call.',
+  },
+  'guard-protected': {
+    purpose: 'Deny writes to CODEOWNERS-protected paths unless a maintainer grant covers them.',
+    event: 'PreToolUse, matchers Bash and Write|Edit|MultiEdit|NotebookEdit',
+    changes: 'Nothing. It may deny the tool call.',
+  },
+  'guard-pr-writes': {
+    purpose: 'Deny PR merges that do not go through `graft pr merge`.',
+    event: 'PreToolUse, matcher Bash',
+    changes: 'Nothing. It may deny the tool call.',
+  },
+  'sync-worktree': {
+    purpose:
+      'Record the commit a new worktree starts on, then fast-forward it (and the main checkout) to the base branch.',
+    event: 'PostToolUse, matcher EnterWorktree',
+    changes:
+      'Fetches origin; writes graft-entered-at in the worktree git dir; fast-forwards the new worktree and the main checkout base branch. Never discards: dirty or diverged trees are left as they are.',
+  },
+  'finish-worktree': {
+    purpose: 'Run `graft worktree done` before an ExitWorktree remove (CLI sessions).',
+    event: 'PreToolUse, matcher ExitWorktree',
+    changes:
+      'May rewind the worktree branch to its entry commit once GitHub holds its work. Denies the remove when the worktree holds work GitHub lacks.',
+  },
+  'warn-worktree': {
+    purpose: 'Warn when a Claude desktop session worktree holds work GitHub lacks (desktop sessions only).',
+    event: 'Stop',
+    changes: 'Nothing. It reads GitHub and shows a warning.',
+  },
+  'session-check': {
+    purpose: 'Warn when raw git in the session is not bound to the App, or graft is older than minVersion.',
+    event: 'SessionStart',
+    changes: 'Nothing. It shows a warning.',
+  },
+}
+
+/** @param {keyof typeof HELP} name */
+export function hookHelp(name) {
+  const h = HELP[name]
+  return `usage: graft hook ${name} < event.json
+
+${h.purpose}
+
+Event:   ${h.event}
+Changes: ${h.changes}
+
+Claude Code runs this with the event JSON on stdin; \`graft setup project\`
+wires it into .claude/settings.json. With stdin on a terminal it refuses to
+run; with empty stdin it does nothing.`
+}
+
+const USAGE = `usage: graft hook <${Object.keys(HOOKS).join('|')}> [--help]
 
 Claude Code hook entry points; they read the event JSON on stdin.
 \`graft setup project\` wires them into .claude/settings.json.`
 
-/** @param {string[]} argv */
-export async function run(argv) {
+const HELP_FLAGS = new Set(['--help', '-h', 'help'])
+
+/**
+ * @param {string[]} argv
+ * @param {{ stdinIsTTY?: boolean }} [opts]
+ */
+export async function run(argv, { stdinIsTTY = Boolean(process.stdin.isTTY) } = {}) {
   const name = argv[0]
-  const load = name ? HOOKS[/** @type {keyof typeof HOOKS} */ (name)] : undefined
+  const wantsHelp = argv.some((a) => a === '--help' || a === '-h')
+  if (!name || HELP_FLAGS.has(name)) {
+    if (name || wantsHelp) {
+      console.log(USAGE)
+      process.exit(0)
+    }
+    console.error(USAGE)
+    process.exit(1)
+  }
+  const load = HOOKS[/** @type {keyof typeof HOOKS} */ (name)]
   if (!load) {
     console.error(USAGE)
+    process.exit(1)
+  }
+  // Help never reads stdin and never acts.
+  if (wantsHelp) {
+    console.log(hookHelp(/** @type {keyof typeof HELP} */ (name)))
+    process.exit(0)
+  }
+  // A terminal on stdin is a human, not Claude Code: refuse rather than guess an event.
+  if (stdinIsTTY) {
+    console.error(
+      `graft hook ${name}: refusing to run: stdin is a terminal, not a Claude Code event.\n\n${hookHelp(/** @type {keyof typeof HELP} */ (name))}`,
+    )
     process.exit(1)
   }
   let hook

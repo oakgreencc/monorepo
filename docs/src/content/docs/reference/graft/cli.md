@@ -156,7 +156,7 @@ A grant binds one session: the one it is typed into, or `--session`. Default exp
 | `graft setup app --manual` | `graft setup app --manual [--app-id <id>] [--key <pem>]` | Registers an existing App. |
 | `graft setup project` | see below | Writes `.graft.json`, CODEOWNERS and `.claude/settings.json`; creates or extends the base branch ruleset. |
 | `graft doctor` | `graft doctor` | Checks the machine and repository. `✗` is broken; `!` works with less protection than it appears. A hook missing from `.claude/settings.json` is a `!`: run `graft setup project` to add it. |
-| `graft hook` | `graft hook <guard-credentials\|guard-protected\|guard-pr-writes\|sync-worktree\|finish-worktree\|warn-worktree\|session-check>` | Claude Code hook entry points. Read the event JSON on stdin. |
+| `graft hook` | `graft hook <guard-credentials\|guard-protected\|guard-pr-writes\|sync-worktree\|finish-worktree\|warn-worktree\|session-check>` | Claude Code hook entry points. Read the event JSON on stdin. `graft hook <name> --help` (or `-h`) prints what the hook is for, the event it expects and what it may change, and runs nothing. With stdin on a terminal a hook refuses to run; with empty stdin it does nothing. |
 
 `graft setup project` wires each hook into `.claude/settings.json`:
 
