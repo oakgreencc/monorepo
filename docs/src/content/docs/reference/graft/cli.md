@@ -155,8 +155,20 @@ A grant binds one session: the one it is typed into, or `--session`. Default exp
 | `graft setup app` | `graft setup app [--owner <user> \| --org <org>] [--name <app-name>] [--projects] [--no-wait] [--yes]` | Creates the GitHub App through the manifest flow, stores its key, opens the install page. Default name `<owner>-agents`. `--projects` adds organisation Projects write. |
 | `graft setup app --manual` | `graft setup app --manual [--app-id <id>] [--key <pem>]` | Registers an existing App. |
 | `graft setup project` | see below | Writes `.graft.json`, CODEOWNERS and `.claude/settings.json`; creates or extends the base branch ruleset. |
-| `graft doctor` | `graft doctor` | Checks the machine and repository. `✗` is broken; `!` works with less protection than it appears. |
-| `graft hook` | `graft hook <guard-credentials\|guard-protected\|guard-pr-writes\|sync-worktree\|finish-worktree\|session-check>` | Claude Code hook entry points. Read the event JSON on stdin. |
+| `graft doctor` | `graft doctor` | Checks the machine and repository. `✗` is broken; `!` works with less protection than it appears. A hook missing from `.claude/settings.json` is a `!`: run `graft setup project` to add it. |
+| `graft hook` | `graft hook <guard-credentials\|guard-protected\|guard-pr-writes\|sync-worktree\|finish-worktree\|warn-worktree\|session-check>` | Claude Code hook entry points. Read the event JSON on stdin. |
+
+`graft setup project` wires each hook into `.claude/settings.json`:
+
+| Hook | Event | Behaviour |
+| --- | --- | --- |
+| `guard-credentials` | PreToolUse `Bash` | Denies commands that would use a human's credentials. |
+| `guard-pr-writes` | PreToolUse `Bash` | Denies merges that do not go through `graft pr merge`. |
+| `guard-protected` | PreToolUse `Bash`, `Write\|Edit\|MultiEdit\|NotebookEdit` | Denies writes to CODEOWNERS paths without a grant. |
+| `sync-worktree` | PostToolUse `EnterWorktree` | Records the commit a new worktree starts on and fast-forwards it to the base branch. |
+| `finish-worktree` | PreToolUse `ExitWorktree` | CLI sessions. Runs `graft worktree done` before a `remove`, and denies the remove when the worktree holds work GitHub does not have. |
+| `warn-worktree` | Stop | Claude desktop sessions only (`CLAUDE_CODE_ENTRYPOINT=claude-desktop`). The desktop app never calls `ExitWorktree`: it deletes the worktree when it archives the session. At the end of each turn this hook asks GitHub whether the worktree holds unpublished commits or uncommitted paths, and shows a warning naming them. It changes nothing and never blocks. It is silent in the main checkout, when GitHub holds everything, and when the check fails or takes longer than 8 seconds. |
+| `session-check` | SessionStart | Warns when raw `git` in the session is not bound to the App. |
 
 ```
 graft setup project [--config-in <.graft.json | package.json>] [--base <branch>]

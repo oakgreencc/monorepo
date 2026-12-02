@@ -11,7 +11,10 @@
  *   guard-protected     PreToolUse Bash, Write|Edit|…   CODEOWNERS paths need a grant
  *   guard-pr-writes     PreToolUse Bash                 merges go through `graft pr merge`
  *   sync-worktree       PostToolUse EnterWorktree       record the entry commit, fast-forward a new worktree
- *   finish-worktree     PreToolUse ExitWorktree         `graft worktree done` before a remove
+ *   finish-worktree     PreToolUse ExitWorktree         `graft worktree done` before a remove (CLI)
+ *   warn-worktree       Stop                            desktop sessions only (no ExitWorktree there):
+ *                                                       warn, read-only, while the worktree holds work
+ *                                                       GitHub lacks, before the app deletes it
  *   session-check       SessionStart                    is raw git bound to the App?
  *
  * THE HOST owns what every hook would otherwise repeat: reading the event
@@ -19,8 +22,8 @@
  * module exporting
  *
  *   event                    'PreToolUse' (a guard: its message DENIES the call)
- *                            or 'PostToolUse' / 'SessionStart' (a notice: its
- *                            message is shown)
+ *                            or 'PostToolUse' / 'SessionStart' / 'Stop' (a
+ *                            notice: its message is shown, nothing blocks)
  *   decide(event, { env })   the message, or null for no opinion
  *
  * FAILURE POSTURE: open. An unreadable event, a hook that cannot load, or a
@@ -37,18 +40,21 @@ export const HOOKS = {
   'guard-pr-writes': () => import('./guard-pr-writes.mjs'),
   'sync-worktree': () => import('./sync-worktree.mjs'),
   'finish-worktree': () => import('./finish-worktree.mjs'),
+  'warn-worktree': () => import('./warn-worktree.mjs'),
   'session-check': () => import('./session-check.mjs'),
 }
 
 /**
  * @typedef {{
- *   event: 'PreToolUse' | 'PostToolUse' | 'SessionStart',
+ *   event: 'PreToolUse' | 'PostToolUse' | 'SessionStart' | 'Stop',
  *   decide: (event: any, opts: { env: NodeJS.ProcessEnv }) => string | null | Promise<string | null>,
  * }} Hook
  */
 
 /** The JSON Claude Code reads back, for a hook of `kind` saying `message`. */
 export function envelope(kind, message) {
+  // Stop takes no hookSpecificOutput: the message is for the human.
+  if (kind === 'Stop') return { systemMessage: message }
   return kind === 'PreToolUse'
     ? {
         hookSpecificOutput: {

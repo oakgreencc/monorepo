@@ -21,7 +21,7 @@ const bash = (command, extra = {}) => JSON.stringify({ tool_name: 'Bash', tool_i
 test('host: every hook module has the shape the host runs', async () => {
   for (const [name, load] of Object.entries(HOOKS)) {
     const mod = await load()
-    assert.ok(['PreToolUse', 'PostToolUse', 'SessionStart'].includes(mod.event), name)
+    assert.ok(['PreToolUse', 'PostToolUse', 'SessionStart', 'Stop'].includes(mod.event), name)
     assert.equal(typeof mod.decide, 'function', name)
   }
 })
@@ -34,6 +34,8 @@ test("host: a guard's message is a deny; a notice's is shown as context", () => 
     systemMessage: 'synced',
     hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'synced' },
   })
+  // Stop takes no hookSpecificOutput: the message is for the human.
+  assert.deepEqual(envelope('Stop', 'unpublished'), { systemMessage: 'unpublished' })
 })
 
 test('host: fails OPEN — unreadable input, a throwing hook, or no opinion all answer nothing', async () => {

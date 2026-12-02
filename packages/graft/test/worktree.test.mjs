@@ -14,7 +14,9 @@ import { readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { run as cli, finishAfterMerge } from '../src/cli/worktree.mjs'
 import { finish } from '../src/hooks/finish-worktree.mjs'
+import { respond } from '../src/hooks/index.mjs'
 import { sync } from '../src/hooks/sync-worktree.mjs'
+import { check, warn } from '../src/hooks/warn-worktree.mjs'
 import { advance, publishWorktree, resolveBranch } from '../src/publish/publish.mjs'
 import { localOnly } from '../src/status.mjs'
 import { ENTERED_AT, enteredAt, rewind, strayPaths, tidy } from '../src/worktree.mjs'
@@ -430,4 +432,85 @@ test('pr merge: a done that refuses or throws is reported, never thrown', async 
   } finally {
     s.cleanup()
   }
+})
+
+// ---------------------------------------------------------------------------
+// warn-worktree: the same question, read-only, at Stop in desktop sessions
+// ---------------------------------------------------------------------------
+
+const DESKTOP = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' }
+
+test('warn-worktree: a desktop session whose worktree holds an unpublished commit is warned; nothing moves', async () => {
+  const s = await enteredPublishedMerged()
+  try {
+    writeFileSync(join(s.lwt, '.graft.json'), JSON.stringify({ baseBranch: 'develop' }))
+    writeFileSync(join(s.wt, '.git', 'info', 'exclude'), '.graft.json\n')
+    const inspect = (/** @type {string} */ cwd, /** @type {any} */ o) =>
+      check(cwd, { ...o, repo: 'o/r', client: s.client })
+
+    // Everything on GitHub: silent.
+    assert.equal(await warn({ cwd: s.lwt }, { env: DESKTOP, inspect }), null)
+
+    writeFileSync(join(s.lwt, 'b.txt'), 'wip\n')
+    run(s.lwt, ['add', 'b.txt'])
+    run(s.lwt, ['-c', 'commit.gpgsign=false', 'commit', '-qm', 'wip'])
+    const before = run(s.lwt, ['rev-parse', 'HEAD']).trim()
+    const said = await warn({ cwd: s.lwt }, { env: DESKTOP, inspect })
+    assert.match(String(said), /holds work GitHub does not have/)
+    assert.match(String(said), /local only \(not on GitHub\): 1 commit/)
+    // Read-only: the branch is where it was, and nothing was rewound.
+    assert.equal(run(s.lwt, ['rev-parse', 'HEAD']).trim(), before)
+
+    // An uncommitted path is named too.
+    writeFileSync(join(s.lwt, 'c.txt'), 'dirty\n')
+    assert.match(String(await warn({ cwd: s.lwt }, { env: DESKTOP, inspect })), /uncommitted path/)
+
+    // The host shows it as a systemMessage and blocks nothing.
+    const out = await respond(
+      { event: 'Stop', decide: (e, { env }) => warn(e, { env, inspect }) },
+      JSON.stringify({ hook_event_name: 'Stop', cwd: s.lwt }),
+      { env: DESKTOP },
+    )
+    const parsed = JSON.parse(String(out))
+    assert.deepEqual(Object.keys(parsed), ['systemMessage'])
+    assert.match(parsed.systemMessage, /holds work GitHub does not have/)
+
+    // Not desktop: the same worktree, no output at all.
+    assert.equal(await warn({ cwd: s.lwt }, { env: {}, inspect }), null)
+    assert.equal(await warn({ cwd: s.lwt }, { env: { CLAUDE_CODE_ENTRYPOINT: 'cli' }, inspect }), null)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('warn-worktree: the main checkout is never checked', async () => {
+  const s = scenario()
+  try {
+    // No client, no repo: a main checkout returns before either is needed.
+    assert.equal(await check(s.wt, { env: {} }), null)
+    assert.equal(await warn({ cwd: s.wt }, { env: DESKTOP }), null)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('warn-worktree: no output outside desktop, without a cwd, when the check fails, or when it is too slow', async () => {
+  let ran = 0
+  const local = async () => {
+    ran++
+    return { head: 'a'.repeat(40), local: 'x', dirty: ['f'], unpublished: [], pulls: [], checkedAgainst: [] }
+  }
+  assert.equal(await warn({ cwd: '/w' }, { env: {}, inspect: local }), null)
+  assert.equal(await warn({}, { env: DESKTOP, inspect: local }), null)
+  assert.equal(ran, 0)
+  assert.match(String(await warn({ cwd: '/w' }, { env: DESKTOP, inspect: local })), /uncommitted: 1 path/)
+
+  const fails = async () => {
+    throw new Error('no network')
+  }
+  assert.equal(await warn({ cwd: '/w' }, { env: DESKTOP, inspect: fails }), null)
+  const slow = () => new Promise((r) => setTimeout(() => r(local()), 200))
+  assert.equal(await warn({ cwd: '/w' }, { env: DESKTOP, inspect: slow, deadline: 20 }), null)
+  // A cwd that is no repository at all.
+  assert.equal(await warn({ cwd: '/' }, { env: DESKTOP }), null)
 })
