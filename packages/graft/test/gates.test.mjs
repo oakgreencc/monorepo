@@ -1,10 +1,16 @@
 // @ts-check
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkValidatedBase, readReceipt, receiptPath, writeReceipt } from '../src/gates/validated-base.mjs'
+import {
+  checkValidatedBase,
+  judgeReceipt,
+  readReceipt,
+  receiptPath,
+  writeReceipt,
+} from '../src/gates/validated-base.mjs'
 import { VERSION, compareVersions, versionRefusal } from '../src/gates/version.mjs'
 import { stackedBaseRefusal } from '../src/gates/stacked-base.mjs'
 
@@ -71,6 +77,21 @@ test('receipt: written under the git dir, read back; garbage or a missing baseSh
   assert.equal(readReceipt({ gitDir }), null)
   writeFileSync(receiptPath(gitDir), JSON.stringify({ ref: 'origin/main' }))
   assert.equal(readReceipt({ gitDir }), null)
+})
+
+test('receipt: bound to its worktree; one recorded elsewhere is ignored and pruned', (t) => {
+  const gitDir = mkdtempSync(join(tmpdir(), 'graft-receipt-'))
+  t.after(() => rmSync(gitDir, { recursive: true, force: true }))
+  const written = writeReceipt({ gitDir, ref: 'origin/main', baseSha: A, worktree: '/w/one' })
+  assert.equal(written?.worktree, '/w/one')
+  assert.deepEqual(readReceipt({ gitDir, worktree: '/w/one' }), written)
+  assert.equal(judgeReceipt({ gitDir, worktree: '/w/two' }).state, 'foreign')
+  assert.ok(existsSync(receiptPath(gitDir)), 'judging never deletes')
+  assert.equal(readReceipt({ gitDir, worktree: '/w/two' }), null)
+  assert.ok(!existsSync(receiptPath(gitDir)), 'reading a foreign receipt prunes it')
+  // A receipt from before the binding names no worktree and is trusted as before.
+  writeReceipt({ gitDir, ref: 'origin/main', baseSha: A })
+  assert.equal(readReceipt({ gitDir, worktree: '/w/two' })?.baseSha, A)
 })
 
 test('stacked base: a new branch or PR on a mergeable base passes', () => {

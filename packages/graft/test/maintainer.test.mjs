@@ -437,3 +437,30 @@ test('cli: a session id that is not a file name is refused', async () => {
     rmSync(repo, { recursive: true, force: true })
   }
 })
+
+test('cli: a grant made in the main checkout is not active in a desktop worktree created afterwards', async () => {
+  const repo = clone()
+  try {
+    gitRun(repo, ['commit', '-q', '--allow-empty', '-m', 'root'])
+    await cli(repo, 'main-session', 'grant', 'work in main', '--scope', 'protected')
+    // What Claude Code desktop does: a new worktree, the main checkout's
+    // gitignored `.claude/` copied in (an old in-tree grant included), a new session.
+    const wt = join(repo, '.claude', 'worktrees', 'desk')
+    gitRun(repo, ['worktree', 'add', '-q', '-b', 'desk', wt])
+    mkdirSync(join(wt, '.claude', 'maintainer-mode'), { recursive: true })
+    writeFileSync(
+      join(wt, '.claude', 'maintainer-mode', 'desk-session.json'),
+      JSON.stringify({
+        reason: 'copied in',
+        scopes: ['protected'],
+        expiresAt: '2999-01-01T00:00:00Z',
+        session: 'desk-session',
+      }),
+    )
+    const status = await cli(wt, 'desk-session', 'status')
+    assert.match(status, /OFF for this session \(desk-session\) — granted to session main-session/)
+    assert.doesNotMatch(status, /maintainer mode: ON/)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})

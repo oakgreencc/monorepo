@@ -55,7 +55,14 @@ export async function run(argv) {
     console.error(`graft validate: failed (exit ${code}); no receipt written`)
     return code
   }
-  const receipt = writeReceipt({ gitDir: ctx.gitDir(), ref: `origin/${base}`, baseSha, headSha, command })
+  const receipt = writeReceipt({
+    gitDir: ctx.gitDir(),
+    ref: `origin/${base}`,
+    baseSha,
+    headSha,
+    worktree: ctx.root,
+    command,
+  })
   console.log(
     receipt
       ? `validated against origin/${base} @ ${receipt.baseSha.slice(0, 12)}${headSha && headSha !== baseSha ? ` (HEAD ${headSha.slice(0, 12)})` : ''}`
