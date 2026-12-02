@@ -359,7 +359,9 @@ export async function run(argv, deps = {}) {
       const settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
       settingsEnv = settings?.env ?? null
       const missing = missingFromSettings(settings)
-      if (missing.length) for (const m of missing) add(warn(`.claude/settings.json lacks ${m}`))
+      if (missing.length)
+        for (const m of missing)
+          add(warn(`.claude/settings.json lacks ${m}`, 'Run: graft setup project (it adds them)'))
       else add(ok('.claude/settings.json wires the credential helper and the graft hooks'))
     } catch (err) {
       add(fail('.claude/settings.json', /** @type {Error} */ (err).message))

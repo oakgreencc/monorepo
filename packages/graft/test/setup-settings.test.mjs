@@ -80,7 +80,11 @@ test('mergeSettings: keeps unrelated keys, hooks, permissions and non-graft git 
     bash[0].hooks.map((h) => h.command),
     ['my-hook', 'graft hook guard-credentials', 'graft hook guard-pr-writes', 'graft hook guard-protected'],
   )
-  assert.deepEqual(out.hooks.Stop, existing.hooks.Stop)
+  // The user's Stop group is kept as it was; graft's desktop warning is its own group.
+  assert.deepEqual(out.hooks.Stop[0], existing.hooks.Stop[0])
+  assert.deepEqual(out.hooks.Stop.slice(1), [
+    { hooks: [{ type: 'command', command: 'graft hook warn-worktree', timeout: 15 }] },
+  ])
   assert.ok(out.permissions.allow.includes('WebSearch'))
   // The input is not mutated.
   assert.equal(existing.env.GIT_CONFIG_COUNT, '3')
@@ -88,9 +92,20 @@ test('mergeSettings: keeps unrelated keys, hooks, permissions and non-graft git 
 
 test('missingFromSettings: names each missing piece', () => {
   const missing = missingFromSettings({})
-  assert.equal(missing.length, 8)
+  assert.equal(missing.length, 9)
   assert.ok(missing.some((m) => m.includes('graft credential')))
   assert.ok(missing.some((m) => m.includes('guard-protected')))
   assert.ok(missing.some((m) => m.includes('session-check')))
   assert.ok(missing.some((m) => m.includes('finish-worktree')))
+  assert.ok(missing.some((m) => m.includes('warn-worktree')))
+})
+
+test('claudeHooks: finish-worktree stays on ExitWorktree; warn-worktree runs at Stop with a short timeout', () => {
+  const h = claudeHooks()
+  const exit = h.PreToolUse.find((g) => g.matcher === 'ExitWorktree')
+  assert.deepEqual(
+    exit?.hooks.map((x) => x.command),
+    ['graft hook finish-worktree'],
+  )
+  assert.deepEqual(h.Stop, [{ hooks: [{ type: 'command', command: 'graft hook warn-worktree', timeout: 15 }] }])
 })
