@@ -129,7 +129,7 @@ The last line is `nothing local that GitHub does not have` when GitHub holds eve
 
 | Verb | Usage | Behaviour |
 | --- | --- | --- |
-| `graft validate` | `graft validate [--base <b>] [-- <command…>]` | Runs `validate.command` (or the given command) and records the base it was green on. |
+| `graft validate` | `graft validate [--base <b>] [-- <command…>]` | Runs `validate.command` (or the given command) and records the base it was green on, for this worktree only. `graft publish` ignores and deletes a record made in another worktree. |
 | `graft protected` | `graft protected [paths…] [--changed] [--ref <ref>]` | What CODEOWNERS and `.graft.json` protect, and why. |
 | `graft maintainer` | see below | Scoped, session-bound grants. |
 
@@ -155,7 +155,7 @@ A grant binds one session: the one it is typed into, or `--session`. Default exp
 | `graft setup app` | `graft setup app [--owner <user> \| --org <org>] [--name <app-name>] [--projects] [--no-wait] [--yes]` | Creates the GitHub App through the manifest flow, stores its key, opens the install page. Default name `<owner>-agents`. `--projects` adds organisation Projects write. |
 | `graft setup app --manual` | `graft setup app --manual [--app-id <id>] [--key <pem>]` | Registers an existing App. |
 | `graft setup project` | see below | Writes `.graft.json`, CODEOWNERS and `.claude/settings.json`; creates or extends the base branch ruleset. |
-| `graft doctor` | `graft doctor` | Checks the machine and repository. `✗` is broken; `!` works with less protection than it appears. A hook missing from `.claude/settings.json` is a `!`: run `graft setup project` to add it. |
+| `graft doctor` | `graft doctor` | Checks the machine and repository. `✗` is broken; `!` works with less protection than it appears. A hook missing from `.claude/settings.json` is a `!`: run `graft setup project` to add it. Also flags session state inherited from another checkout, lapsed grant files, and a missing `.claude/skills` the main checkout has. |
 | `graft hook` | `graft hook <guard-credentials\|guard-protected\|guard-pr-writes\|sync-worktree\|finish-worktree\|warn-worktree\|session-check>` | Claude Code hook entry points. Read the event JSON on stdin. `graft hook <name> --help` (or `-h`) prints what the hook is for, the event it expects and what it may change, and runs nothing. With stdin on a terminal a hook refuses to run; with empty stdin it does nothing. |
 
 `graft setup project` wires each hook into `.claude/settings.json`:
