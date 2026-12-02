@@ -275,11 +275,22 @@ export function appFor({ owner, repo, project, user = {}, env = process.env }) {
   return byRepo ?? byOwner ?? user.defaultApp ?? null
 }
 
-/** `{ owner, repo }` from a github.com remote URL, or `null`. */
+/**
+ * A Claude Code cloud session's `origin`: the clone is served by a git proxy on
+ * the VM's loopback (`http://local_proxy@127.0.0.1:<port>/git/<owner>/<repo>`),
+ * which swaps the session's scoped credential for the real one. The repository
+ * is still a github.com one; only the transport differs. Loopback only, so no
+ * remote host can claim to be a GitHub repository by shaping its path.
+ */
+export const CLOUD_PROXY_REMOTE =
+  /^https?:\/\/(?:[^@/]+@)?(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/git\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/
+
+/** `{ owner, repo }` from a github.com remote URL (or a cloud session's proxy for one), or `null`. */
 export function parseRemote(url) {
+  const u = String(url ?? '').trim()
   const m =
     /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(
-      String(url ?? '').trim(),
-    )
+      u,
+    ) ?? CLOUD_PROXY_REMOTE.exec(u)
   return m ? { owner: m[1], repo: m[2] } : null
 }

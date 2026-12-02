@@ -32,7 +32,10 @@ export const appDir = (slug, env = process.env) => join(graftHome(env), 'apps', 
  * The App id and private key that act for `owner`.
  *
  * `GRAFT_APP_ID` + `GRAFT_PRIVATE_KEY_PATH` win outright — CI, containers, and
- * anything else that injects credentials. Otherwise the App is chosen by
+ * anything else that injects credentials. `GRAFT_APP_ID` + `GRAFT_PRIVATE_KEY`
+ * (the key itself, see {@link keyFromEnv}) do the same where a secret can only
+ * be an environment variable, not a file: a Claude Code cloud environment.
+ * Otherwise the App is chosen by
  * `appFor` (env `GRAFT_APP`, the project's `app`, forest.json's
  * `projects[owner/repo].app`, the owner map, the machine default) and read from its directory. The App id and PEM are the only key
  * material an agent session ever holds, and they are the App's, not a human's.
@@ -48,6 +51,9 @@ export function readAppCredentials({ owner, repo, project = null, env = process.
       slug: env.GRAFT_APP ?? null,
     }
   }
+  if (env.GRAFT_APP_ID && env.GRAFT_PRIVATE_KEY) {
+    return { appId: env.GRAFT_APP_ID, keyPem: keyFromEnv(env.GRAFT_PRIVATE_KEY), slug: env.GRAFT_APP ?? null }
+  }
   const slug = appFor({ owner, repo, project, user: loadUserConfig(env), env })
   if (!slug) throw new NoAppError(owner)
   const dir = appDir(slug, env)
@@ -55,12 +61,35 @@ export function readAppCredentials({ owner, repo, project = null, env = process.
   return { appId: String(meta.id), keyPem: readFileSync(join(dir, 'private-key.pem'), 'utf8'), slug }
 }
 
+/**
+ * A private key given as an environment variable's VALUE. Environment editors
+ * mangle newlines, so three spellings are accepted: the PEM as is, the PEM
+ * with its newlines written as literal `\n`, or the PEM base64-encoded on one
+ * line (`base64 < key.pem | tr -d '\n'`). Anything else is refused here, by
+ * name, rather than as an opaque crypto error at the first mint.
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+export function keyFromEnv(value) {
+  const v = String(value).trim()
+  const pem = v.includes('-----BEGIN')
+    ? v.replace(/\\n/g, '\n')
+    : Buffer.from(v.replace(/\s+/g, ''), 'base64').toString('utf8').trim()
+  if (!/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem))
+    throw new Error(
+      'GRAFT_PRIVATE_KEY is not a PEM private key: give the PEM itself, or it base64-encoded on one line ' +
+        "(base64 < private-key.pem | tr -d '\\n').",
+    )
+  return `${pem}\n`
+}
+
 /** No App is configured for this owner. The credential helper reads this as "not mine". */
 export class NoAppError extends Error {
   constructor(owner) {
     super(
       `no GitHub App is configured${owner ? ` for ${owner}` : ''}. ` +
-        'Run `graft setup` (or set GRAFT_APP_ID and GRAFT_PRIVATE_KEY_PATH).',
+        'Run `graft setup` (or set GRAFT_APP_ID with GRAFT_PRIVATE_KEY_PATH or GRAFT_PRIVATE_KEY).',
     )
     this.name = 'NoAppError'
   }

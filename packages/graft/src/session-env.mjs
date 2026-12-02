@@ -23,6 +23,7 @@
  */
 
 import { execFileSync } from 'node:child_process'
+import { CLOUD_PROXY_REMOTE } from './config.mjs'
 import { envToPairs, isGraftHelper } from './setup/settings.mjs'
 
 /** @typedef {import('./setup/doctor.mjs').Finding} Finding */
@@ -115,6 +116,13 @@ export function sessionFindings({ url, helpers, processEnv, settingsEnv }) {
   const out = []
   if (SSH_URL.test(url)) {
     out.push({ level: 'fail', label: `raw \`git fetch\` goes over SSH (${url}) — the human's key`, detail: RESTART })
+  } else if (CLOUD_PROXY_REMOTE.test(url)) {
+    out.push({
+      level: 'ok',
+      label: `raw \`git fetch\` goes through the Claude Code cloud git proxy (${url.replace(/\/\/[^@/]+@/, '//')})`,
+      detail:
+        "the proxy authenticates with the session's GitHub connection, not the App: fine for reads. Writes still go through graft; `git push` stays refused.",
+    })
   } else if (!GITHUB_HTTPS.test(url)) {
     out.push({ level: 'ok', label: `origin ${url} is not on github.com — raw git there is out of graft's scope` })
   } else if (helpers.length === 1 && isGraftHelper(helpers[0].value)) {

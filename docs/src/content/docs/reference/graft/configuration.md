@@ -78,6 +78,9 @@ Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` k
 | Variable | Meaning |
 | --- | --- |
 | `GRAFT_APP` | App slug to act as, overriding the owner mapping. |
+| `GRAFT_APP_ID` | App id. With `GRAFT_PRIVATE_KEY_PATH` or `GRAFT_PRIVATE_KEY`, overrides the App directory and `forest.json`. |
+| `GRAFT_PRIVATE_KEY_PATH` | Path to the App's private key PEM. |
+| `GRAFT_PRIVATE_KEY` | The App's private key itself: the PEM, the PEM with newlines written as `\n`, or the PEM base64-encoded on one line. For hosts that take secrets only as variables, such as Claude Code cloud environments. |
 | `GRAFT_HOME` | Where App keys and caches live. Default `~/.oakgreen/graft`. |
 | `OAKGREEN_FOREST_CONFIG_PATH` | The `forest.json` holding the machine settings. Default `~/.oakgreen/forest.json`. |
 | `GRAFT_HTTP_CACHE` | `0` turns the REST answer cache off. With it on, a repeated GET asks GitHub only whether the answer changed; an unchanged answer is served from the cache and costs no rate limit. |
