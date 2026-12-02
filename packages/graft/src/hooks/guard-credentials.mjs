@@ -42,8 +42,21 @@ import { executedCommands, statements } from './shell-text.mjs'
 /** Start of a command: string start, or after a real (unquoted) separator. */
 const CMD_START = '(?:^|[;&|(\\n`]|&&|\\|\\|)\\s*'
 
-/** Prefix tokens that can precede the real command word (env -u FOO, sudo, …). */
-const PREFIX = '(?:(?:\\w+=\\S*|env|sudo|nohup|command|time|xargs|eval|exec|-{1,2}\\S+|[A-Za-z_][A-Za-z0-9_]*)\\s+)*'
+/**
+ * Words that run the NEXT word as a command: `env`, `sudo`, `xargs`, … plus the
+ * shell keywords after which a command starts (`if gh …; then gh …`).
+ */
+const WRAPPER =
+  '(?:env|sudo|doas|nohup|command|builtin|exec|eval|time|nice|ionice|timeout|stdbuf|caffeinate|xargs|watch|then|do|else|if|elif|while|until|!|\\{)'
+
+/**
+ * Prefix tokens that can precede the real command word: `VAR=x`, a wrapper,
+ * a wrapper's switch with its value (`env -u FOO`, `sudo -u root`), a bare
+ * number (`timeout 30`). Never an arbitrary word — `which gh`, `echo gh`,
+ * `git log --grep gh` name gh as an ARGUMENT, and blocking read-only
+ * inspection gets a hook switched off.
+ */
+const PREFIX = `(?:(?:\\w+=\\S*|${WRAPPER}|-{1,2}[^\\s=]+(?:=\\S*|\\s+[^\\s-]\\S*)?|\\d[\\w.:]*)\\s+)*`
 
 /**
  * `gh` as a command word, with an optional path in front so `/opt/homebrew/bin/gh`
