@@ -28,6 +28,11 @@
  *
  * Every failure is reported and none is fatal: the hook always exits 0.
  *
+ * ONCE PER WORKTREE. In a linked worktree the sync is part of a bootstrap
+ * (src/bootstrap.mjs): the project's `worktreeSetup` runs after it, and a
+ * marker makes both a no-op the second time — including when the
+ * SessionStart hook (bootstrap-worktree, Claude Code desktop) got there first.
+ *
  * ---------------------------------------------------------------------------
  * THE ENTRY COMMIT. Claude Code recorded HEAD before this hook ran, and its
  * `ExitWorktree remove` counts the branch's commits past that SHA. The hook
@@ -44,7 +49,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
-import { resolveContext } from '../context.mjs'
+import { bootstrap } from '../bootstrap.mjs'
 import { recordEntry } from '../worktree.mjs'
 
 /**
@@ -100,8 +105,9 @@ export function syncMain(wt, base, target) {
 
 /**
  * The whole hook, as a function of the event. Returns the message, if any.
- * The base is Context's offline rule (`baseBranchOffline`): a hook must not
- * mint a token to find it.
+ * The worktree is bootstrapped once (bootstrap.mjs): synced here, then the
+ * project's `worktreeSetup`; a worktree the SessionStart path already did is
+ * left alone.
  *
  * @param {any} event
  * @param {{ env?: NodeJS.ProcessEnv }} [opts]
@@ -111,10 +117,27 @@ export function sync(event, { env = process.env } = {}) {
   if (event?.tool_input?.path) return null
   const wt = worktreePath(event)
   if (!existsSync(wt)) return null
+  try {
+    return bootstrap({ cwd: wt, env, sync: syncOnto })
+  } catch (err) {
+    return `Could not sync the worktree: ${/** @type {Error} */ (err)?.message ?? err}. Run \`graft advance <base>\` before publishing.`
+  }
+}
 
+/**
+ * Put the worktree at `wt` on the base: fast-forward it, or with `onto`, move
+ * it there when it cannot fast-forward and holds no commit of its own. The
+ * base is Context's offline rule (`baseBranchOffline`): a hook must not mint a
+ * token to find it.
+ *
+ * @param {import('../context.mjs').Context} ctx
+ * @param {string} wt
+ * @param {{ onto?: boolean }} [opts]
+ * @returns {string | null}
+ */
+export function syncOnto(ctx, wt, { onto = false } = {}) {
   let base = null
   try {
-    const ctx = resolveContext({ cwd: wt, env })
     if (!ctx.root) return null
     const { git } = ctx
     base = ctx.baseBranchOffline()
@@ -140,6 +163,13 @@ export function sync(event, { env = process.env } = {}) {
     try {
       git(['merge', '--ff-only', 'FETCH_HEAD'])
     } catch {
+      if (onto && !ownCommits(git)) {
+        // Every commit here is on origin already: moving loses nothing.
+        git(['reset', '--quiet', '--keep', target])
+        return both(
+          `Worktree moved ${before.slice(0, 7)} → ${target.slice(0, 7)} onto origin/${base}: it was based elsewhere and held no commits of its own.`,
+        )
+      }
       return both(
         `Worktree at ${before.slice(0, 7)} could not be fast-forwarded to origin/${base} (${target.slice(0, 7)}) — it has diverged. Left untouched; reconcile it before publishing.`,
       )
@@ -147,6 +177,15 @@ export function sync(event, { env = process.env } = {}) {
     return both(`Worktree fast-forwarded ${before.slice(0, 7)} → ${target.slice(0, 7)} (origin/${base}).`)
   } catch (err) {
     return `Could not sync the worktree to origin/${base ?? '<base>'}: ${/** @type {Error} */ (err)?.message ?? err}. Run \`graft advance ${base ?? '<base>'}\` before publishing.`
+  }
+}
+
+/** Does HEAD hold a commit no origin ref has? */
+function ownCommits(/** @type {(args: string[]) => string} */ git) {
+  try {
+    return git(['rev-list', '--count', 'HEAD', '--not', '--remotes=origin']).trim() !== '0'
+  } catch {
+    return true // unknown: treat as precious
   }
 }
 

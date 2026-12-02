@@ -14,8 +14,10 @@
  *            Environment rather than `git config` so it binds agent sessions
  *            only and never changes the human's own git.
  *   hooks    the Claude Code hooks: credentials, PR writes, protected paths,
- *            the worktree sync, and the session-start check that the env
- *            above actually reached the session (session-env.mjs). Tracked
+ *            the worktree sync (and its session-start twin for Claude Code
+ *            desktop, which makes worktrees without EnterWorktree), and the
+ *            session-start check that the env above actually reached the
+ *            session (session-env.mjs). Tracked
  *            in the project, so every contributor's sessions get them.
  *   perms    `graft`, the read-only git and the worktree tools the workflow
  *            uses, allowed without a prompt (the tool is the gate; a prompt,
@@ -115,7 +117,16 @@ export function claudeHooks() {
       },
     ],
     // Raw git's binding is loaded once, at session start: say so when it is wrong.
-    SessionStart: [{ matcher: 'startup|resume', hooks: [hook('graft hook session-check', { timeout: 10 })] }],
+    // Claude Code desktop makes its worktree without EnterWorktree: bootstrap it here.
+    SessionStart: [
+      {
+        matcher: 'startup|resume',
+        hooks: [
+          hook('graft hook session-check', { timeout: 10 }),
+          hook('graft hook bootstrap-worktree', { timeout: 600, statusMessage: 'Bootstrapping worktree' }),
+        ],
+      },
+    ],
   }
 }
 
@@ -214,4 +225,17 @@ export function missingFromSettings(settings) {
   for (const name of ['guard-credentials', 'guard-pr-writes', 'guard-protected', 'finish-worktree', 'session-check'])
     if (!commands.some((c) => c.includes(`hook ${name}`))) missing.push(`hooks: graft hook ${name}`)
   return missing
+}
+
+/**
+ * The desktop worktree bootstrap, when a settings object does not wire it at
+ * SessionStart — for `doctor`. Null when it is wired. Kept apart from
+ * `missingFromSettings`: a session without it is still bound to the App; only
+ * a Claude Code desktop worktree goes unbootstrapped.
+ */
+export function missingBootstrap(settings) {
+  const start = (settings?.hooks?.SessionStart ?? []).flatMap((g) => /** @type {any} */ (g)?.hooks ?? [])
+  return start.some((h) => String(h?.command ?? '').includes('hook bootstrap-worktree'))
+    ? null
+    : 'hooks: graft hook bootstrap-worktree at SessionStart (Claude Code desktop worktrees are never synced or set up)'
 }

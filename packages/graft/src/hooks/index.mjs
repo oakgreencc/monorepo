@@ -13,6 +13,7 @@
  *   sync-worktree       PostToolUse EnterWorktree       record the entry commit, fast-forward a new worktree
  *   finish-worktree     PreToolUse ExitWorktree         `graft worktree done` before a remove
  *   session-check       SessionStart                    is raw git bound to the App?
+ *   bootstrap-worktree  SessionStart                    desktop worktree: sync + worktreeSetup, once
  *
  * THE HOST owns what every hook would otherwise repeat: reading the event
  * JSON on stdin, the failure posture, and the answer's envelope. A hook is a
@@ -38,6 +39,7 @@ export const HOOKS = {
   'sync-worktree': () => import('./sync-worktree.mjs'),
   'finish-worktree': () => import('./finish-worktree.mjs'),
   'session-check': () => import('./session-check.mjs'),
+  'bootstrap-worktree': () => import('./bootstrap-worktree.mjs'),
 }
 
 /**

@@ -66,6 +66,15 @@ export const DEFAULTS = Object.freeze({
     command: /** @type {string | null} */ (null),
   },
 
+  /**
+   * A shell command that sets up a NEW linked worktree (fixtures, env files,
+   * dependencies). graft runs it once per worktree at the worktree root, after
+   * putting it on the base — from the EnterWorktree hook, or at session start
+   * in Claude Code desktop. `GRAFT_WORKTREE` and `GRAFT_MAIN_CHECKOUT` are set.
+   * `null`: nothing runs.
+   */
+  worktreeSetup: /** @type {string | null} */ (null),
+
   /** Git hooks graft runs itself, because a publish never runs `git commit` or `git push`. */
   hooks: {
     /**

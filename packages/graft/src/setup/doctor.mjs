@@ -25,12 +25,13 @@ import { contextOptions } from '../cli/common.mjs'
 import { has, resolveContext } from '../context.mjs'
 import { findHook, hooksDir } from '../git-hooks.mjs'
 import { asApp, readAppCredentials } from '../github/app.mjs'
+import { unbootstrappedDesktop } from '../bootstrap.mjs'
 import { describe, describeAll } from '../maintainer.mjs'
 import { SELF_PROTECTED } from '../protected.mjs'
 import { readRawGit, sessionFindings } from '../session-env.mjs'
 import { WITHHELD_PERMISSIONS } from './manifest.mjs'
 import { describeCall, readSettingsLayers, unallowedCalls } from './permissions.mjs'
-import { missingFromSettings } from './settings.mjs'
+import { missingBootstrap, missingFromSettings } from './settings.mjs'
 
 /** @typedef {{ level: 'ok' | 'warn' | 'fail', label: string, detail?: string }} Finding */
 
@@ -359,11 +360,30 @@ export async function run(argv, deps = {}) {
       const settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
       settingsEnv = settings?.env ?? null
       const missing = missingFromSettings(settings)
+      const bootstrap = missingBootstrap(settings)
+      if (bootstrap) missing.push(bootstrap)
       if (missing.length) for (const m of missing) add(warn(`.claude/settings.json lacks ${m}`))
       else add(ok('.claude/settings.json wires the credential helper and the graft hooks'))
     } catch (err) {
       add(fail('.claude/settings.json', /** @type {Error} */ (err).message))
     }
+  }
+
+  // --- desktop worktree ------------------------------------------------------
+  // Claude Code desktop makes its worktree without EnterWorktree; the
+  // SessionStart hook bootstraps it. Say when that has not happened.
+  try {
+    const pending = unbootstrappedDesktop({ cwd: ctx.root, env: ctx.env })
+    if (pending === true)
+      add(
+        warn(
+          'Claude Code desktop worktree not bootstrapped',
+          'not synced to the base, and no worktreeSetup run. Start a new session with `graft hook bootstrap-worktree` wired (graft setup project), or run `graft hook bootstrap-worktree` with {"cwd":"<this worktree>"} on stdin',
+        ),
+      )
+    else if (pending === false) add(ok('Claude Code desktop worktree bootstrapped'))
+  } catch (err) {
+    add(warn('could not tell whether this worktree was bootstrapped', /** @type {Error} */ (err).message))
   }
 
   // --- permissions ------------------------------------------------------------

@@ -28,6 +28,7 @@ Every field is optional.
 | `mergeableBases` | `null` | Bases `graft pr merge` may merge into, and the only bases `graft publish` cuts a new branch from or opens a PR against. `null`: `[baseBranch]`. `[]`: none. |
 | `requiredCheck` | `null` | Check that defines a green base, for `graft pr merge` and `graft ci wait`. `null` turns the red-base rule off. |
 | `validate.command` | `null` | Command `graft validate` runs. |
+| `worktreeSetup` | `null` | Shell command that sets up a new linked worktree: fixtures, env files, dependencies. Runs once per worktree at its root, after graft puts it on the base, from the EnterWorktree hook or, in Claude Code desktop, the session-start hook. Gets `GRAFT_WORKTREE` and `GRAFT_MAIN_CHECKOUT`. A failure is reported, not retried. `null`: nothing runs. |
 | `hooks.path` | `null` | Repo-relative hooks directory. `null`: git's `core.hooksPath`, else `.git/hooks`. |
 | `hooks.run` | `["pre-commit", "prepare-commit-msg", "commit-msg", "pre-push"]` | Hooks graft runs during a publish. Absent ones are skipped. |
 | `hooks.required` | `[]` | Hooks whose absence refuses a publish. |
@@ -48,6 +49,7 @@ Every field is optional.
   "mergeableBases": ["develop"],
   "requiredCheck": "ci",
   "validate": { "command": "npm run ci" },
+  "worktreeSetup": "node scripts/hydrate-worktree.mjs",
   "hooks": { "path": ".githooks", "required": ["pre-push"] },
   "protected": { "owners": ["@you"], "extra": [], "impossible": [".github/workflows/**"] },
   "payload": { "ceilingBytes": 524288, "neverPublish": ["*.log"] },
@@ -72,6 +74,7 @@ Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` k
 | Rulesets written for manual import | `~/.oakgreen/graft/rulesets/<owner>-<repo>-<base>.json` | no |
 | Maintainer grants (`maintainer/<session>.json`) and log (`maintainer.log`) | `<git-common-dir>/graft/` | no, shared by a clone's worktrees |
 | Validation receipt | `<git-dir>/graft/validated-base.json` | no, per worktree |
+| Worktree bootstrapped marker | `<git-dir>/graft-bootstrapped` | no, per linked worktree |
 
 ## Environment
 
