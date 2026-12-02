@@ -45,7 +45,7 @@ export function explain(err, env = process.env) {
     ((!!env.GRAFT_PRIVATE_KEY_PATH && missing === env.GRAFT_PRIVATE_KEY_PATH) ||
       missing.startsWith(join(graftHome(env), 'apps') + sep))
   if (/ENOENT|no such file/i.test(msg) && isCredential) {
-    return 'Missing App credentials. Run `graft setup app`, or set GRAFT_APP_ID and GRAFT_PRIVATE_KEY_PATH.'
+    return 'Missing App credentials. Run `graft setup app`, or set GRAFT_APP_ID with GRAFT_PRIVATE_KEY_PATH or GRAFT_PRIVATE_KEY.'
   }
   return null
 }

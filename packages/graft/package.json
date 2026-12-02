@@ -35,7 +35,8 @@
     "src/",
     "skills/",
     ".claude-plugin/",
-    "docs/"
+    "docs/",
+    "examples/"
   ],
   "scripts": {
     "lint": "biome check .",

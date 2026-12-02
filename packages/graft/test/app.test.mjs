@@ -6,8 +6,10 @@ import {
   appJwt,
   createClient,
   installationToken,
+  keyFromEnv,
   RATE_LIMIT_RETRIES,
   rateLimitWait,
+  readAppCredentials,
   request,
 } from '../src/github/app.mjs'
 
@@ -215,4 +217,30 @@ test('createClient sends the token on every call and json() sets the content typ
   assert.equal(post.init.body, '{"content":"aGk=","encoding":"base64"}')
   assert.equal(get.init.headers.Authorization, 'token ghs_t')
   assert.equal(get.init.headers.Accept, 'application/vnd.github+json')
+})
+
+test('keyFromEnv: the PEM as is, with literal \\n escapes, or base64 on one line, all give the same key', () => {
+  const pem = String(keyPem).trim()
+  const escaped = pem.replace(/\n/g, '\\n')
+  const b64 = Buffer.from(pem).toString('base64')
+  for (const v of [pem, escaped, b64, `  ${b64}\n`]) assert.equal(keyFromEnv(v), `${pem}\n`)
+})
+
+test('keyFromEnv: anything that is not a PEM private key is refused by name', () => {
+  assert.throws(() => keyFromEnv('not-a-key'), /GRAFT_PRIVATE_KEY is not a PEM private key/)
+  assert.throws(() => keyFromEnv(Buffer.from('hello').toString('base64')), /GRAFT_PRIVATE_KEY/)
+})
+
+test('readAppCredentials: GRAFT_APP_ID + GRAFT_PRIVATE_KEY need no file and no forest.json', () => {
+  const env = {
+    GRAFT_APP_ID: '4242',
+    GRAFT_PRIVATE_KEY: Buffer.from(String(keyPem)).toString('base64'),
+    OAKGREEN_FOREST_CONFIG_PATH: '/nonexistent/forest.json',
+  }
+  const creds = readAppCredentials({ owner: 'acme', repo: 'widgets', env })
+  assert.equal(creds.appId, '4242')
+  assert.equal(creds.slug, null)
+  // The key signs a JWT the public half verifies.
+  const [h, p, s] = appJwt({ appId: creds.appId, keyPem: creds.keyPem, now: 1 }).split('.')
+  assert.ok(createVerify('RSA-SHA256').update(`${h}.${p}`).verify(publicKey, Buffer.from(s, 'base64url')))
 })

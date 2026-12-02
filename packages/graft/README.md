@@ -45,6 +45,8 @@ graft api GET /repos/o/r/git/ref/heads/main --include --header 'If-None-Match: <
 
 `graft help` lists every verb.
 
+In a Claude Code cloud environment there is no key file: set `GRAFT_APP_ID` and `GRAFT_PRIVATE_KEY` (the PEM, base64-encoded on one line) as environment variables, and start the setup script from [examples/claude-code-cloud-setup.sh](examples/claude-code-cloud-setup.sh). The cloud session's `origin` is a git proxy on loopback (`http://…@127.0.0.1:<port>/git/<owner>/<repo>`); graft reads the repository from it.
+
 Full walkthrough: [skills/graft/references/setup.md](skills/graft/references/setup.md). GitHub-side configuration: [docs/github-setup.md](docs/github-setup.md).
 
 ## Pieces
