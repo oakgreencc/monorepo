@@ -119,7 +119,7 @@ async function stackedBaseGate({ ctx, base, newBranch, newPr }) {
 
 /** Validated-base gate. See gates/validated-base.mjs. */
 function validatedBaseGate({ ctx, base, argv }) {
-  const receipt = readReceipt({ gitDir: ctx.gitDir() })
+  const receipt = readReceipt({ gitDir: ctx.gitDir(), worktree: ctx.root })
   if (has(argv, '--stale-base-ok')) {
     // Said out loud: an escape hatch nobody can see is a silent default.
     if (receipt) console.log('--stale-base-ok: publishing without checking the validated base.')

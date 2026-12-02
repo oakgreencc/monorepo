@@ -1,8 +1,14 @@
 // @ts-check
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { writeReceipt } from '../src/gates/validated-base.mjs'
 import {
   codeownersFindings,
+  mainCheckout,
+  stateFindings,
   nodeFinding,
   permissionFindings,
   processFindings,
@@ -98,4 +104,45 @@ test('lineDiff and the closing notes', () => {
   assert.match(notes, /apps\/s\/installations\/new/)
   assert.match(closingNotes({ requiredCheck: null, slug: null }).join('\n'), /--required-check <job>/)
   assert.deepEqual(closingNotes({ requiredCheck: 'ci', slug: null }), [])
+})
+
+test('stateFindings: a clean worktree has none', (t) => {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), 'graft-doc-')))
+  t.after(() => rmSync(main, { recursive: true, force: true }))
+  const common = join(main, '.git')
+  mkdirSync(common)
+  const found = stateFindings({ root: main, gitDir: common, gitCommonDir: common })
+  assert.deepEqual(levels(found), ['ok'])
+  assert.equal(mainCheckout(common), main)
+  assert.equal(mainCheckout('/srv/repo.git'), null)
+})
+
+test('stateFindings: flags inherited in-tree state, a foreign receipt, orphaned grants, missing skills', (t) => {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), 'graft-doc-')))
+  t.after(() => rmSync(main, { recursive: true, force: true }))
+  const common = join(main, '.git')
+  const wt = join(main, '.claude', 'worktrees', 'desk')
+  const gitDir = join(common, 'worktrees', 'desk')
+  mkdirSync(gitDir, { recursive: true })
+  mkdirSync(join(main, '.claude', 'skills'), { recursive: true })
+  mkdirSync(join(wt, '.claude', 'maintainer-mode'), { recursive: true })
+  writeFileSync(join(wt, '.claude', 'ci-validated-base.json'), '{}')
+  writeReceipt({ gitDir, ref: 'origin/main', baseSha: 'a'.repeat(40), worktree: '/elsewhere' })
+  mkdirSync(join(common, 'graft', 'maintainer'), { recursive: true })
+  writeFileSync(
+    join(common, 'graft', 'maintainer', 'old.json'),
+    JSON.stringify({ reason: 'long ago', scopes: ['merge'], expiresAt: '2026-01-01T00:00:00Z', session: 'old' }),
+  )
+
+  const found = stateFindings({ root: wt, gitDir, gitCommonDir: common, now: Date.parse('2026-12-01T00:00:00Z') })
+  assert.deepEqual(levels(found), ['warn', 'warn', 'warn', 'warn'])
+  const text = render(found)
+  assert.match(
+    text,
+    /inherited session state in this worktree: \.claude\/maintainer-mode, \.claude\/ci-validated-base\.json/,
+  )
+  assert.match(text, /receipt was recorded in another worktree \(\/elsewhere\)/)
+  assert.match(text, /orphaned maintainer grant files: old/)
+  assert.match(text, /no \.claude\/skills in this worktree/)
+  assert.match(text, /\.worktreeinclude/)
 })

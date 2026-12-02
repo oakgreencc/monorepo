@@ -17,15 +17,16 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { ownersOf, parseCodeowners } from '../codeowners.mjs'
 import { LEGACY_PROJECT_FILE, PACKAGE_FILE, PACKAGE_KEY, PROJECT_FILE, mergeableBases } from '../config.mjs'
 import { contextOptions } from '../cli/common.mjs'
 import { has, resolveContext } from '../context.mjs'
 import { findHook, hooksDir } from '../git-hooks.mjs'
 import { asApp, readAppCredentials } from '../github/app.mjs'
-import { describe, describeAll } from '../maintainer.mjs'
+import { judgeReceipt } from '../gates/validated-base.mjs'
+import { describe, describeAll, grantsDir, listGrants } from '../maintainer.mjs'
 import { SELF_PROTECTED } from '../protected.mjs'
 import { readRawGit, sessionFindings } from '../session-env.mjs'
 import { WITHHELD_PERMISSIONS } from './manifest.mjs'
@@ -190,6 +191,95 @@ export function permissionRuleFindings(layers) {
       `${call.why}; auto mode's classifier, or a prompt, decides it instead. Run: graft setup project`,
     ),
   )
+}
+
+/**
+ * Session-scoped state graft does not read from the working tree: what older
+ * graft versions and the harness it was ported from kept under `.claude/`.
+ * Claude Code desktop copies a checkout's gitignored `.claude/` into each new
+ * session worktree, so finding one here means it came from another tree.
+ */
+export const IN_TREE_STATE = Object.freeze([
+  '.claude/maintainer-mode',
+  '.claude/maintainer-mode.log',
+  '.claude/ready-grant',
+  '.claude/ready-grant.log',
+  '.claude/ci-validated-base.json',
+])
+
+const present = (p) => {
+  try {
+    lstatSync(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The main checkout of a clone, from its git common dir: the directory holding
+ * `.git`, or null for a bare clone.
+ */
+export const mainCheckout = (gitCommonDir) => (basename(gitCommonDir) === '.git' ? dirname(gitCommonDir) : null)
+
+/**
+ * Inherited and orphaned graft state in this worktree and its clone, plus
+ * vendored skills a copied-in `.claude/` left behind.
+ *
+ * - In-tree state (IN_TREE_STATE): graft ignores it, but it reads like a live
+ *   grant or receipt to anyone looking. Delete it.
+ * - A validated-base receipt naming another worktree: ignored, and pruned at
+ *   the next publish.
+ * - Grant files lapsed or unreadable: unlock nothing; pruned at the next grant.
+ * - `.claude/skills` in the main checkout but not here: Claude Code does not
+ *   copy it into new worktrees unless `.worktreeinclude` lists it.
+ *
+ * @param {{ root: string, gitDir: string, gitCommonDir: string, now?: number }} input
+ * @returns {Finding[]}
+ */
+export function stateFindings({ root, gitDir, gitCommonDir, now = Date.now() }) {
+  const out = []
+  const inTree = IN_TREE_STATE.filter((p) => present(join(root, p)))
+  if (inTree.length)
+    out.push(
+      warn(
+        `inherited session state in this worktree: ${inTree.join(', ')}`,
+        'graft does not read it (grants and receipts live under the git dir); it was copied in from another ' +
+          `checkout or left by an older version, and reads like live state. Remove it: rm -r ${inTree.join(' ')}`,
+      ),
+    )
+
+  const receipt = judgeReceipt({ gitDir, worktree: root })
+  if (receipt.state === 'foreign')
+    out.push(
+      warn(
+        `validated-base receipt was recorded in another worktree (${receipt.receipt.worktree})`,
+        `it vouches for nothing here: graft ignores it and publish prunes it. Run graft validate here. (${receipt.path})`,
+      ),
+    )
+
+  const stale = listGrants(grantsDir(gitCommonDir), now).filter((j) => j.invalid || j.expired)
+  if (stale.length)
+    out.push(
+      warn(
+        `orphaned maintainer grant files: ${stale.map((j) => j.key ?? 'legacy').join(', ')}`,
+        'lapsed or unreadable, so they unlock nothing; the next `graft maintainer grant` prunes those over a day old. ' +
+          `(${grantsDir(gitCommonDir)})`,
+      ),
+    )
+
+  const main = mainCheckout(gitCommonDir)
+  if (main && main !== root && present(join(main, '.claude', 'skills')) && !present(join(root, '.claude', 'skills')))
+    out.push(
+      warn(
+        'no .claude/skills in this worktree; the main checkout has one',
+        'project skills are missing from this session. Claude Code copies gitignored files into new worktrees only ' +
+          'when `.worktreeinclude` at the repo root lists them: add a `.claude/skills/` line.',
+      ),
+    )
+
+  if (!out.length) out.push(ok('no inherited or orphaned session state'))
+  return out
 }
 
 /** @param {Finding[]} findings */
@@ -395,6 +485,11 @@ export async function run(argv, deps = {}) {
     if (live.length) add(ok(describeAll(live)))
   } catch {
     // no git dir: nothing to report
+  }
+  try {
+    add(...stateFindings({ root: ctx.root, gitDir: ctx.gitDir(), gitCommonDir: ctx.gitCommonDir() }))
+  } catch (err) {
+    add(warn('could not check for inherited session state', /** @type {Error} */ (err).message))
   }
 
   return finish(findings, argv)

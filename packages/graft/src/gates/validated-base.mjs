@@ -31,29 +31,34 @@
  * receipt is per worktree (the unit validated and published), never tracked,
  * and needs no `.gitignore` line.
  *
+ * BOUND TO ITS WORKTREE. The receipt also records the worktree's root
+ * (`worktree`). A receipt read in any other tree (a git dir reused by a later
+ * worktree of the same name, a `.git` directory copied along with a checkout)
+ * vouches for content that is not here: it is deleted and read as none.
+ *
  * NOT A SECURITY CONTROL. An agent can write this file. What it buys is that
  * the ordinary path — validate, then publish — carries its own evidence, so a
  * drifted base cannot be published through by accident.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /** The receipt's path inside a worktree's git dir. */
 export const receiptPath = (gitDir) => join(gitDir, 'graft', 'validated-base.json')
 
 /**
- * @typedef {{ ref: string, baseSha: string, headSha?: string, command?: string, validatedAt: string }} Receipt
+ * @typedef {{ ref: string, baseSha: string, headSha?: string, worktree?: string, command?: string, validatedAt: string }} Receipt
  */
 
 /**
  * Record a green run. Never throws: a receipt that cannot be written must not
  * turn a green run red; the cost is a refusal at publish time, which is safe.
  *
- * @param {{ gitDir: string, ref: string, baseSha: string | null, headSha?: string | null, command?: string }} input
+ * @param {{ gitDir: string, ref: string, baseSha: string | null, headSha?: string | null, worktree?: string | null, command?: string }} input
  * @returns {Receipt | null}
  */
-export function writeReceipt({ gitDir, ref, baseSha, headSha = null, command }) {
+export function writeReceipt({ gitDir, ref, baseSha, headSha = null, worktree = null, command }) {
   if (!baseSha) return null
   const path = receiptPath(gitDir)
   try {
@@ -62,6 +67,7 @@ export function writeReceipt({ gitDir, ref, baseSha, headSha = null, command }) 
       ref,
       baseSha,
       ...(headSha ? { headSha } : {}),
+      ...(worktree ? { worktree } : {}),
       ...(command ? { command } : {}),
       validatedAt: new Date().toISOString(),
     }
@@ -72,16 +78,45 @@ export function writeReceipt({ gitDir, ref, baseSha, headSha = null, command }) 
   }
 }
 
-/** @returns {Receipt | null} */
-export function readReceipt({ gitDir }) {
+/**
+ * The receipt on disk, judged for `worktree`: `ok`, `none`, or `foreign` (it
+ * names another worktree). Never throws, never writes.
+ *
+ * @param {{ gitDir: string, worktree?: string | null }} input
+ * @returns {{ state: 'none' } | { state: 'ok', receipt: Receipt } | { state: 'foreign', receipt: Receipt, path: string }}
+ */
+export function judgeReceipt({ gitDir, worktree = null }) {
   const path = receiptPath(gitDir)
-  if (!existsSync(path)) return null
+  if (!existsSync(path)) return { state: 'none' }
+  let parsed
   try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8'))
-    return parsed?.baseSha ? parsed : null
+    parsed = JSON.parse(readFileSync(path, 'utf8'))
   } catch {
+    return { state: 'none' }
+  }
+  if (!parsed?.baseSha) return { state: 'none' }
+  // A receipt from before the binding names no worktree; it is trusted as before.
+  if (worktree && parsed.worktree && parsed.worktree !== worktree) return { state: 'foreign', receipt: parsed, path }
+  return { state: 'ok', receipt: parsed }
+}
+
+/**
+ * The receipt this worktree may trust, or null. A foreign one is pruned.
+ *
+ * @param {{ gitDir: string, worktree?: string | null }} input
+ * @returns {Receipt | null}
+ */
+export function readReceipt({ gitDir, worktree = null }) {
+  const judged = judgeReceipt({ gitDir, worktree })
+  if (judged.state === 'foreign') {
+    try {
+      unlinkSync(judged.path)
+    } catch {
+      // Unremovable is still ignored.
+    }
     return null
   }
+  return judged.state === 'ok' ? judged.receipt : null
 }
 
 /**

@@ -17,6 +17,8 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | `cambium status`: `skipped: no usable cambium config` | The config is missing or not valid JSON. Run `oakgreen setup`, or fix the file it names. |
 | `cambium heartbeat`: `no heartbeat` right after start | The first tick has not finished. Wait 30 s. Still failing: read `~/.oakgreen/cambium/logs/cambium.launchd.err.log`. |
 | A service exits naming `oakgreen config migrate`, or doctor fails `forest.json shape` | `forest.json` still lists repositories the old way (`cambium.repos`, `mycelium.repo`, `canopy.repos`). Run `oakgreen config migrate`, then `oakgreen start`. |
+| `graft doctor`: `inherited session state in this worktree` | Claude Code desktop copied an old `.claude/` into the worktree. graft ignores it. Delete the paths it names. |
+| `graft doctor`: `no .claude/skills in this worktree` | Add a `.claude/skills/` line to `.worktreeinclude` at the repository root. New worktrees then get the project skills. |
 | `oakgreen start` skips cambium | No config at the default path. Run `cambium install --config <file>`, then `oakgreen start cambium`. |
 | `oakgreen start` skips mycelium | No project in `~/.oakgreen/forest.json` has a `mycelium` subsection with a source. |
 | `Bootstrap failed: 5: Input/output error` | Use `oakgreen reload <service>` instead of raw `launchctl`; it waits for the old process to exit. |
