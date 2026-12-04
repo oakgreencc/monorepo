@@ -66,25 +66,31 @@ test('marker v2: the writer emits v2; v1 stages read back as task-graph nodes', 
     assert.equal(m?.graph, 'task')
     assert.equal(m?.node, node, stage)
     assert.equal(m?.status, stage === 'done' ? 'done' : 'waiting')
-    assert.equal(m?.stage, stage, 'the stage tick still sees its stage')
+    assert.equal(/** @type {any} */ (m)?.stage, undefined, 'the stage is migrated away, never kept')
     assert.equal(m?.enteredAt, '2026-11-16T00:00:00.000Z')
   }
-  const legacy = parseMarker(v1({ stage: 'running', attempt: 1 }))
-  assert.ok(legacy)
-  const body = renderMarker({ ...legacy, stage: 'submitted' })
+  const stageEra = parseMarker(v1({ stage: 'running', attempt: 1 }))
+  assert.ok(stageEra)
+  const body = renderMarker(stageEra)
   assert.match(body, /"v":2/)
-  assert.match(body, /\*\*cambium\*\* · task · ci-running · attempt 1/)
-  assert.equal(parseMarker(body)?.node, 'ci-running')
+  assert.doesNotMatch(body, /"stage":/, 'the writer never emits a stage')
+  assert.match(body, /\*\*cambium\*\* · task · worker-running · attempt 1/)
+  assert.equal(parseMarker(body)?.node, 'worker-running')
+  // A v2 marker the stage tick wrote (with its `stage`) reads as that stage's node, once.
+  const v2Stage = parseMarker(
+    `<!-- cambium:state ${JSON.stringify({ v: 2, graph: 'task', node: 'start-worker', stage: 'submitted', history: [] })} -->`,
+  )
+  assert.equal(v2Stage?.node, 'ci-running')
+  assert.equal(/** @type {any} */ (v2Stage)?.stage, undefined)
 
   const graphOwned = newMarker({ graph: 'release', graphVersion: 3, node: 'cut', status: 'entering' })
-  assert.equal(graphOwned.stage, undefined, 'a marker placed by node carries no stage')
   assert.deepEqual(parseMarker(renderMarker(graphOwned)), graphOwned)
   assert.match(renderMarker(graphOwned), /release · cut \(entering\)/)
   assert.equal(parseMarker('<!-- cambium:state {"v":3} -->'), null, 'a newer marker is not misread')
 })
 
 test('marker v2: history keeps 20 entries with nodes, well under the 65,536-char comment limit', () => {
-  let m = newMarker({ stage: 'running', traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01` })
+  let m = newMarker({ node: 'worker-running', traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01` })
   for (let i = 0; i < 25; i++)
     m = withHistory(m, {
       at: new Date(Date.UTC(2026, 10, 16, 0, i)).toISOString(),
@@ -109,7 +115,7 @@ test('marker v2: the queue label beats the marker and restarts at the owning gra
     'q:human': { graph: 'task', entryNode: 'start-worker', nodes: ['to-human'] },
     'q:release': { graph: 'release', entryNode: 'cut' },
   }
-  const running = newMarker({ stage: 'running' })
+  const running = newMarker({ node: 'worker-running' })
   assert.deepEqual(effectivePosition(['q:task', 'running'], running, queues), {
     graph: 'task',
     node: 'worker-running',
@@ -121,12 +127,12 @@ test('marker v2: the queue label beats the marker and restarts at the owning gra
     node: 'start-worker',
     reset: true,
   })
-  assert.deepEqual(effectivePosition(['q:human'], newMarker({ stage: 'human' }), queues), {
+  assert.deepEqual(effectivePosition(['q:human'], newMarker({ node: 'to-human' }), queues), {
     graph: 'task',
     node: 'to-human',
     reset: false,
   })
-  assert.deepEqual(effectivePosition(['q:task'], newMarker({ stage: 'done' }), queues), {
+  assert.deepEqual(effectivePosition(['q:task'], newMarker({ node: 'close-out', status: 'done' }), queues), {
     graph: 'task',
     node: 'start-worker',
     reset: true,

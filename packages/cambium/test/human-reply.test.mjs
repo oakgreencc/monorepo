@@ -28,7 +28,7 @@ const comment = (author, ms, body, bot = false) => ({ author, bot, createdAt: at
 const graph = ({ issues, cap = 1 }) =>
   harness({
     issues,
-    config: { engine: 'graph', graft: { botLogin: BOT }, phases: { dispatch: { cap }, task: { cap: 0 } } },
+    config: { graft: { botLogin: BOT }, phases: { dispatch: { cap }, task: { cap: 0 } } },
   })
 
 /** A state comment at `node` of `graph`, entered at `enteredAt`. @param {Record<string, any>} m */

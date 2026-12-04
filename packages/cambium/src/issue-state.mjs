@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * GitHub writes shared by both engines. Each updates the in-memory issue so
+ * GitHub writes shared by the graphs. Each updates the in-memory issue so
  * later steps in the same tick see it.
  */
 import { apply } from './labels.mjs'

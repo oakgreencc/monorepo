@@ -107,7 +107,7 @@ test('daemonFeed: live only with a fresh heartbeat and a file that holds the rep
 async function besideDaemon() {
   const h = harness({
     issues: [{ number: 6, labels: ['q:task'] }],
-    config: { engine: 'graph', repos: [{ slug: SLUG, path: '/repo', merge: 'green' }] },
+    config: { repos: [{ slug: SLUG, path: '/repo', merge: 'green' }] },
   })
   const start = h.spawner.start
   h.spawner.start = async (spec) => {

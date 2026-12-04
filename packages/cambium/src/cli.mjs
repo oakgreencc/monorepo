@@ -13,7 +13,6 @@ import { collectGarbage, describe } from './gc.mjs'
 import { acquireLock, readHeartbeat, realDeps, runDaemon } from './daemon.mjs'
 import { plist, plistPath } from './launchd.mjs'
 import { openStore } from './store.mjs'
-import { finish, newCtx, startTask } from './tick.mjs'
 import { REPO_GRAPHS, runIssue } from './graph-engine.mjs'
 import { advanceDecision, describePosition, load as loadDecision } from './decide-session.mjs'
 import { graftGitHub } from './github.mjs'
@@ -30,18 +29,17 @@ export const HELP = `cambium ${VERSION} — the scheduler daemon
   cambium pause                         read + heartbeat only: no transitions, no starts
   cambium resume                        back to running
   cambium drain                         reconcile and watch, start no new workers
-  cambium run task --issue <n> [--repo <owner/name>]
-                                        claim one q:task issue, run its worker in the foreground, transition
   cambium run <task|pr|dispatch> --issue <n> [--repo <owner/name>] [--follow]
-                                        engine "graph": advance the issue in the foreground to the first wait
-                                        that is not ready; --follow keeps polling until the graph ends.
+                                        advance the issue in the foreground to the first wait that is not
+                                        ready; --follow keeps polling until the graph ends. task: a q:task
+                                        issue runs its worker in the foreground.
                                         dispatch: triage a q:intake issue with a foreground triage worker
   cambium run release-prepare [--repo <owner/name>]
-                                        engine "graph": open or refresh the promotion PR now (the day's run)
+                                        open or refresh the promotion PR now (the day's run)
   cambium run release-promote [--repo <owner/name>] [--issue <pr>]
-                                        engine "graph": merge each approved q:promote promotion PR (or only <pr>)
+                                        merge each approved q:promote promotion PR (or only <pr>)
   cambium run rescue [--repo <owner/name>] [--issue <n>]
-                                        engine "graph": list the stuck issues and PRs (changes nothing); with
+                                        list the stuck issues and PRs (changes nothing); with
                                         --issue, rescue that one now with a foreground rescue worker
   cambium decide show <owner/repo#n> [--json] [--lens <product|technical>]
                                         where the issue's decision stands, and the output its next node takes
@@ -72,7 +70,7 @@ const has = (argv, name) => argv.includes(name)
  * already carry one), shutting it down afterwards so queued spans are exported before the process exits.
  *
  * @template T
- * @param {import('./tick.mjs').Deps} deps @param {IO} io @param {() => Promise<T>} fn
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {IO} io @param {() => Promise<T>} fn
  * @returns {Promise<T>}
  */
 async function withTelemetry(deps, io, fn) {
@@ -90,7 +88,7 @@ async function withTelemetry(deps, io, fn) {
  *   out: (line: string) => void,
  *   err: (line: string) => void,
  *   env: NodeJS.ProcessEnv,
- *   deps?: (config: import('./config.mjs').Config) => import('./tick.mjs').Deps,
+ *   deps?: (config: import('./config.mjs').Config) => import('./tick-ctx.mjs').Deps,
  *   signal?: AbortSignal,
  *   now?: () => number,
  *   sleep?: (ms: number) => Promise<void>,
@@ -182,7 +180,7 @@ export async function main(argv, io) {
 
 /**
  * @param {import('./config.mjs').Config} config @param {string[]} argv @param {IO} io
- * @param {(c: import('./config.mjs').Config) => import('./tick.mjs').Deps} depsFor
+ * @param {(c: import('./config.mjs').Config) => import('./tick-ctx.mjs').Deps} depsFor
  */
 async function gc(config, argv, io, depsFor) {
   const repo = flag(argv, '--repo')
@@ -303,13 +301,11 @@ function status(config, io, json) {
 }
 
 /**
- * `run task --issue N`: one Task phase in the foreground, with the daemon's
- * claim and transitions, so the daemon sees the same state afterwards. On
- * `engine: "graph"`, `run <graph> --issue N [--follow]` runs the graph runtime
- * in the foreground instead (graph-engine.mjs `runIssue`).
+ * `run <graph> --issue N [--follow]`: the graph runtime in the foreground (graph-engine.mjs `runIssue`), with the
+ * daemon's claim and transitions, so the daemon sees the same state afterwards.
  *
  * @param {import('./config.mjs').Config} config @param {string[]} argv @param {IO} io
- * @param {(config: import('./config.mjs').Config) => import('./tick.mjs').Deps} depsFor
+ * @param {(config: import('./config.mjs').Config) => import('./tick-ctx.mjs').Deps} depsFor
  */
 async function runOne(config, argv, io, depsFor) {
   const issueFlag = flag(argv, '--issue')
@@ -324,8 +320,6 @@ async function runOne(config, argv, io, depsFor) {
         '       cambium run rescue [--repo <owner/name>] [--issue <n>]',
     )
   const follow = has(argv, '--follow')
-  if (config.engine === 'legacy' && (graph !== 'task' || follow))
-    return fail(io, `engine "legacy" runs only \`run task --issue <n>\`; set "engine": "graph" for graphs and --follow`)
   const slug = flag(argv, '--repo') ?? (config.repos.length === 1 ? config.repos[0].slug : undefined)
   if (!slug || !config.repos.some((r) => r.slug === slug))
     return fail(
@@ -333,40 +327,18 @@ async function runOne(config, argv, io, depsFor) {
       `--repo must name one of the configured repos: ${config.repos.map((r) => r.slug).join(', ') || '(none)'}`,
     )
   const deps = depsFor(config)
-  if (config.engine === 'graph') {
-    const r = await withTelemetry(deps, io, () =>
-      runIssue(deps, {
-        graph,
-        slug,
-        number: optional ? undefined : n,
-        follow,
-        out: io.out,
-        sleep: io.sleep,
-        signal: io.signal,
-      }),
-    )
-    return r.ok ? 0 : fail(io, /** @type {string} */ (r.error))
-  }
-  if (deps.store.worker(slug, n)) return fail(io, `${slug}#${n} already has a tracked worker`)
-  const snap = await deps.github.read(slug)
-  const issue = snap.issues.get(n)
-  if (issue?.state !== 'OPEN' || !issue.labels.includes('q:task'))
-    return fail(io, `${slug}#${n} is not an open q:task issue`)
-  if (issue.labels.includes('running')) return fail(io, `${slug}#${n} is already running`)
-  const started = await startTask(deps, newCtx(deps), slug, issue, snap, { foreground: true })
-  if (!started) return fail(io, `${slug}#${n} was not started; see its state comment`)
-  io.out(`worker pid ${started.pid} in ${started.worktree}\n  stdout ${started.stdout}\n  stderr ${started.stderr}`)
-  const code = await started.exited
-  io.out(`worker exited ${code}`)
-  const worker = deps.store.worker(slug, n)
-  if (!worker) return 0
-  const ctx = newCtx(deps)
-  await finish(deps, ctx, worker, await deps.github.read(slug))
-  const after = (await deps.github.read(slug)).issues.get(n)
-  io.out(
-    `${slug}#${n}: ${after?.stateComment?.marker.stage ?? 'closed'} · labels ${after?.labels.join(', ') || '(none)'}`,
+  const r = await withTelemetry(deps, io, () =>
+    runIssue(deps, {
+      graph,
+      slug,
+      number: optional ? undefined : n,
+      follow,
+      out: io.out,
+      sleep: io.sleep,
+      signal: io.signal,
+    }),
   )
-  return 0
+  return r.ok ? 0 : fail(io, /** @type {string} */ (r.error))
 }
 
 /**

@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-cambium's tracing is configured by the standard `OTEL_*` variables only, with `service.name=cambium`. Only graph runs are traced (`engine: "graph"`); the legacy stage tick is not.
+cambium's tracing is configured by the standard `OTEL_*` variables only, with `service.name=cambium`. Every graph run is traced.
 
 ## On and off
 

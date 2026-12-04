@@ -22,7 +22,6 @@ function promoHarness({ enabled = false, aheadBy = 1, merged = [110], from = 'de
   const h = harness({
     issues: [{ number: 11, labels: [] }],
     config: {
-      engine: 'graph',
       phases: { task: { cap: 0 } },
       repos: [
         {
@@ -112,14 +111,6 @@ test('main is missing (aheadBy null): nothing labelled', async () => {
 
 test('no promotion (from = to): merged closes the issue as before, no q:promote', async () => {
   const h = promoHarness({ from: 'main' })
-  await tick(h.deps)
-  assert.equal(h.gh.issue(11).state, 'CLOSED')
-  assert.deepEqual(h.gh.issue(11).labels, [])
-})
-
-test('legacy engine: no q:promote', async () => {
-  const h = promoHarness()
-  h.deps.config.engine = 'legacy'
   await tick(h.deps)
   assert.equal(h.gh.issue(11).state, 'CLOSED')
   assert.deepEqual(h.gh.issue(11).labels, [])

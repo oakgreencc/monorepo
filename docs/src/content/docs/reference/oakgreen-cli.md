@@ -51,7 +51,7 @@ sidebar:
       "canopy": { "hidden": false }
     }
   },
-  "cambium": { "engine": "graph" },
+  "cambium": { "phases": { "task": { "cap": 2 } } },
   "mycelium": { "discordGuild": "456" },
   "canopy": { "port": 4317 },
   "graft": { "defaultApp": "you-agents", "owners": { "you": "you-agents" } },

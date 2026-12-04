@@ -21,7 +21,7 @@ Restarting cambium is safe mid-work: it finishes its current tick, and running w
 
 ## After editing the cambium config
 
-Most keys apply on the next tick. `host`, `engine`, `paths`, `logs` and `graft` need `oakgreen restart cambium`; the log says `restart cambium to apply` until you do.
+Most keys apply on the next tick. `host`, `paths`, `logs` and `graft` need `oakgreen restart cambium`; the log says `restart cambium to apply` until you do.
 
 ## Pause scheduling
 

@@ -2,7 +2,6 @@
 /**
  * The PR graph (graphs/pr.mjs): once the task graph has ended at `submit`, every tick assesses each open agent PR
  * whose CI has settled and whose issue has no Task queued or running: merge, rework, close, or the Human Queue.
- * Graph engine only.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,7 +23,7 @@ function submitted({ merge = 'green', pr = {}, labels = [], marker = {}, cap = 0
   const h = harness({
     issues: [{ number: 50, labels }],
     prs: [{ number: 500, closes: [50], checks: 'PENDING', autoMerge: false, ...pr }, ...prs],
-    config: { engine: 'graph', repos: [{ slug: SLUG, path: '/repo', merge }], phases: { task: { cap } } },
+    config: { repos: [{ slug: SLUG, path: '/repo', merge }], phases: { task: { cap } } },
   })
   h.gh.issue(50).comment = {
     id: 7,
@@ -64,8 +63,8 @@ test('README shows the PR graph exactly as toMermaid renders it', async () => {
   assert.ok(readme.includes(toMermaid(prGraph)), 'README is out of date: paste toMermaid(prGraph)')
 })
 
-test('config: merge defaults to none, a repo overrides the top level, green needs the graph engine; maxReworks 3', () => {
-  const base = { paths: { home: '/tmp/x' }, engine: 'graph' }
+test('config: merge defaults to none, a repo overrides the top level; maxReworks 3', () => {
+  const base = { paths: { home: '/tmp/x' } }
   const repos = [
     { slug: 'a/one', path: '/1' },
     { slug: 'a/two', path: '/2', merge: 'green' },
@@ -75,7 +74,6 @@ test('config: merge defaults to none, a repo overrides the top level, green need
     ['none', 'green'],
   )
   assert.throws(() => resolveConfig({ ...base, repos: [{ slug: 'a/b', path: '/b', merge: 'queue' }] }), /merge must be/)
-  assert.throws(() => resolveConfig({ ...base, engine: 'legacy', repos }), /a\/two\) needs engine "graph"/)
   assert.equal(resolveConfig(base).phases.task.maxReworks, 3)
 })
 
@@ -230,7 +228,7 @@ test('two PRs green on the same base in one tick: the first merges, the second i
       { number: 500, closes: [50], checks: 'SUCCESS', headSha: 'a1', autoMerge: false },
       { number: 501, closes: [51], checks: 'SUCCESS', headSha: 'b1', autoMerge: false },
     ],
-    config: { engine: 'graph', repos: [{ slug: SLUG, path: '/repo', merge: 'green' }], phases: { task: { cap: 0 } } },
+    config: { repos: [{ slug: SLUG, path: '/repo', merge: 'green' }], phases: { task: { cap: 0 } } },
   })
   for (const [n, pr] of [
     [50, 500],

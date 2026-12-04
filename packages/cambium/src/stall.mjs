@@ -28,12 +28,12 @@ import { dispatch } from './graphs/dispatch.mjs'
 import { iso, key, markerOf, MIN, setLabels, setMarker } from './issue-state.mjs'
 import { move, Q, RUNNING, STALL_LABEL, WAIT, WHY } from './labels.mjs'
 import { withHistory } from './marker.mjs'
-import { each } from './tick.mjs'
+import { each } from './tick-ctx.mjs'
 import { retriageDecision } from './triage-inputs.mjs'
 
 /**
- * @typedef {import('./tick.mjs').Deps} Deps
- * @typedef {import('./tick.mjs').Ctx} Ctx
+ * @typedef {import('./tick-ctx.mjs').Deps} Deps
+ * @typedef {import('./tick-ctx.mjs').Ctx} Ctx
  * @typedef {import('./github.mjs').Issue} Issue
  * @typedef {import('./github.mjs').Snapshot} Snapshot
  * @typedef {{ everyMinutes: number, starvedHours: number, graceMinutes: number, overdueMinutes: number }} StallConfig

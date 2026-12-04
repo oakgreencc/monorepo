@@ -68,7 +68,7 @@ import { parseDecideMarker } from './graphs/decide.mjs'
  *   rateLimit?: { cost: number, remaining: number, resetAt: string } | null, unqueued?: Issue[],
  *   closed?: ClosedPull[], armed?: PullRequest[],
  * }} Snapshot
- *   `rateLimit`: the GraphQL budget after the snapshot read (tick.mjs `read` pauses before it runs out).
+ *   `rateLimit`: the GraphQL budget after the snapshot read (read.mjs `read` pauses before it runs out).
  *   `unqueued`: open issues in no queue and without a lease, oldest first, at most {@link UNQUEUED}; read while
  *   `intake.adopt` is on, for adoption into `q:intake` (adopt.mjs). Not in `issues`.
  *   `closed`: the newest PRs closed without merging and the issues they would have closed, for the stranded
@@ -98,7 +98,7 @@ import { parseDecideMarker } from './graphs/decide.mjs'
  *   `If-None-Match` of its last answer. `changed`: any answer other than 304 (a 200, or an error, listed in
  *   `errors`). `etags`: each request's tag now (a 304 keeps the one sent; an error has none, so its request goes
  *   unconditional next time). Unchanged: nothing the snapshot reads has changed, except check results and
- *   `mergeable`, which bump no `updatedAt` (tick.mjs `fullReadDue`). An authorized 304 costs no rate limit.
+ *   `mergeable`, which bump no `updatedAt` (read.mjs `fullReadDue`). An authorized 304 costs no rate limit.
  * @typedef {{
  *   read(slug: string, opts?: { fresh?: boolean }): Promise<Snapshot>,
  *   probe?(slug: string, etags: Record<string, string | null>): Promise<Probe>,

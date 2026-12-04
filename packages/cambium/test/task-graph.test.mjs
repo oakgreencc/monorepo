@@ -47,11 +47,16 @@ test('README shows the task graph exactly as toMermaid renders it', () => {
   assert.ok(readme.includes(`\`\`\`mermaid\n${toMermaid(task)}\`\`\``), 'regenerate the README diagram')
 })
 
-test('config: engine defaults to legacy and takes only legacy or graph', () => {
+test('config: the retired `engine` setting — "graph" is ignored, anything else fails clearly', () => {
   const base = { repos: [], paths: { home: '/tmp/x' } }
-  assert.equal(resolveConfig(base).engine, 'legacy')
-  assert.equal(resolveConfig({ ...base, engine: 'graph' }).engine, 'graph')
-  assert.throws(() => resolveConfig({ ...base, engine: 'langgraph' }), /engine must be "legacy" or "graph"/)
+  assert.equal('engine' in resolveConfig(base), false)
+  assert.equal('engine' in resolveConfig({ ...base, engine: 'graph' }), false)
+  assert.deepEqual(resolveConfig({ ...base, engine: 'graph' }), resolveConfig(base))
+  for (const engine of ['legacy', 'langgraph'])
+    assert.throws(
+      () => resolveConfig({ ...base, engine }),
+      new RegExp(`engine "${engine}" was removed; the task graph is the only engine`),
+    )
 })
 
 /** @param {string[]} labels @param {Partial<import('../src/marker.mjs').Marker> | null} marker */
@@ -76,18 +81,20 @@ test('locate: the label wins, a PR-graph node is not the task graph’s, a vanis
   })
   for (const node of ['submit', 'ci-running', 'merging', 'merge-queue', 'close-out'])
     assert.equal(locate(issueWith([], { node, pr: 3, branch: 'b', graphVersion: 1 }), T0), null, node)
-  assert.equal(locate(issueWith([], { stage: 'submitted', pr: 3, branch: 'b', queued: true }), T0), null)
+  // A stage-era marker (written by the retired stage tick) reads as the node its `stage` meant.
+  const stageEra = { v: 2, stage: 'submitted', pr: 3, branch: 'b', queued: true }
+  assert.equal(locate(issueWith([], parseMarker(`<!-- cambium:state ${JSON.stringify(stageEra)} -->`)), T0), null)
   assert.equal(locate(issueWith([], { graph: 'pr', node: 'merge', pr: 3 }), T0), null)
   const gone = locate(issueWith([], { node: 'review', graphVersion: 0 }), T0)
   assert.equal(gone?.node, 'start-worker')
   assert.equal(gone?.note?.outcome, 'graph-changed')
 })
 
-test('graph engine: a resting v1 marker with an open PR is the PR graph’s, not restarted', async () => {
+test('a resting v1 marker with an open PR is the PR graph’s, not restarted', async () => {
   const h = harness({
     issues: [{ number: 40, labels: [] }],
     prs: [{ number: 400, closes: [40] }],
-    config: { engine: 'graph', phases: { task: { cap: 0 } } },
+    config: { phases: { task: { cap: 0 } } },
   })
   h.gh.issue(40).comment = {
     id: 2,

@@ -3,11 +3,9 @@
  * The tick against a fake clock, GitHub, spawner and process table: every
  * queue transition, and each row of the plan's "Lessons from the old Clock".
  *
- * Every scenario runs on both engines (`engine: "legacy"` and `"graph"`): its
- * own assertions must hold on each, and then the differential check compares
- * what the two did (see `trace` in fakes.mjs). Past a PR's submission the
- * engines differ by design (the graph engine's PR graph), so those scenarios
- * are legacy only (`legacyScenario`); test/pr-graph.test.mjs is the graph side.
+ * Each scenario also checks that no marker is written with the retired stage
+ * tick's `stage`. What happens past a PR's submission is the PR graph's
+ * (test/pr-graph.test.mjs).
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -18,60 +16,29 @@ import { openStore } from '../src/store.mjs'
 import { tick } from '../src/tick.mjs'
 import { GRAPHS } from '../src/graph-engine.mjs'
 import { KILL_GRACE_MS } from '../src/workers.mjs'
-import { harness as baseHarness, SLUG, stageOf, trace } from './fakes.mjs'
+import { harness as baseHarness, SLUG, stageOf } from './fakes.mjs'
 
-/** The harness the running scenario builds with: {@link baseHarness} pinned to one engine, recorded for tracing. */
-let harness = baseHarness
+/** Every harness a scenario built, to check what it wrote. @type {ReturnType<typeof baseHarness>[]} */
+let made = []
+
+/** @param {Parameters<typeof baseHarness>[0]} [seed] */
+const harness = (seed) => {
+  const h = baseHarness(seed)
+  made.push(h)
+  return h
+}
 
 /**
- * A scenario, replayed through both engines: its own assertions must hold on each, then the harnesses it built
- * are traced and compared.
+ * A tick scenario: its own assertions, then no marker it wrote carries a `stage`.
  * @param {string} name @param {() => Promise<void>} fn
  */
 function scenario(name, fn) {
   test(name, async () => {
-    /** @type {Record<string, unknown[]>} */
-    const traces = {}
-    for (const engine of ['legacy', 'graph']) {
-      /** @type {ReturnType<typeof baseHarness>[]} */
-      const made = []
-      harness = (seed = {}) => {
-        const h = baseHarness({ ...seed, config: { ...seed.config, engine } })
-        made.push(h)
-        return h
-      }
-      try {
-        await fn()
-      } catch (err) {
-        const e = /** @type {Error} */ (err)
-        e.message = `[engine ${engine}] ${e.message}`
-        throw e
-      } finally {
-        harness = baseHarness
-      }
-      if (engine === 'graph')
-        for (const h of made)
-          for (const c of h.gh.calls.filter((c) => c.op === 'writeState'))
-            assert.doesNotMatch(c.args[3], /"stage":/, 'the graph engine writes markers without a stage')
-      traces[engine] = made.map(trace)
-    }
-    assert.deepEqual(traces.graph, traces.legacy, 'the graph engine makes the same moves as the legacy tick')
-  })
-}
-
-/**
- * Legacy only: after a PR is submitted the graph engine runs the PR graph (merge, rework, close, human), which
- * the stage tick does not; test/pr-graph.test.mjs covers the graph side.
- * @param {string} name @param {() => Promise<void>} fn
- */
-function legacyScenario(name, fn) {
-  test(`${name} (legacy)`, async () => {
-    harness = (seed = {}) => baseHarness({ ...seed, config: { ...seed.config, engine: 'legacy' } })
-    try {
-      await fn()
-    } finally {
-      harness = baseHarness
-    }
+    made = []
+    await fn()
+    for (const h of made)
+      for (const c of h.gh.calls.filter((c) => c.op === 'writeState'))
+        assert.doesNotMatch(c.args[3], /"stage":/, 'markers are written without a stage')
   })
 }
 
@@ -149,25 +116,6 @@ scenario('reconcile: a finished worker with an open PR → submitted, out of eve
   assert.deepEqual(h.spawner.cleaned, [w.worktree])
   assert.equal(h.gh.calls.filter((c) => c.op === 'writeState' && c.args[1] === 7).length, 2)
   assert.equal(new Set(h.gh.calls.filter((c) => c.op === 'writeState').map((c) => c.args[2] ?? 'new')).size, 2)
-})
-
-legacyScenario('reconcile: a PR found only by its branch gets Closes #n, so Watch can see it', async () => {
-  const h = harness({ issues: [task(9)] })
-  await tick(h.deps)
-  const w = /** @type {any} */ (h.deps.store.worker(SLUG, 9))
-  h.procs.live.delete(w.pid)
-  // A base other than the default branch: GitHub links no closing refs, and this body names none.
-  h.gh.addPr({ number: 90, closes: [], branch: w.branch })
-  await tick(h.deps)
-  assert.equal(h.gh.marker(9)?.pr, 90)
-  assert.deepEqual(
-    h.gh.calls.filter((c) => c.op === 'linkIssue').map((c) => c.args),
-    [[SLUG, 90, 9]],
-  )
-  // Now Watch pairs them: red CI on the PR requeues the issue.
-  Object.assign(h.gh.pr(90), { checks: 'FAILURE', headSha: 'red9' })
-  await tick(h.deps)
-  assert.equal(h.gh.marker(9)?.history.at(-1)?.outcome, 'ci-red')
 })
 
 scenario('lesson #4349: a dead worker without a result is requeued with attempt + 1 and the stderr tail', async () => {
@@ -305,102 +253,6 @@ scenario('lesson #4565: one loop decides and spawns — a requeued task restarts
 function renderBack(m) {
   return `<!-- cambium:state ${JSON.stringify(m)} -->`
 }
-
-legacyScenario(
-  'lesson #4303: cambium never merges — a green PR waits for the queue; merged → close, delete branch',
-  async () => {
-    const h = harness({ issues: [task(11)] })
-    await tick(h.deps)
-    h.procs.live.clear()
-    h.gh.addPr({ number: 110, closes: [11], checks: 'SUCCESS' })
-    await tick(h.deps)
-    await tick(h.deps)
-    assert.equal(h.gh.issue(11).state, 'OPEN', 'green and armed: waiting on the merge queue')
-    Object.assign(h.gh.pr(110), { state: 'MERGED' })
-    await tick(h.deps)
-    assert.equal(h.gh.issue(11).state, 'CLOSED')
-    assert.equal(stageOf(h.gh.marker(11)), 'done')
-    assert.ok(h.gh.calls.some((c) => c.op === 'deleteBranch' && c.args[1] === 'agent/issue-11'))
-    const ops = new Set(h.gh.calls.map((c) => c.op))
-    assert.deepEqual([...ops].sort(), ['close', 'deleteBranch', 'label', 'read', 'writeState'])
-    await tick(h.deps)
-    assert.equal(h.gh.calls.filter((c) => c.op === 'deleteBranch').length, 1)
-  },
-)
-
-legacyScenario('watch: red CI → requeue with the failing log summary, the next worker resumes the PR', async () => {
-  const h = harness({ issues: [task(12)] })
-  await tick(h.deps)
-  h.procs.live.clear()
-  h.gh.addPr({ number: 120, closes: [12], checks: 'PENDING', headSha: 'deadbeef00' })
-  await tick(h.deps)
-  Object.assign(h.gh.pr(120), {
-    checks: 'FAILURE',
-    failing: [{ name: 'verify', url: 'https://ci/run/1', summary: 'cambium:test failed\n3 tests red' }],
-  })
-  await tick(h.deps)
-  const m = h.gh.marker(12)
-  assert.equal(m?.attempt, 2)
-  assert.equal(m?.failedSha, 'deadbeef00')
-  assert.match(String(m?.lastFailure), /CI red on PR #120 at deadbee/)
-  assert.match(String(m?.lastFailure), /verify \(https:\/\/ci\/run\/1\)/)
-  assert.match(String(m?.lastFailure), /3 tests red/)
-  const second = /** @type {any} */ (h.spawner.started.at(-1))
-  assert.equal(second.issue, 12)
-  assert.equal(second.attempt, 2)
-  assert.match(second.prompt, /A PR already exists: #120/)
-  assert.match(second.prompt, /graft advance agent\/issue-12/)
-  assert.match(second.prompt, /3 tests red/)
-
-  // The worker exits without pushing: head is still the red commit → a failed attempt, not "submitted".
-  h.procs.live.clear()
-  await tick(h.deps)
-  assert.equal(h.gh.marker(12)?.attempt, 3)
-  assert.match(String(h.gh.marker(12)?.lastFailure), /without pushing a fix/)
-})
-
-legacyScenario('watch: the same red commit is not requeued twice', async () => {
-  const h = harness({
-    issues: [{ number: 13, labels: [] }],
-    prs: [{ number: 130, closes: [13], checks: 'FAILURE', headSha: 'abc' }],
-    config: { phases: { task: { cap: 0 } } },
-  })
-  h.gh.issue(13).comment = {
-    id: 1,
-    body: renderBack({ v: 1, phase: 'task', stage: 'submitted', attempt: 2, pr: 130, failedSha: 'abc', history: [] }),
-  }
-  await tick(h.deps)
-  assert.equal(h.gh.calls.filter((c) => c.op !== 'read').length, 0)
-})
-
-legacyScenario('watch: dequeued from the merge queue → requeue', async () => {
-  const h = harness({ issues: [task(14)], config: { phases: { task: { cap: 1 } } } })
-  await tick(h.deps)
-  h.procs.live.clear()
-  h.gh.addPr({ number: 140, closes: [14], checks: 'SUCCESS' })
-  await tick(h.deps)
-  Object.assign(h.gh.pr(140), { inMergeQueue: true, autoMerge: false })
-  await tick(h.deps)
-  assert.equal(h.gh.marker(14)?.queued, true)
-  Object.assign(h.gh.pr(140), { inMergeQueue: false })
-  h.deps.config.phases.task.cap = 0
-  await tick(h.deps)
-  assert.equal(h.gh.marker(14)?.attempt, 2)
-  assert.match(String(h.gh.marker(14)?.lastFailure), /left the merge queue/)
-  assert.deepEqual(h.gh.issue(14).labels, ['q:task'])
-})
-
-legacyScenario('watch: not merged within mergeQueueMinutes → q:human', async () => {
-  const h = harness({ issues: [task(15)] })
-  await tick(h.deps)
-  h.procs.live.clear()
-  h.gh.addPr({ number: 150, closes: [15], checks: 'SUCCESS', inMergeQueue: true })
-  await tick(h.deps)
-  h.clock.advance(121 * MIN)
-  await tick(h.deps)
-  assert.deepEqual(h.gh.issue(15).labels.sort(), ['q:human', 'why:budget'])
-  assert.match(String(h.gh.marker(15)?.lastFailure), /not merged within 120 min/)
-})
 
 scenario('restart re-adopts live pids: a fresh tick over the same store starts nothing and moves nothing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cambium-'))
@@ -583,39 +435,6 @@ scenario('read failure: a dead worker waits for a readable snapshot instead of g
   assert.equal(stageOf(h.gh.marker(28)), 'submitted')
 })
 
-// Legacy only: on the graph engine Release is the release-prepare / release-promote graphs (release-graph.test.mjs).
-test('release (legacy): the daily seam runs once at its time', async () => {
-  const h = baseHarness({
-    issues: [{ number: 30, labels: ['q:intake'] }],
-    config: { release: { enabled: true, time: '00:00' } },
-  })
-  /** @type {number[]} */
-  const releases = []
-  h.deps.release = async ({ now }) => {
-    releases.push(now)
-    return { done: false, note: 'stub' }
-  }
-  await tick(h.deps)
-  await tick(h.deps)
-  assert.equal(releases.length, 1)
-  h.clock.advance(24 * 60 * MIN)
-  await tick(h.deps)
-  assert.equal(releases.length, 2)
-  assert.deepEqual(h.gh.issue(30).labels, ['q:intake'], 'intake is untouched without a dispatch cap')
-})
-
-// Legacy only: the graph engine runs the dispatch graph instead (test/dispatch-graph.test.mjs).
-test('legacy dispatch: the stub is reached only with a cap and leaves q:intake alone', async () => {
-  const h = baseHarness({
-    issues: [{ number: 30, labels: ['q:intake'] }],
-    config: { phases: { dispatch: { cap: 1 } } },
-  })
-  await tick(h.deps)
-  assert.ok(h.events.some((e) => /dispatch phase is not built/.test(e.msg)))
-  assert.deepEqual(h.gh.issue(30).labels, ['q:intake'], 'intake is untouched')
-  assert.equal(h.spawner.started.length, 0)
-})
-
 scenario('heartbeat: the documented shape', async () => {
   const h = harness({ issues: [task(31), { number: 32, labels: ['q:human', 'why:budget'] }] })
   h.deps.tickNumber = 4
@@ -627,7 +446,6 @@ scenario('heartbeat: the documented shape', async () => {
     'costFlagUsd',
     'counts',
     'daemon',
-    'engine',
     'events',
     'graphs',
     'host',
@@ -640,7 +458,6 @@ scenario('heartbeat: the documented shape', async () => {
     'workers',
   ])
   assert.equal(s.version, 1)
-  assert.equal(s.engine, h.config.engine)
   assert.deepEqual(
     s.graphs.map((g) => g.name),
     [...Object.keys(GRAPHS), 'decide'],
@@ -751,37 +568,6 @@ scenario('schedule: an issue past its attempt budget goes to q:human without a w
   assert.equal(h.gh.marker(34)?.history.at(-1)?.outcome, 'budget')
 })
 
-legacyScenario('watch: queued in the merge queue, then merged → close from there', async () => {
-  const h = harness({ issues: [task(35)] })
-  await tick(h.deps)
-  h.procs.live.clear()
-  h.gh.addPr({ number: 350, closes: [35], checks: 'SUCCESS' })
-  await tick(h.deps)
-  Object.assign(h.gh.pr(350), { inMergeQueue: true })
-  await tick(h.deps)
-  assert.equal(h.gh.marker(35)?.queued, true)
-  await tick(h.deps)
-  Object.assign(h.gh.pr(350), { state: 'MERGED', inMergeQueue: false })
-  await tick(h.deps)
-  assert.equal(h.gh.issue(35).state, 'CLOSED')
-  assert.equal(stageOf(h.gh.marker(35)), 'done')
-})
-
-legacyScenario('watch: a queued PR that goes red is requeued with its failing sha', async () => {
-  const h = harness({ issues: [task(36)], config: { phases: { task: { cap: 1 } } } })
-  await tick(h.deps)
-  h.procs.live.clear()
-  h.gh.addPr({ number: 360, closes: [36], checks: 'SUCCESS', inMergeQueue: true })
-  await tick(h.deps)
-  await tick(h.deps)
-  Object.assign(h.gh.pr(360), { checks: 'FAILURE', headSha: 'bad0000' })
-  h.deps.config.phases.task.cap = 0
-  await tick(h.deps)
-  assert.equal(h.gh.marker(36)?.failedSha, 'bad0000')
-  assert.equal(h.gh.marker(36)?.attempt, 2)
-  assert.deepEqual(h.gh.issue(36).labels, ['q:task'])
-})
-
 scenario('a human moving q:human back to q:task restarts it at the next attempt', async () => {
   const h = harness({ issues: [{ number: 37, labels: ['q:human', 'why:budget'] }] })
   h.gh.issue(37).comment = {
@@ -798,63 +584,3 @@ scenario('a human moving q:human back to q:task restarts it at the next attempt'
   )
   assert.deepEqual(h.gh.issue(37).labels.sort(), ['q:task', 'running'])
 })
-
-legacyScenario('a merged PR closes its issue even while the issue sits in q:task', async () => {
-  const h = harness({ issues: [task(38)], config: { phases: { task: { cap: 0 } } } })
-  h.gh.issue(38).comment = {
-    id: 11,
-    body: renderBack({ v: 1, phase: 'task', stage: 'queued', attempt: 2, history: [] }),
-  }
-  h.gh.addPr({ number: 380, closes: [38], state: 'MERGED' })
-  await tick(h.deps)
-  assert.equal(h.gh.issue(38).state, 'CLOSED')
-  assert.deepEqual(h.gh.issue(38).labels, [])
-})
-
-legacyScenario('watch (#38): q:human removed by hand while its PR is open — red CI is still requeued', async () => {
-  const h = harness({
-    issues: [{ number: 39, labels: [] }],
-    prs: [{ number: 390, closes: [39], checks: 'FAILURE', headSha: 'f00d000' }],
-    config: { phases: { task: { cap: 0 } } },
-  })
-  h.gh.issue(39).comment = {
-    id: 12,
-    body: renderBack({ v: 1, phase: 'task', stage: 'human', attempt: 1, pr: 390, failedSha: 'old', history: [] }),
-  }
-  await tick(h.deps)
-  assert.equal(h.gh.marker(39)?.attempt, 2)
-  assert.equal(h.gh.marker(39)?.failedSha, 'f00d000')
-  assert.match(String(h.gh.marker(39)?.lastFailure), /CI red on PR #390/)
-  assert.deepEqual(h.gh.issue(39).labels, ['q:task'])
-})
-
-legacyScenario(
-  'watch (#38): q:task removed by hand while its PR is open — queued, then stalled → q:human',
-  async () => {
-    const h = harness({
-      issues: [{ number: 40, labels: [] }],
-      prs: [{ number: 400, closes: [40], checks: 'PENDING' }],
-      config: { phases: { task: { cap: 0 } } },
-    })
-    h.gh.issue(40).comment = {
-      id: 13,
-      body: renderBack({
-        v: 1,
-        phase: 'task',
-        stage: 'queued',
-        attempt: 2,
-        submittedAt: new Date(h.clock.now()).toISOString(),
-        history: [],
-      }),
-    }
-    await tick(h.deps)
-    assert.equal(h.gh.calls.filter((c) => c.op !== 'read').length, 0, 'pending CI: nothing to do')
-    Object.assign(h.gh.pr(400), { checks: 'SUCCESS', inMergeQueue: true })
-    await tick(h.deps)
-    assert.equal(h.gh.marker(40)?.queued, true)
-    h.clock.advance(121 * MIN)
-    await tick(h.deps)
-    assert.deepEqual(h.gh.issue(40).labels.sort(), ['q:human', 'why:budget'])
-    assert.match(String(h.gh.marker(40)?.lastFailure), /PR #400 not merged within 120 min/)
-  },
-)

@@ -113,7 +113,7 @@ export function stallStates(store, slug) {
  * since the last tick: its base's rules are read, one warn event names the blocker, and it is stored for the
  * heartbeat. One still stalled keeps its reason, with no read and no event. One no longer stalled is dropped.
  * A repo not read this tick keeps what it had.
- * @param {import('./tick.mjs').Deps} deps @param {import('./tick.mjs').Ctx} ctx
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx
  */
 export async function watchStalls(deps, ctx) {
   const stall = deps.config.mergeStallMinutes

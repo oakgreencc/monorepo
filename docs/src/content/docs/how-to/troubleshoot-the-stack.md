@@ -32,7 +32,7 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | Every task fails and none go to `q:human` | The base branch is red; cambium waits for it to go green. Look for the issue labelled `red-base`. |
 | A repository's tasks never start | Its base reads red because no `ci` check runs on it. Set `"requiredCheck": null`, or the real check name, in its project's `cambium` subsection. |
 | A task is requeued as `spawn-failed` | The worktree's install, hydrate or prepare step failed. The stderr tail is in the issue's state comment and the worker's `err.log`. |
-| `q:intake` issues are never triaged | Triage needs `"engine": "graph"` and `phases.dispatch.cap` above 0. |
+| `q:intake` issues are never triaged | Triage needs `phases.dispatch.cap` above 0. |
 | `GraphQL budget spent; reads paused until …` in the heartbeat | The App installation's hourly GraphQL budget ran low, so cambium stops reading that repository until the reset. Workers keep running. Close canopy tabs you are not using; each open tab refetches queues every `--cache` seconds. |
 
 ## Tracing
@@ -40,7 +40,7 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | Symptom | Fix |
 | --- | --- |
 | `curl …:4318/v1/traces` is refused | otelcol is not running. Check `oakgreen services otelcol` and `~/.oakgreen/cambium/logs/otelcol.log`; often `otelcol-contrib` is not in `/opt/homebrew/bin` or `/usr/local/bin`. |
-| No traces in canopy | cambium's agent lost `OTEL_EXPORTER_OTLP_ENDPOINT` (reinstalled?), or `engine` is `legacy`, which is not traced. See [Set up tracing](/how-to/set-up-tracing/). |
+| No traces in canopy | cambium's agent lost `OTEL_EXPORTER_OTLP_ENDPOINT` (reinstalled?). See [Set up tracing](/how-to/set-up-tracing/). |
 
 ## graft refusals
 

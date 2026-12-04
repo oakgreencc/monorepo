@@ -2,10 +2,9 @@
 /** cambium's config is forest.json's `cambium` section; the old ~/.cambium is refused, naming the migration. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { main } from '../src/cli.mjs'
 import { loadConfig } from '../src/config.mjs'
 import { cambiumLayout } from '../src/layout.mjs'
 
@@ -45,7 +44,6 @@ test('loadConfig: two projects, each with its shared facts and cambium subsectio
         'acme/intake-only': { mycelium: { discordChannels: ['1'] } },
       },
       cambium: {
-        engine: 'graph',
         merge: 'green',
         graft: { app: 'clock', botLogin: 'clock[bot]' },
         worker: { graftApp: 'worker' },

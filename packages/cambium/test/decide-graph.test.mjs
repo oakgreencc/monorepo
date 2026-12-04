@@ -179,7 +179,7 @@ test('decide: describeGraph carries it, its waits and named edges into the heart
     ['await-answers', 'confirm', 'paused'],
   )
   assert.ok(d.edges.some((e) => e.from === 'apply-answers' && e.to === 'orient' && e.when === 'needsFacts'))
-  const h = harness({ config: { engine: 'graph' } })
+  const h = harness({ config: {} })
   await tick(h.deps)
   const beat = /** @type {any} */ (h.beats.at(-1))
   assert.deepEqual(
@@ -422,7 +422,7 @@ for (const [status, skipped] of /** @type {const} */ ([
   test(`dispatch wake: a q:human reply with ${status ? `a ${status} decide marker` : 'no decide marker'} is ${skipped ? 'left alone' : 're-triaged'}`, async () => {
     const h = harness({
       issues: [humanIssue(status)],
-      config: { engine: 'graph', graft: { botLogin: BOT }, phases: { dispatch: { cap: 1 }, task: { cap: 0 } } },
+      config: { graft: { botLogin: BOT }, phases: { dispatch: { cap: 1 }, task: { cap: 0 } } },
     })
     await tick(h.deps)
     if (skipped) assert.ok(h.gh.issue(7).labels.includes('q:human'), 'stays in q:human')

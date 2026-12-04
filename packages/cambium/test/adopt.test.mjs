@@ -15,7 +15,7 @@ const graph = ({ issues = [], prs = [], config = {} } = {}) =>
   harness({
     issues,
     prs,
-    config: { engine: 'graph', phases: { dispatch: { cap: 1 }, task: { cap: 0 } }, ...config },
+    config: { phases: { dispatch: { cap: 1 }, task: { cap: 0 } }, ...config },
   })
 
 test('an issue filed without a queue label is adopted into q:intake and triaged the same tick', async () => {
@@ -27,12 +27,6 @@ test('an issue filed without a queue label is adopted into q:intake and triaged 
     [7],
   )
   assert.ok(h.events.some((e) => e.issue === 7 && /adopted into q:intake/.test(e.msg)))
-})
-
-test('on the legacy engine too: adopted, so it waits in q:intake where people and canopy see it', async () => {
-  const h = harness({ issues: [{ number: 7, labels: [] }] })
-  await tick(h.deps)
-  assert.deepEqual(h.gh.issue(7).labels, ['q:intake'])
 })
 
 test('left alone: cambium has handled it, a PR names it, cambium filed it, or a label says to ignore it', async () => {

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * `engine: "graph"`: the Task-phase steps of the tick, driven through the `task` graph (graphs/task.mjs) and the
+ * The Task-phase steps of the tick, driven through the `task` graph (graphs/task.mjs) and the
  * `pr` graph (graphs/pr.mjs).
  *
  * The tick keeps its shape (Reconcile → Watch → Sweep → Schedule); each step only chooses where a turn starts:
@@ -23,20 +23,23 @@ import { HANDED_OFF, inputFor, lostLeaseOf, task, TASK_QUEUES, TERMINAL } from '
 import { prFor } from './phases/task.mjs'
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { effectivePosition, graphVersionDecision, withHistory } from './marker.mjs'
-import { each, eachWorker, newCtx, staleLeases, taskCandidates, watchPairs } from './tick.mjs'
-import { move, Q, RUNNING } from './labels.mjs'
+import { each, eachWorker, newCtx, staleLeases } from './tick-ctx.mjs'
+import { byPriorityThenAge, move, Q, RUNNING } from './labels.mjs'
+import { isRepair, trackBaseHealth } from './base-health.mjs'
 import { markerTrace, turnTracer } from './tracing.mjs'
 import { DISPATCH_STEPS, driveDispatch } from './dispatch-engine.mjs'
 import { dispatch } from './graphs/dispatch.mjs'
 import { releasePrepare, releasePromote, runRelease } from './graphs/release.mjs'
 import { trackPromotion } from './promotion.mjs'
-import { trackBaseHealth } from './base-health.mjs'
 import { rescue } from './graphs/rescue.mjs'
 import { runRescue } from './rescue-engine.mjs'
 
 /**
- * @typedef {import('./tick.mjs').Deps} Deps
- * @typedef {import('./tick.mjs').Ctx} Ctx
+ * @typedef {import('./tick-ctx.mjs').Deps} Deps
+ * @typedef {import('./tick-ctx.mjs').Ctx} Ctx
+ * @typedef {import('./tick-ctx.mjs').StepFn} StepFn
+ * @typedef {import('./github.mjs').Issue} Issue
+ * @typedef {import('./github.mjs').Snapshot} Snapshot
  * @typedef {import('./graphs/task.mjs').Subject} Subject
  * @typedef {import('./graphs/task.mjs').Position} Position
  * @typedef {import('./graph/advance.mjs').Transition} Transition
@@ -55,7 +58,7 @@ function nodeIn(g, name) {
 
 /**
  * One issue's turn from `at` in graph `g` (the task graph unless given). A node error is rethrown as the node's own
- * error (the step logs it, as the legacy tick does); a worker whose `worker-running` was left is torn down only
+ * error (the step logs it); a worker whose `worker-running` was left is torn down only
  * after the turn's writes succeeded.
  *
  * @param {Deps} deps @param {Ctx} ctx @param {Subject} subject @param {Position} at
@@ -192,6 +195,21 @@ export const assessable = (deps, slug, pr, issue) =>
   !issue.labels.some((l) => BUSY.has(l) || l === RUNNING) &&
   !deps.store.worker(slug, issue.number)
 
+/**
+ * Watch's work list: every (PR, issue it closes) pair where cambium already owns the issue's state comment.
+ * @param {Snapshot} snap
+ */
+export function watchPairs(snap) {
+  /** @type {[import('./github.mjs').PullRequest, Issue][]} */
+  const pairs = []
+  for (const pr of snap.prs)
+    for (const n of pr.closes) {
+      const issue = snap.issues.get(n)
+      if (issue?.stateComment) pairs.push([pr, issue])
+    }
+  return pairs
+}
+
 /** @param {Deps} deps @param {Ctx} ctx */
 async function watch(deps, ctx) {
   for (const [slug, snap] of ctx.snaps) {
@@ -234,6 +252,43 @@ async function sweep(deps, ctx) {
     )
 }
 
+/**
+ * The `q:task` issues to start this tick: no `running`, no tracked worker, by priority then age, up to the free
+ * slots counted from live task workers.
+ *
+ * The base's health gates it (base-health.mjs): a repo whose base is red starts only its repair issue, which
+ * takes no slot (it is what frees the others); a repair issue on a green base is left for `trackBaseHealth` to
+ * close.
+ * @param {Deps} deps @param {Ctx} ctx
+ */
+export function taskCandidates(deps, ctx) {
+  const { config, store } = deps
+  const free = config.phases.task.cap - store.workers().filter((w) => w.phase === 'task').length
+  /** @type {{ slug: string, issue: Issue, snap: Snapshot }[]} */
+  const candidates = []
+  /** @type {{ slug: string, issue: Issue, snap: Snapshot }[]} */
+  const repairs = []
+  for (const [slug, snap] of ctx.snaps) {
+    const health = snap.base?.state ?? 'unknown'
+    for (const issue of snap.issues.values()) {
+      if (
+        issue.state !== 'OPEN' ||
+        !issue.labels.includes(Q.task) ||
+        issue.labels.includes(RUNNING) ||
+        store.worker(slug, issue.number)
+      )
+        continue
+      if (isRepair(issue)) {
+        if (health !== 'green') repairs.push({ slug, issue, snap })
+      } else if (health !== 'red') candidates.push({ slug, issue, snap })
+    }
+  }
+  const order = byPriorityThenAge(config.priorityLabels)
+  candidates.sort((a, b) => order(a.issue, b.issue))
+  repairs.sort((a, b) => order(a.issue, b.issue))
+  return [...repairs, ...candidates.slice(0, Math.max(0, free))]
+}
+
 /** @param {Deps} deps @param {Ctx} ctx */
 async function scheduleTasks(deps, ctx) {
   await each(
@@ -250,20 +305,23 @@ async function scheduleTasks(deps, ctx) {
 /** A stale lease at a node without its own `recover`: requeue. @param {import('./graphs/task.mjs').TaskCtx} c */
 const defaultRecover = (c) => ({ node: 'requeue', input: lostLeaseOf(c) })
 
-/** @param {import('./tick.mjs').StepFn[]} steps @returns {import('./tick.mjs').StepFn} */
+/** @param {StepFn[]} steps @returns {StepFn} */
 const inOrder =
   (...steps) =>
   async (deps, ctx) => {
     for (const step of steps) await step(deps, ctx)
   }
 
-/** @type {import('./tick.mjs').Engine} */
-export const GRAPH_ENGINE = {
+/**
+ * The tick's graph-driven steps (tick.mjs orders them). Each folds in the Dispatch phase's part (dispatch-engine.mjs);
+ * Watch also tracks promotions and the base's health.
+ * @type {{ reconcile: StepFn, watch: StepFn, sweep: StepFn, schedule: StepFn, upkeep: StepFn }}
+ */
+export const GRAPH_STEPS = {
   reconcile: inOrder(reconcile, DISPATCH_STEPS.reconcile),
   watch: inOrder(watch, trackPromotion, trackBaseHealth),
   sweep: inOrder(sweep, DISPATCH_STEPS.sweep),
-  scheduleTasks,
-  scheduleDispatch: DISPATCH_STEPS.schedule,
+  schedule: inOrder(scheduleTasks, DISPATCH_STEPS.schedule),
   upkeep,
 }
 

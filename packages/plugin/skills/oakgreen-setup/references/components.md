@@ -30,23 +30,23 @@ Check: `graft doctor` exits 0. Its lines `App credentials (<slug>)` and `App ins
 
 ## cambium
 
-Ask: the local clone path, task cap, `engine` (`legacy` or `graph`), `merge` (`none`, or let cambium merge green PRs), which App cambium and its workers act as.
+Ask: the local clone path, task cap, triage cap (`phases.dispatch.cap`), `merge` (`none`, or let cambium merge green PRs), which App cambium and its workers act as.
 
 Run:
 
 1. `oakgreen setup --dry-run --repo <o/n>`, show the output, then with a yes the same without `--dry-run`. It writes the `cambium` section of `~/.oakgreen/forest.json` only if there is none (other sections kept), adds the repo's `projects` entry if there is none (`path` = the git root of the current directory, so run it from the clone; `baseBranch: "main"`; `app: null`), creates an empty `~/.oakgreen/env` (600) for secrets, and creates the queue labels (`q:intake q:task q:human q:promote running why:budget why:reject why:approve why:triage why:rescue wait:deferred wait:blocked red-base rescue`) on GitHub. Run from the clone, it also writes the label guide `docs/agents/triage-labels.md` and a pointer to it in `CLAUDE.md`/`AGENTS.md`, so agents file issues with `q:intake` instead of another vocabulary's labels. Those two files are repo changes for the user to commit. Its "Remaining human steps" list is what the rest of this wizard covers.
-2. Edit `forest.json` (show the diff, ask). The repo is one `projects` entry; check `oakgreen setup` wrote it (`projects["<o/n>"]` with `path` = the clone), else add it yourself. On it set `"app": "<slug>"` (graft, cambium and its workers all act as it for this repo) and `"cambium": { "botLogin": "<slug>[bot]" }`, plus `"requiredCheck": null` in that `cambium` subsection when the repo has no `ci` check yet (otherwise its base never reads green), and `merge` if the user chose non-default. Being per project, none of this touches another owner's repos. Machine-wide choices (`engine`, `phases.task.cap`) go in the `cambium` section; its `graft.app`, `graft.botLogin` and `worker.graftApp` are only defaults for projects without an `app`. Never add `repos[]`: that is the old shape, refused. Example:
+2. Edit `forest.json` (show the diff, ask). The repo is one `projects` entry; check `oakgreen setup` wrote it (`projects["<o/n>"]` with `path` = the clone), else add it yourself. On it set `"app": "<slug>"` (graft, cambium and its workers all act as it for this repo) and `"cambium": { "botLogin": "<slug>[bot]" }`, plus `"requiredCheck": null` in that `cambium` subsection when the repo has no `ci` check yet (otherwise its base never reads green), and `merge` if the user chose non-default. Being per project, none of this touches another owner's repos. Machine-wide choices (`phases.task.cap`, `phases.dispatch.cap`) go in the `cambium` section; its `graft.app`, `graft.botLogin` and `worker.graftApp` are only defaults for projects without an `app`. Never add `repos[]`: that is the old shape, refused. Example:
 
    ```json
    {
      "projects": {
        "<o/n>": { "path": "<clone>", "baseBranch": "main", "app": "<slug>", "cambium": { "botLogin": "<slug>[bot]" } }
      },
-     "cambium": { "engine": "graph", "phases": { "task": { "cap": 2 } } }
+     "cambium": { "phases": { "task": { "cap": 2 } } }
    }
    ```
 
-   Keep it valid JSON; the daemon re-reads it every tick, but `engine`, `paths` and `graft` need a restart (`oakgreen restart cambium`).
+   Keep it valid JSON; the daemon re-reads it every tick, but `host`, `paths` and `graft` need a restart (`oakgreen restart cambium`).
 3. The target repo's worktrees go under `.claude/worktrees` by default: check that path is in the repo's `.gitignore`, and offer to add it (a repo change for the user to commit).
 4. `oakgreen start cambium` (with a yes): runs `cambium install` to write `~/Library/LaunchAgents/com.oakgreencc.cambium.plist` on first run, then loads it. `cambium install --dry-run --config <file>` shows the agent first. With a `forest.json` outside the default path (`$OAKGREEN_FOREST_CONFIG_PATH`), write the agent yourself first (`cambium install --config <file>`, with a yes), then `oakgreen start cambium`. Recommend the default path unless the user has a reason.
 
@@ -78,7 +78,7 @@ Run (each with a yes):
    oakgreen reload cambium
    ```
 
-   Needs cambium's agent to exist (step 5 of the run order writes it; do this right after). Tell the user that `cambium install` rewrites the plist without these, so after any re-install they repeat this step. Spans are only produced for graph runs (`engine: "graph"`); say so if the user kept `legacy`.
+   Needs cambium's agent to exist (step 5 of the run order writes it; do this right after). Tell the user that `cambium install` rewrites the plist without these, so after any re-install they repeat this step.
 5. mycelium (if chosen): add `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` to `~/.oakgreen/env`, then `oakgreen restart mycelium`.
 6. Jaeger (optional): `docker run -d --name jaeger -p 16686:16686 -p 14317:4317 jaegertracing/jaeger:latest`; UI on `http://127.0.0.1:16686`. AWS: the collector's process needs AWS credentials from the default chain, and X-Ray Transaction Search enabled; that is a human step.
 
@@ -87,7 +87,7 @@ Check:
 - `oakgreen services otelcol` shows it running.
 - `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' -d '{"resourceSpans":[]}' http://127.0.0.1:4318/v1/traces` prints `200`.
 - `plutil -extract EnvironmentVariables.OTEL_EXPORTER_OTLP_ENDPOINT raw ~/Library/LaunchAgents/com.oakgreencc.cambium.plist` prints the endpoint.
-- With `engine: "graph"`, `~/.oakgreen/cambium/otel/traces.jsonl` grows after cambium's next graph run.
+- `~/.oakgreen/cambium/otel/traces.jsonl` grows after cambium's next graph run.
 
 The doctor does not check tracing; these checks are its proof.
 

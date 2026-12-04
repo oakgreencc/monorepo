@@ -35,8 +35,8 @@ import { stopOverdue } from '../workers.mjs'
  *   One issue's turn. `pr` is the PR Watch is looking at; `deleted` the branches already deleted this tick;
  *   `foreground`/`reaped`/`started` are for `cambium run`; `traceparent` is the issue trace while the turn is
  *   traced (tracing.mjs `turnTracer`), which markers written in the turn take.
- * @typedef {import('../tick.mjs').Deps & {
- *   tick: import('../tick.mjs').Ctx, subject: Subject, traceparent?: string | null,
+ * @typedef {import('../tick-ctx.mjs').Deps & {
+ *   tick: import('../tick-ctx.mjs').Ctx, subject: Subject, traceparent?: string | null,
  * }} TaskCtx
  *   `traceparent`: the running step node's span, when advance is instrumented (tracing.mjs).
  * @typedef {{ node: string, input: unknown }} Position
@@ -71,9 +71,6 @@ export function snapOf(ctx) {
   return snap
 }
 
-/** A marker as the graph writes it: no stage-tick `stage`, which would override `node`. @param {Marker} m */
-const graphMarker = (m) => /** @type {Marker} */ (Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'stage')))
-
 /**
  * Put the issue at `node` of graph `g`: the marker first, then the labels `node` declares, via `move()`. A
  * half-applied transition is re-done (and over-counted) on the next tick, never under-counted.
@@ -87,7 +84,7 @@ export async function landAt(g, ctx, node, marker, { extra = [], status = 'waiti
   const decl = /** @type {Declared | undefined} */ (g.nodes.find((n) => n.name === node))
   if (!decl) throw new Error(`${g.name} graph has no node "${node}"`)
   await setMarker(ctx, slug, issue, {
-    ...graphMarker(marker),
+    ...marker,
     graph: g.name,
     graphVersion: g.version,
     node,

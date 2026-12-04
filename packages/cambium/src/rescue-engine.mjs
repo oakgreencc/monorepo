@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * `engine: "graph"`: the rescue graph's steps (graphs/rescue.mjs), run in upkeep while `phases.rescue.cap > 0`.
+ * The rescue graph's steps (graphs/rescue.mjs), run in upkeep while `phases.rescue.cap > 0`.
  *
  * - Reconcile (every tick): every tracked rescue worker's item at `diagnosing`, with the item as `findStuck` sees it
  *   now (null once it is no longer stuck, so a stale verdict is never applied).
@@ -15,12 +15,12 @@ import { rescue } from './graphs/rescue.mjs'
 import { key, MIN } from './issue-state.mjs'
 import { findStuck, rescuesOf, stillStuck } from './phases/rescue.mjs'
 import { branchIssue } from './github.mjs'
-import { each, eachWorker } from './tick.mjs'
+import { each, eachWorker } from './tick-ctx.mjs'
 import { markerTrace, turnTracer } from './tracing.mjs'
 
 /**
- * @typedef {import('./tick.mjs').Deps} Deps
- * @typedef {import('./tick.mjs').Ctx} Ctx
+ * @typedef {import('./tick-ctx.mjs').Deps} Deps
+ * @typedef {import('./tick-ctx.mjs').Ctx} Ctx
  * @typedef {import('./github.mjs').Snapshot} Snapshot
  * @typedef {import('./github.mjs').PullRequest} PullRequest
  * @typedef {import('./graphs/rescue.mjs').RescueSubject} RescueSubject

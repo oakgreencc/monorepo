@@ -443,11 +443,11 @@ export function harness({ issues, prs, config: raw = {}, store } = {}) {
   const clock = fakeClock()
   const procs = fakeProcs()
   const spawner = fakeSpawner(procs)
-  /** @type {import('../src/tick.mjs').Event[]} */
+  /** @type {import('../src/tick-ctx.mjs').Event[]} */
   const events = []
-  /** @type {import('../src/tick.mjs').HeartbeatState[]} */
+  /** @type {import('../src/heartbeat.mjs').HeartbeatState[]} */
   const beats = []
-  /** @type {import('../src/tick.mjs').Deps} */
+  /** @type {import('../src/tick-ctx.mjs').Deps} */
   const deps = {
     config,
     clock,
@@ -464,7 +464,7 @@ export function harness({ issues, prs, config: raw = {}, store } = {}) {
   return { deps, gh, clock, procs, spawner, events, beats, config }
 }
 
-/** Both engines' nodes as the stage the legacy tick names. @type {Record<string, string>} */
+/** Task and PR graph nodes by the coarse stage a scenario asserts on. @type {Record<string, string>} */
 const STAGE_OF = {
   'start-worker': 'queued',
   'worker-running': 'running',
@@ -477,25 +477,24 @@ const STAGE_OF = {
   'close-out': 'done',
 }
 
-/** The stage a marker is at, whichever engine wrote it. @param {import('../src/marker.mjs').Marker | null | undefined} m */
+/** The coarse stage a marker is at. @param {import('../src/marker.mjs').Marker | null | undefined} m */
 export const stageOf = (m) => (m ? STAGE_OF[m.node] : undefined)
 
 /**
- * `merge-queue` is the legacy tick's `submitted` with `queued: true`, and the graph's `submit` (where the task graph
- * ends) is the legacy tick's `submitted`, so all compare as `ci-running`.
+ * `merge-queue` and `submit` (where the task graph ends) compare as `ci-running`: all mean a submitted PR.
  * @param {string | null | undefined} node
  */
 const sameNode = (node) => (node === 'merge-queue' || node === 'submit' ? 'ci-running' : node)
 
 /**
- * A marker's meaning, without what only one engine writes: `stage` (legacy), `graphVersion`, `enteredAt` and
- * `input` (graph), and the rendered text around it.
+ * A marker's meaning, without what only one runtime writes (`graphVersion`, `enteredAt`, `input`) and the rendered
+ * text around it.
  * @param {string} body
  */
 export function semanticMarker(body) {
   const m = /** @type {Record<string, any>} */ (parseMarker(body))
-  const { stage: _stage, graphVersion: _version, enteredAt: _entered, input: _input, ...rest } = m
-  // The task graph ends at `submit` (done, no lease); the legacy tick's `submitted` waits there with its lease.
+  const { graphVersion: _version, enteredAt: _entered, input: _input, ...rest } = m
+  // The task graph ends at `submit` (done, no lease): compared as a submitted PR waiting on CI.
   const submitted = rest.node === 'submit'
   return {
     ...rest,
@@ -506,10 +505,10 @@ export function semanticMarker(body) {
 }
 
 /**
- * What a harness saw, for the differential test: every GitHub call in order (label moves, markers compared
+ * What a harness saw, for a differential test (langgraph.test.mjs): every GitHub call in order (label moves, markers compared
  * semantically, closes, branch deletions), worker starts with their prompts, kills, worktree teardowns, the
- * worker rows left, the log, and the heartbeats (without step timings, `engine`, or `repos[].stall`, which only the
- * graph engine's upkeep fills).
+ * worker rows left, the log, and the heartbeats (without step timings, or `repos[].stall`, which only the tick's
+ * upkeep fills).
  * @param {ReturnType<typeof harness>} h
  */
 export function trace(h) {
@@ -539,8 +538,7 @@ export function trace(h) {
     cleaned: [...h.spawner.cleaned],
     workers,
     events: h.events.map((e) => ({ ...e })),
-    // `engine` names the engine that ran, which is the one thing the two engines must differ on.
-    beats: h.beats.map(({ engine: _engine, ...b }) => ({
+    beats: h.beats.map((b) => ({
       ...b,
       steps: b.steps.map(({ ms: _ms, ...s }) => s),
       repos: b.repos.map(({ stall: _stall, ...r }) => r),

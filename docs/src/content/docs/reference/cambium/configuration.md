@@ -16,7 +16,6 @@ The defaults below are the section's contents.
 ```json
 {
   "host": "<os.hostname()>",
-  "engine": "legacy",
   "tickSeconds": 30,
   "stepTimeoutSeconds": 20,
   "fullReadEvery": 4,
@@ -73,7 +72,7 @@ The defaults below are the section's contents.
 
 The daemon re-reads `forest.json` before every tick. Changes to caps, limits, `tickSeconds`, `projects`, `priorityLabels`, `release` and `worker` apply without a restart (logged as `config reloaded: <keys>`).
 
-`host`, `engine`, `paths`, `logs` and `graft` are fixed at start. A change logs `restart cambium to apply` once.
+`host`, `paths`, `logs` and `graft` are fixed at start. A change logs `restart cambium to apply` once.
 
 A file that does not load, or has no project for cambium, keeps the running config and logs one warning until fixed.
 
@@ -82,14 +81,14 @@ A file that does not load, or has no project for cambium, keeps the running conf
 | Key                  | Default    | Meaning                                                                                                   |
 | -------------------- | ---------- | --------------------------------------------------------------------------------------------------------- |
 | `host`               | hostname   | Written into `running` leases; Sweep only recovers leases with this host or none.                        |
-| `engine`             | `"legacy"` | `"legacy"` (stage tick) or `"graph"`. Dispatch, release graphs, rescue, upkeep, red base and tracing need `"graph"`. |
+| `engine`             | none       | Removed. `"graph"` is ignored; any other value (`"legacy"`) fails to load. Every workflow runs on the [graphs](/reference/cambium/graphs/). |
 | `tickSeconds`        | `30`       | Interval between ticks.                                                                                   |
 | `stepTimeoutSeconds` | `20`       | Bound on each tick step; a step over it is logged and the tick moves on.                                  |
 | `fullReadEvery`      | `4`        | Ticks. A repo whose probe answers 304 Not Modified throughout reuses its last snapshot; every `fullReadEvery`th tick reads it in full anyway, since check results change no timestamp the probe sees. `1` reads in full every tick, without the probe. See [one tick](/explanation/architecture/#one-tick). |
 | `mergeQueueMinutes`  | `120`      | A submitted PR not merged after this long goes to `q:human` (`why:approve`).                              |
 | `mergeStallMinutes`  | `20`       | A PR with auto-merge armed and green checks that GitHub still reports `BLOCKED` this long after arming is [stalled](/reference/cambium/graphs/#stalled-merges). An agent PR goes to `q:human` (`why:approve`); any other PR gets one `warn` event and a heartbeat entry. The reason names the blocker where GitHub exposes it: a missing required check, a code-owner review, approvals short of the count required, the rulesets on the base. `0` turns both off. |
 | `watchEveryMinutes`  | `5`        | How often each repo's [`watch`](#watched-workflows) workflows are read. `0` turns watching off. |
-| `merge`              | `"none"`   | Who merges a Task PR: `"none"` (merge queue, auto-merge or a human) or `"green"` (cambium, once CI is green; graph engine). Overridable per repo. |
+| `merge`              | `"none"`   | Who merges a Task PR: `"none"` (merge queue, auto-merge or a human) or `"green"` (cambium, once CI is green). Overridable per repo. |
 | `priorityLabels`     | four `priority:*` | Scheduling order, first is highest. Unlabelled issues sort after all of them.                     |
 | `costFlagUsd`        | `10`       | US dollars. An issue whose task-phase [cost](/reference/cambium/labels-and-state/#cost) is over this, with no merged PR, is flagged in the heartbeat and in canopy's Inbox as a session candidate. `0` turns the flag off. |
 
@@ -131,7 +130,7 @@ Shared keys:
 | --------------- | ------------------ | --------------------------------------------------------------------------------------------- |
 | `requiredCheck` | `"ci"`             | Check whose runs on `baseBranch` decide [red base](/explanation/merging-and-red-base/). `null` turns the gate and repair off. |
 | `merge`         | top-level `merge`  | Per-repo override.                                                                            |
-| `release`       | see below          | Per-repo release settings (graph engine).                                                     |
+| `release`       | see below          | Per-repo release settings.                                                                    |
 | `phases`        | `{}`               | Per-repo overrides of `wallClockMinutes` and `maxTurns`, by phase: `{ "task": { "wallClockMinutes": 120 } }`. Other keys are refused. |
 | `watch`         | `[]`               | Workflows whose latest run must be green. See [watched workflows](#watched-workflows). |
 | `decide`        | top-level `decide` | Per-repo hosted decisions. `answerers` merge over the top level's, per channel. See [`decide`](#decide). |
@@ -197,7 +196,7 @@ Verdicts are kept in the store across restarts, and each repo's are in the heart
 
 ## `decide`
 
-Hosted decisions: cambium walks a person through a `q:human` issue labelled `ask:decide` and `ask:session` on a channel, without a terminal. Needs `engine: "graph"`.
+Hosted decisions: cambium walks a person through a `q:human` issue labelled `ask:decide` and `ask:session` on a channel, without a terminal.
 
 | Key          | Default | Meaning |
 | ------------ | ------- | ------- |

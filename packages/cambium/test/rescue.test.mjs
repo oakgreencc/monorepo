@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The `rescue` graph (engine: "graph"): finding stuck items, a read-only rescue worker's verdict, and cambium carrying
+ * The `rescue` graph: finding stuck items, a read-only rescue worker's verdict, and cambium carrying
  * it out: the item unstuck, root causes filed (or re-noted) as tickets, and a comment documenting it.
  */
 import { test } from 'node:test'
@@ -40,7 +40,7 @@ function rig({ issues = [], prs = [], config = {} } = {}) {
   return harness({
     issues,
     prs,
-    config: { engine: 'graph', phases: { task: { cap: 0 }, dispatch: { cap: 0 }, rescue: { cap: 1 } }, ...config },
+    config: { phases: { task: { cap: 0 }, dispatch: { cap: 0 }, rescue: { cap: 1 } }, ...config },
   })
 }
 
@@ -491,7 +491,7 @@ test('cooldown, budget and the sweep clock', async () => {
 test('off by default: no sweep without phases.rescue.cap', async () => {
   const h = harness({
     issues: [{ number: 7, labels: ['q:task', 'q:human'] }],
-    config: { engine: 'graph', phases: { task: { cap: 0 } } },
+    config: { phases: { task: { cap: 0 } } },
   })
   await tick(h.deps)
   assert.equal(h.spawner.started.length, 0)

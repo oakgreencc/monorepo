@@ -87,29 +87,9 @@ test('status creates neither the db nor the state dir when absent', async () => 
   assert.equal(existsSync(home), false)
 })
 
-test('run task --issue N: claims, runs one worker in the foreground, transitions', async () => {
-  const s = setup()
-  const h = harness({ issues: [{ number: 5, labels: ['q:task'] }] })
-  const start = h.spawner.start
-  h.spawner.start = async (spec) => {
-    assert.equal(spec.foreground, true)
-    const started = await start(spec)
-    h.gh.addPr({ number: 55, closes: [5] })
-    return started
-  }
-  assert.equal(await main(['run', 'task', '--issue', '5'], { ...s.io, deps: () => h.deps }), 0)
-  assert.equal(h.gh.marker(5)?.stage, 'submitted')
-  assert.match(s.out.join('\n'), /o\/r#5: submitted · labels \(none\)/)
-
-  assert.equal(await main(['run', 'task', '--issue', '5'], { ...s.io, deps: () => h.deps }), 1)
-  assert.match(s.err.join('\n'), /not an open q:task issue/)
-  assert.equal(await main(['run', 'task'], { ...s.io, deps: () => h.deps }), 1)
-  assert.equal(await main(['run', 'task', '--issue', '5', '--repo', 'x/y'], { ...s.io, deps: () => h.deps }), 1)
-})
-
-test('run task --issue N on the graph engine: foreground worker, then the task graph ends at submit', async () => {
-  const s = setup({ engine: 'graph' })
-  const h = harness({ issues: [{ number: 5, labels: ['q:task'] }], config: { engine: 'graph' } })
+test('run task --issue N: foreground worker, then the task graph ends at submit', async () => {
+  const s = setup({})
+  const h = harness({ issues: [{ number: 5, labels: ['q:task'] }], config: {} })
   const start = h.spawner.start
   h.spawner.start = async (spec) => {
     assert.equal(spec.foreground, true)
@@ -138,10 +118,10 @@ test('run task --issue N on the graph engine: foreground worker, then the task g
 })
 
 test('run pr --issue N --follow polls every tickSeconds: merges the green PR, then closes out', async () => {
-  const s = setup({ engine: 'graph' })
+  const s = setup({})
   const h = harness({
     issues: [{ number: 6, labels: ['q:task'] }],
-    config: { engine: 'graph', repos: [{ slug: SLUG, path: '/repo', merge: 'green' }] },
+    config: { repos: [{ slug: SLUG, path: '/repo', merge: 'green' }] },
   })
   const start = h.spawner.start
   h.spawner.start = async (spec) => {
@@ -170,15 +150,6 @@ test('run pr --issue N --follow polls every tickSeconds: merges the green PR, th
   assert.match(s.out.at(-1) ?? '', /o\/r#6: closed/)
 })
 
-test('the legacy engine runs only `run task`, without --follow', async () => {
-  const s = setup()
-  const h = harness({ issues: [{ number: 7, labels: ['q:task'] }] })
-  assert.equal(await main(['run', 'task', '--issue', '7', '--follow'], { ...s.io, deps: () => h.deps }), 1)
-  assert.equal(await main(['run', 'other', '--issue', '7'], { ...s.io, deps: () => h.deps }), 1)
-  assert.match(s.err.join('\n'), /engine "legacy" runs only/)
-  assert.equal(h.spawner.started.length, 0)
-})
-
 test('install --dry-run prints the plist; install writes it under LaunchAgents', async () => {
   const s = setup()
   assert.equal(await main(['install', '--dry-run'], s.io), 0)
@@ -196,7 +167,7 @@ test('start with no repos refuses; unknown verbs refuse; help', async () => {
   assert.match(s.err[0], /no repos/)
   assert.equal(await main(['frobnicate'], s.io), 1)
   assert.equal(await main(['help'], s.io), 0)
-  assert.match(s.out.at(-1) ?? '', /cambium run task --issue/)
+  assert.match(s.out.at(-1) ?? '', /cambium run <task\|pr\|dispatch> --issue/)
   assert.match(s.out.at(-1) ?? '', /cambium run release-prepare \[--repo/)
   assert.match(s.out.at(-1) ?? '', /cambium run release-promote \[--repo <owner\/name>\] \[--issue <pr>\]/)
   assert.match(s.out.at(-1) ?? '', /run <task\|pr\|dispatch>/)
@@ -297,12 +268,12 @@ test('config reload: a restart-only key is not applied, and says so once', async
     {},
     {},
     3,
-    (tick, s) => tick === 1 && rewrite(s, { host: 'other', engine: 'graph' }),
+    (tick, s) => tick === 1 && rewrite(s, { host: 'other', graft: { botLogin: 'other[bot]' } }),
   )
   assert.equal(h.deps.config.host, 'mac')
-  assert.equal(h.deps.config.engine, 'legacy')
+  assert.equal(h.deps.config.graft.botLogin, null)
   const warns = h.events.filter((e) => e.level === 'warn').map((e) => e.msg)
-  assert.deepEqual(warns, ['config: host, engine changed; restart cambium to apply'])
+  assert.deepEqual(warns, ['config: host, graft changed; restart cambium to apply'])
 })
 
 test('one daemon per database; a dead holder does not block', () => {

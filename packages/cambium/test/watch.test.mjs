@@ -249,69 +249,66 @@ test('agent on: a newer red run comments "Still failing" on the task issue, and 
   assert.equal(h.gh.issue(n).state, 'CLOSED')
 })
 
-for (const engine of /** @type {const} */ (['legacy', 'graph'])) {
-  /** A watch task issue whose worker has started; returns the harness and the issue. */
-  const working = async (/** @type {object} */ task = {}) => {
-    const h = harness({
-      config: {
-        engine,
-        phases: { task: { cap: 1, ...task } },
-        repos: [{ slug: SLUG, path: '/repo', watch: [{ workflow: 'docs.yml', branch: 'main' }] }],
-      },
-    })
-    h.gh.runs.set('docs.yml@main', [run(2, 'failure')])
-    for (let i = 0; i < 3 && !h.spawner.started.length; i++) {
-      await tick(h.deps)
-      h.clock.advance(MIN)
-    }
-    const n = Number(h.events.find((e) => /opened #/.test(e.msg))?.issue)
-    assert.equal(h.spawner.started.length, 1, 'a worker took the watch task')
-    assert.equal(h.spawner.started[0].issue, n)
-    assert.match(h.spawner.started[0].prompt, /cambium:hand-off/)
-    return { h, n }
+/** A watch task issue whose worker has started; returns the harness and the issue. */
+const working = async (/** @type {object} */ task = {}) => {
+  const h = harness({
+    config: {
+      phases: { task: { cap: 1, ...task } },
+      repos: [{ slug: SLUG, path: '/repo', watch: [{ workflow: 'docs.yml', branch: 'main' }] }],
+    },
+  })
+  h.gh.runs.set('docs.yml@main', [run(2, 'failure')])
+  for (let i = 0; i < 3 && !h.spawner.started.length; i++) {
+    await tick(h.deps)
+    h.clock.advance(MIN)
   }
-
-  test(`${engine}: a worker that posts a hand-off and exits without a PR lands in q:human with its findings, attempts unspent`, async () => {
-    const { h, n } = await working()
-    h.clock.advance(10 * MIN)
-    const findings = `${HAND_OFF}\nThe fix is in .github/workflows/docs.yml: the App cannot push it.\n\n\`\`\`diff\n- a\n+ b\n\`\`\``
-    h.gh.issue(n).comments.push({
-      id: 9001,
-      author: 'oakgreen[bot]',
-      bot: true,
-      createdAt: new Date(h.clock.now()).toISOString(),
-      body: findings,
-    })
-    h.procs.live.clear()
-    await tick(h.deps)
-    assert.deepEqual(h.gh.issue(n).labels.sort(), ['priority:high', 'q:human', WATCH_LABEL, 'why:budget'].sort())
-    const m = h.gh.marker(n)
-    assert.equal(m?.attempt, 1, 'a hand-off spends no more attempts')
-    assert.equal(m?.history.at(-1)?.outcome, 'handed-off')
-    assert.match(String(m?.lastFailure), /handed off to a person: The fix is in \.github\/workflows\/docs\.yml/)
-    assert.ok(
-      h.gh.issue(n).comments.some((c) => c.body === findings),
-      'the findings stay on the issue',
-    )
-    assert.equal(h.spawner.started.length, 1, 'nothing restarts it')
-  })
-
-  test(`${engine}: a watch task whose attempts run out lands in q:human (why:budget); a stale hand-off does not count`, async () => {
-    const { h, n } = await working({ maxAttempts: 1 })
-    h.gh.issue(n).comments.push({
-      id: 9002,
-      author: 'oakgreen[bot]',
-      bot: true,
-      createdAt: new Date(h.clock.now() - 60 * MIN).toISOString(),
-      body: `${HAND_OFF}\nan older attempt's`,
-    })
-    h.clock.advance(10 * MIN)
-    h.procs.live.clear()
-    await tick(h.deps)
-    assert.ok(h.gh.issue(n).labels.includes('q:human'))
-    assert.ok(h.gh.issue(n).labels.includes('why:budget'))
-    const m = h.gh.marker(n)
-    assert.notEqual(m?.history.at(-1)?.outcome, 'handed-off')
-    assert.match(String(m?.lastFailure), /1 attempts spent/)
-  })
+  const n = Number(h.events.find((e) => /opened #/.test(e.msg))?.issue)
+  assert.equal(h.spawner.started.length, 1, 'a worker took the watch task')
+  assert.equal(h.spawner.started[0].issue, n)
+  assert.match(h.spawner.started[0].prompt, /cambium:hand-off/)
+  return { h, n }
 }
+
+test(`a worker that posts a hand-off and exits without a PR lands in q:human with its findings, attempts unspent`, async () => {
+  const { h, n } = await working()
+  h.clock.advance(10 * MIN)
+  const findings = `${HAND_OFF}\nThe fix is in .github/workflows/docs.yml: the App cannot push it.\n\n\`\`\`diff\n- a\n+ b\n\`\`\``
+  h.gh.issue(n).comments.push({
+    id: 9001,
+    author: 'oakgreen[bot]',
+    bot: true,
+    createdAt: new Date(h.clock.now()).toISOString(),
+    body: findings,
+  })
+  h.procs.live.clear()
+  await tick(h.deps)
+  assert.deepEqual(h.gh.issue(n).labels.sort(), ['priority:high', 'q:human', WATCH_LABEL, 'why:budget'].sort())
+  const m = h.gh.marker(n)
+  assert.equal(m?.attempt, 1, 'a hand-off spends no more attempts')
+  assert.equal(m?.history.at(-1)?.outcome, 'handed-off')
+  assert.match(String(m?.lastFailure), /handed off to a person: The fix is in \.github\/workflows\/docs\.yml/)
+  assert.ok(
+    h.gh.issue(n).comments.some((c) => c.body === findings),
+    'the findings stay on the issue',
+  )
+  assert.equal(h.spawner.started.length, 1, 'nothing restarts it')
+})
+
+test(`a watch task whose attempts run out lands in q:human (why:budget); a stale hand-off does not count`, async () => {
+  const { h, n } = await working({ maxAttempts: 1 })
+  h.gh.issue(n).comments.push({
+    id: 9002,
+    author: 'oakgreen[bot]',
+    bot: true,
+    createdAt: new Date(h.clock.now() - 60 * MIN).toISOString(),
+    body: `${HAND_OFF}\nan older attempt's`,
+  })
+  h.clock.advance(10 * MIN)
+  h.procs.live.clear()
+  await tick(h.deps)
+  assert.ok(h.gh.issue(n).labels.includes('q:human'))
+  assert.ok(h.gh.issue(n).labels.includes('why:budget'))
+  const m = h.gh.marker(n)
+  assert.notEqual(m?.history.at(-1)?.outcome, 'handed-off')
+  assert.match(String(m?.lastFailure), /1 attempts spent/)
+})

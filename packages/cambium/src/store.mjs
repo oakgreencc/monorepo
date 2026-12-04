@@ -16,7 +16,7 @@ import { DatabaseSync } from 'node:sqlite'
  *   traceparent: string | null, failures: number, retryAt: number | null, traced: boolean,
  * }} Worker
  *   `traceparent`: the span of the step that started it, when traced; its `claude.*` spans go under it on exit.
- *   `failures`, `retryAt`: consecutive failed reconciles of this row and when the next may run (tick.mjs `eachWorker`).
+ *   `failures`, `retryAt`: consecutive failed reconciles of this row and when the next may run (tick-ctx.mjs `eachWorker`).
  *   `traced`: its `claude.*` spans were emitted; they are emitted once, however often the row is polled.
  */
 

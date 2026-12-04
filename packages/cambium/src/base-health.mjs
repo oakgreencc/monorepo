@@ -9,7 +9,7 @@
  * - **Observe.** The snapshot reads the base's last {@link HISTORY} commits with their `requiredCheck` run
  *   ({@link BASE_FIELDS}); {@link baseHealthOf} turns them into green / red / unknown, the last green commit and
  *   the merges since it.
- * - **Gate.** While red, Schedule starts no Task worker for that repo except the repair (tick.mjs
+ * - **Gate.** While red, Schedule starts no Task worker for that repo except the repair (graph-engine.mjs
  *   `taskCandidates`), and a failure is requeued without spending an attempt (graphs/task.mjs `requeue`).
  * - **Resolve.** {@link trackBaseHealth} opens one repair issue per red base ({@link REPAIR_LABEL}, `q:task`,
  *   the top priority): its body is the worker's spec, and its PR merges through graft's red-base rescue. A base
@@ -163,7 +163,7 @@ export function repairBody(h) {
  * (`q:task`, the top priority label, {@link REPAIR_LABEL}). Green, with an open repair issue that has no open PR
  * and no worker → close it. Unknown → nothing.
  *
- * @param {import('./tick.mjs').Deps} deps @param {import('./tick.mjs').Ctx} ctx
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx
  */
 export async function trackBaseHealth(deps, ctx) {
   for (const [slug, snap] of ctx.snaps) {
