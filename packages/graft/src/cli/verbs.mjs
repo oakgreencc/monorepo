@@ -34,7 +34,7 @@ export const VERBS = {
  */
 export const SUBVERBS = Object.freeze({
   pr: ['merge', 'update'],
-  issue: ['read', 'create', 'comment', 'close', 'edit', 'assign', 'label'],
+  issue: ['read', 'create', 'comment', 'close', 'edit', 'assign', 'label', 'block', 'unblock'],
   ci: ['wait'],
   worktree: ['done'],
   maintainer: ['status', 'grant', 'on', 'revoke', 'off'],

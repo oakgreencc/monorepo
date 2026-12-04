@@ -4,12 +4,14 @@
  * answers are JSON on stdout.
  *
  *   graft issue read <n>             the issue and its comments, oldest first
- *   graft issue create --title <t> --body-file <f> [--labels a,b]
+ *   graft issue create --title <t> --body-file <f> [--labels a,b] [--blocked-by m,owner/repo#m]
  *   graft issue comment <n> --body-file <f>
  *   graft issue close <n> --body-file <f> [--reason completed|not_planned|duplicate]
  *   graft issue edit <n> --body-file <f> --etag <etag from issue read>
  *   graft issue assign <n> --login <l>
  *   graft issue label <n> [--add a,b] [--remove c,d]
+ *   graft issue block <n> --by <m | owner/repo#m>    n is blocked by m (a GitHub issue dependency)
+ *   graft issue unblock <n> --by <m | owner/repo#m>
  *
  * An inline `--body` is refused: a body on a command line is where the shell
  * eats the backticks. `--body-file -` reads stdin. A read that cannot
@@ -26,19 +28,24 @@ import {
   commentOnIssue,
   createIssue,
   editIssueBody,
+  blockIssue,
   labelIssue,
+  parseIssueRef,
   readIssue,
+  unblockIssue,
   UNREADABLE,
 } from '../github/issues.mjs'
 import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
 
 const USAGE = `usage: graft issue read <n>
-       graft issue create --title <t> --body-file <f> [--labels a,b]
+       graft issue create --title <t> --body-file <f> [--labels a,b] [--blocked-by m,owner/repo#m]
        graft issue comment <n> --body-file <f>
        graft issue close <n> --body-file <f> [--reason completed|not_planned|duplicate]
        graft issue edit <n> --body-file <f> --etag <etag from issue read>
        graft issue assign <n> --login <login>
        graft issue label <n> [--add a,b] [--remove c,d]
+       graft issue block <n> --by <m | owner/repo#m>
+       graft issue unblock <n> --by <m | owner/repo#m>
 (--body-file - reads stdin; common: -C <dir>, --repo <owner/repo>)`
 
 const VALUE_FLAGS = [
@@ -51,6 +58,8 @@ const VALUE_FLAGS = [
   '--login',
   '--add',
   '--remove',
+  '--blocked-by',
+  '--by',
   '--body',
 ]
 
@@ -58,6 +67,9 @@ const usage = () => new PublishError(USAGE)
 
 /** `12` or `#12` → 12; anything else → null. @param {string | undefined} arg */
 const issueNumber = (arg) => (/^#?\d+$/.test(arg ?? '') ? Number(String(arg).replace('#', '')) : null)
+
+/** A blocker as given: `m`, `#m` or `owner/repo#m`. Checked here, resolved against the repo at run time. */
+const isRef = (/** @type {string} */ arg) => parseIssueRef(arg, { owner: '_', repo: '_' }) !== null
 
 /** @param {string[]} argv @param {string} name */
 const list = (argv, name) =>
@@ -82,7 +94,9 @@ export function parse(argv) {
   if (action === 'create') {
     const title = flag(argv, '--title')
     if (numberArg !== undefined || !title || !bodyFile) throw usage()
-    return { action, title, bodyFile, labels: list(argv, '--labels') }
+    const blockedBy = list(argv, '--blocked-by')
+    if (!blockedBy.every(isRef)) throw usage()
+    return { action, title, bodyFile, labels: list(argv, '--labels'), ...(blockedBy.length ? { blockedBy } : {}) }
   }
   const number = issueNumber(numberArg)
   if (number === null || extra.length) throw usage()
@@ -112,6 +126,12 @@ export function parse(argv) {
       if (!add.length && !remove.length) throw usage()
       return { action, number, add, remove }
     }
+    case 'block':
+    case 'unblock': {
+      const by = flag(argv, '--by')
+      if (!by || !isRef(by)) throw usage()
+      return { action, number, by }
+    }
   }
   throw usage()
 }
@@ -139,6 +159,8 @@ export async function run(
   const at = { client, owner, repo }
   const print = (/** @type {unknown} */ value) => say(JSON.stringify(value, null, 2))
   const { number } = intent
+  const ref = (/** @type {string} */ arg) =>
+    /** @type {import('../github/issues.mjs').IssueRef} */ (parseIssueRef(arg, { owner, repo }))
 
   switch (intent.action) {
     case 'read': {
@@ -152,7 +174,15 @@ export async function run(
       return print(issue)
     }
     case 'create':
-      return print(await createIssue({ ...at, title: intent.title, body, labels: intent.labels }))
+      return print(
+        await createIssue({
+          ...at,
+          title: intent.title,
+          body,
+          labels: intent.labels,
+          blockedBy: (intent.blockedBy ?? []).map(ref),
+        }),
+      )
     case 'comment':
       return print(await commentOnIssue({ ...at, number, body }))
     case 'close':
@@ -163,5 +193,9 @@ export async function run(
       return print(await assignIssue({ ...at, number, login: intent.login }))
     case 'label':
       return print(await labelIssue({ ...at, number, add: intent.add, remove: intent.remove }))
+    case 'block':
+      return print(await blockIssue({ ...at, number, by: ref(intent.by) }))
+    case 'unblock':
+      return print(await unblockIssue({ ...at, number, by: ref(intent.by) }))
   }
 }

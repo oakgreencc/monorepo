@@ -10,8 +10,8 @@
  * the lower one, stranding the upper. So the refusal moves forward to publish
  * time, before anything is written.
  *
- * Staged work is two issues, the second blocked by the first, each with its own
- * PR into a mergeable base. A human who wants a stack anyway grants `merge`.
+ * Staged work is two issues, the second blocked by the first (`graft issue
+ * block <second> --by <first>`), each with its own PR into a mergeable base. A human who wants a stack anyway grants `merge`.
  *
  * Publishing to an EXISTING branch is left alone: the branch, and any PR on
  * it, already exist, and refusing a fix to them helps nobody.
@@ -30,6 +30,6 @@ export function stackedBaseRefusal({ base, allowedBases, newBranch, newPr }) {
     `refusing to publish: this would ${what}, and agents merge only into ${bases} (mergeableBases in .graft.json). ` +
     'A PR stacked on another branch cannot land until the one beneath it merges, and no agent can merge it.\n\n' +
     'Publish onto a mergeable base instead. Work that must be reviewed in stages is two issues, the second blocked ' +
-    'by the first, each with its own PR.'
+    'by the first, each with its own PR: `graft issue block <n> --by <m>` marks issue n blocked by issue m.'
   )
 }

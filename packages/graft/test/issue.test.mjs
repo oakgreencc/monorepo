@@ -16,15 +16,21 @@ import {
   commentOnIssue,
   createIssue,
   editIssueBody,
+  blockIssue,
   labelIssue,
   labelsOf,
+  parseIssueRef,
   readIssue,
+  unblockIssue,
   UNREADABLE,
 } from '../src/github/issues.mjs'
-import { emptyDir, github } from './routes.mjs'
+import { emptyDir, github, sequence } from './routes.mjs'
 
 const ISSUE = '/repos/o/r/issues/7'
 const COMMENTS = `${ISSUE}/comments?per_page=100`
+const BLOCKED_BY = `${ISSUE}/dependencies/blocked_by?per_page=100`
+const BLOCKING = `${ISSUE}/dependencies/blocking?per_page=100`
+const NO_DEPS = { total_blocked_by: 0, total_blocking: 0, blocked_by: 0, blocking: 0 }
 const at = (client) => ({ client, owner: 'o', repo: 'r', number: 7 })
 /** @param {{ method: string, path: string, body: any }[]} calls */
 const trace = (calls) => calls.map((c) => [c.method, c.path, c.body])
@@ -43,7 +49,16 @@ const issue7 = {
   created_at: '2026-09-01T00:00:00Z',
   updated_at: '2026-09-02T00:00:00Z',
   closed_at: null,
+  issue_dependencies_summary: NO_DEPS,
 }
+
+/** An issue as the dependency endpoints list it. @param {string} repo @param {number} number @param {number} id */
+const dep = (repo, number, id) => ({
+  id,
+  number,
+  repository_url: `https://api.github.com/repos/${repo}`,
+  html_url: `https://github.com/${repo}/issues/${number}`,
+})
 
 const comments7 = [
   {
@@ -95,6 +110,8 @@ test('readIssue returns the issue with labels and assignees as plain names, a bo
         updatedAt: '2026-09-01T03:00:00Z',
       },
     ],
+    blockedBy: [],
+    blocking: [],
     pullRequest: false,
     createdAt: '2026-09-01T00:00:00Z',
     updatedAt: '2026-09-02T00:00:00Z',
@@ -106,6 +123,39 @@ test('readIssue does not ask for comments when the issue has none', async () => 
   const { client, calls } = github({ [`GET ${ISSUE}`]: { ...issue7, comments: 0 } })
   assert.deepEqual(/** @type {any} */ (await readIssue(at(client))).comments, [])
   assert.deepEqual(trace(calls), [['GET', ISSUE, undefined]])
+})
+
+test('readIssue lists blockedBy and blocking as owner/repo#n when the summary says there are some', async () => {
+  const { client } = github({
+    [`GET ${ISSUE}`]: { ...issue7, comments: 0, issue_dependencies_summary: { ...NO_DEPS, total_blocked_by: 2 } },
+    [`GET ${BLOCKED_BY}`]: [dep('o/r', 3, 103), dep('other/repo', 9, 909)],
+  })
+  const out = /** @type {any} */ (await readIssue(at(client)))
+  assert.deepEqual(out.blockedBy, ['o/r#3', 'other/repo#9'])
+  assert.deepEqual(out.blocking, [])
+})
+
+test('readIssue asks for both dependency lists when GitHub sends no summary', async () => {
+  const { issue_dependencies_summary: _, ...bare } = issue7
+  const { client } = github({
+    [`GET ${ISSUE}`]: { ...bare, comments: 0 },
+    [`GET ${BLOCKED_BY}`]: [],
+    [`GET ${BLOCKING}`]: [dep('o/r', 8, 108)],
+  })
+  const out = /** @type {any} */ (await readIssue(at(client)))
+  assert.deepEqual([out.blockedBy, out.blocking], [[], ['o/r#8']])
+})
+
+test('readIssue is UNREADABLE when a dependency list it needs cannot be read', async () => {
+  const failures = []
+  const { client } = github({
+    [`GET ${ISSUE}`]: { ...issue7, comments: 0, issue_dependencies_summary: { ...NO_DEPS, total_blocking: 1 } },
+  })
+  assert.equal(await readIssue({ ...at(client), failures }), UNREADABLE)
+  assert.deepEqual(
+    failures.map((f) => f.what),
+    ['o/r#7 blocking'],
+  )
 })
 
 test('readIssue says when the number is a pull request', async () => {
@@ -148,6 +198,111 @@ test('createIssue posts title, body and labels, and returns the new number', asy
   const out = await createIssue({ client, owner: 'o', repo: 'r', title: 'T', body: 'B', labels: ['chore'] })
   assert.deepEqual(out, { number: 42, url: 'https://github.com/o/r/issues/42' })
   assert.deepEqual(trace(calls), [['POST', '/repos/o/r/issues', { title: 'T', body: 'B', labels: ['chore'] }]])
+})
+
+test('createIssue --blocked-by looks the blockers up first, then creates, then links each', async () => {
+  const { client, calls } = github({
+    'GET /repos/o/r/issues/3': { number: 3, id: 103 },
+    'GET /repos/x/y/issues/4': { number: 4, id: 404 },
+    'POST /repos/o/r/issues': { number: 42, html_url: 'u/42' },
+    'POST /repos/o/r/issues/42/dependencies/blocked_by': (body) => ({ id: body.issue_id }),
+  })
+  const blockedBy = [parseIssueRef('3', { owner: 'o', repo: 'r' }), parseIssueRef('x/y#4', { owner: 'o', repo: 'r' })]
+  const out = await createIssue({ client, owner: 'o', repo: 'r', title: 'T', body: 'B', blockedBy })
+  assert.deepEqual(out, { number: 42, url: 'u/42', blockedBy: ['o/r#3', 'x/y#4'] })
+  assert.deepEqual(trace(calls), [
+    ['GET', '/repos/o/r/issues/3', undefined],
+    ['GET', '/repos/x/y/issues/4', undefined],
+    ['POST', '/repos/o/r/issues', { title: 'T', body: 'B', labels: [] }],
+    ['POST', '/repos/o/r/issues/42/dependencies/blocked_by', { issue_id: 103 }],
+    ['POST', '/repos/o/r/issues/42/dependencies/blocked_by', { issue_id: 404 }],
+  ])
+})
+
+test('createIssue --blocked-by a missing issue creates nothing', async () => {
+  const { client, calls } = github({})
+  await assert.rejects(
+    createIssue({
+      client,
+      owner: 'o',
+      repo: 'r',
+      title: 'T',
+      body: 'B',
+      blockedBy: [{ owner: 'o', repo: 'r', number: 5 }],
+    }),
+    /cannot read o\/r#5/,
+  )
+  assert.ok(!calls.some((c) => c.method === 'POST'))
+})
+
+test('createIssue names the created issue and the command to finish when a link is refused', async () => {
+  const { client } = github({
+    'GET /repos/o/r/issues/3': { number: 3, id: 103 },
+    'POST /repos/o/r/issues': { number: 42, html_url: 'u/42' },
+    'POST /repos/o/r/issues/42/dependencies/blocked_by': { status: 422, body: { message: 'nope' } },
+  })
+  await assert.rejects(
+    createIssue({
+      client,
+      owner: 'o',
+      repo: 'r',
+      title: 'T',
+      body: 'B',
+      blockedBy: [{ owner: 'o', repo: 'r', number: 3 }],
+    }),
+    /created o\/r#42 .*graft issue block 42 --by o\/r#3/,
+  )
+})
+
+test('parseIssueRef: n, #n and owner/repo#n; nothing else', () => {
+  const here = { owner: 'o', repo: 'r' }
+  assert.deepEqual(parseIssueRef('3', here), { owner: 'o', repo: 'r', number: 3 })
+  assert.deepEqual(parseIssueRef('#3', here), { owner: 'o', repo: 'r', number: 3 })
+  assert.deepEqual(parseIssueRef('x/y.z#4', here), { owner: 'x', repo: 'y.z', number: 4 })
+  for (const bad of ['', 'x/y4', 'x#4', 'four', '3a', undefined]) assert.equal(parseIssueRef(bad, here), null, bad)
+})
+
+test('blockIssue adds the blocker by its REST id and returns the blocked-by list', async () => {
+  const { client, calls } = github({
+    [`GET ${BLOCKED_BY}`]: sequence([[], [dep('x/y', 4, 404)]]),
+    'GET /repos/x/y/issues/4': { number: 4, id: 404 },
+    [`POST ${ISSUE}/dependencies/blocked_by`]: (body) => ({ id: body.issue_id }),
+  })
+  const out = await blockIssue({ ...at(client), by: { owner: 'x', repo: 'y', number: 4 } })
+  assert.deepEqual(out, { number: 7, blockedBy: ['x/y#4'] })
+  assert.deepEqual(
+    trace(calls).filter(([m]) => m === 'POST'),
+    [['POST', `${ISSUE}/dependencies/blocked_by`, { issue_id: 404 }]],
+  )
+})
+
+test('blockIssue is done when already blocked by it, and refuses an issue blocking itself', async () => {
+  const { client, calls } = github({ [`GET ${BLOCKED_BY}`]: [dep('o/r', 3, 103)] })
+  assert.deepEqual(await blockIssue({ ...at(client), by: { owner: 'o', repo: 'r', number: 3 } }), {
+    number: 7,
+    blockedBy: ['o/r#3'],
+  })
+  await assert.rejects(blockIssue({ ...at(client), by: { owner: 'o', repo: 'r', number: 7 } }), /cannot block itself/)
+  assert.ok(!calls.some((c) => c.method === 'POST'))
+})
+
+test('unblockIssue deletes the link by the blocker id; not blocked by it is done', async () => {
+  const { client, calls } = github({
+    [`GET ${BLOCKED_BY}`]: [dep('o/r', 3, 103), dep('x/y', 4, 404)],
+    [`DELETE ${ISSUE}/dependencies/blocked_by/404`]: { id: 404 },
+  })
+  assert.deepEqual(await unblockIssue({ ...at(client), by: { owner: 'x', repo: 'y', number: 4 } }), {
+    number: 7,
+    blockedBy: ['o/r#3'],
+  })
+  assert.deepEqual(await unblockIssue({ ...at(client), by: { owner: 'o', repo: 'r', number: 5 } }), {
+    number: 7,
+    blockedBy: ['o/r#3', 'x/y#4'],
+  })
+  assert.deepEqual(
+    calls.filter((c) => c.method === 'DELETE').map((c) => c.path),
+    [`${ISSUE}/dependencies/blocked_by/404`],
+  )
 })
 
 test('createIssue and commentOnIssue refuse an empty title or body before any request', async () => {
@@ -356,6 +511,12 @@ test('parse: a number with or without the #, bodies as paths', () => {
     add: ['a', 'b'],
     remove: ['c'],
   })
+  assert.deepEqual(parse(['block', '7', '--by', 'x/y#4']), { action: 'block', number: 7, by: 'x/y#4' })
+  assert.deepEqual(parse(['unblock', '#7', '--by', '#3']), { action: 'unblock', number: 7, by: '#3' })
+  assert.deepEqual(parse(['create', '--title', 'T', '--body-file', 'b', '--blocked-by', '3,x/y#4']).blockedBy, [
+    '3',
+    'x/y#4',
+  ])
 })
 
 test('a malformed issue command is refused as usage before anything runs', () => {
@@ -373,6 +534,10 @@ test('a malformed issue command is refused as usage before anything runs', () =>
     ['edit', '7', '--etag', 'e'],
     ['assign', '7'],
     ['label', '7'],
+    ['block', '7'],
+    ['block', '7', '--by', 'x/y4'],
+    ['unblock', '7', '--by', 'soon'],
+    ['create', '--title', 'T', '--body-file', 'b', '--blocked-by', 'x#4'],
   ])
     assert.throws(
       () => parse(argv),
@@ -387,7 +552,14 @@ test('an inline --body is refused with the flag to use instead', () => {
 
 test('issue read prints the issue as JSON on stdout', async () => {
   const h = harness({
-    'GET /repos/o/r/issues/12': { number: 12, title: 'T', state: 'open', labels: [{ name: 'bug' }], assignees: [] },
+    'GET /repos/o/r/issues/12': {
+      number: 12,
+      title: 'T',
+      state: 'open',
+      labels: [{ name: 'bug' }],
+      assignees: [],
+      issue_dependencies_summary: NO_DEPS,
+    },
   })
   await h.go(['read', '12'])
   assert.equal(h.out.length, 1)
@@ -459,7 +631,7 @@ test('issue edit refuses a stale etag and writes nothing', async () => {
 test('issue edit round-trips the etag issue read printed', async () => {
   const h = harness(
     {
-      [`GET ${ISSUE}`]: { number: 7, body: 'old' },
+      [`GET ${ISSUE}`]: { number: 7, body: 'old', issue_dependencies_summary: NO_DEPS },
       [`PATCH ${ISSUE}`]: (body) => ({ number: 7, ...body }),
     },
     { 'b.md': 'new' },
@@ -481,4 +653,47 @@ test('issue assign and issue label print JSON and read no file', async () => {
   assert.deepEqual(JSON.parse(h.out[0]), { number: 7, assignees: ['alice'] })
   assert.deepEqual(JSON.parse(h.out[1]), { number: 7, labels: ['bug'] })
   assert.deepEqual(h.read, [])
+})
+
+test('issue block, read and unblock round-trip a cross-repo blocker as JSON', async () => {
+  let linked = /** @type {any[]} */ ([])
+  const h = harness({
+    [`GET ${BLOCKED_BY}`]: () => linked,
+    'GET /repos/x/y/issues/4': { number: 4, id: 404 },
+    [`POST ${ISSUE}/dependencies/blocked_by`]: () => {
+      linked = [dep('x/y', 4, 404)]
+      return { id: 404 }
+    },
+    [`GET ${ISSUE}`]: () => ({
+      ...issue7,
+      comments: 0,
+      issue_dependencies_summary: { ...NO_DEPS, total_blocked_by: linked.length },
+    }),
+    [`DELETE ${ISSUE}/dependencies/blocked_by/404`]: () => {
+      linked = []
+      return { id: 404 }
+    },
+  })
+  await h.go(['block', '7', '--by', 'x/y#4'])
+  await h.go(['read', '7'])
+  await h.go(['unblock', '7', '--by', 'x/y#4'])
+  await h.go(['read', '7'])
+  const [blocked, read, unblocked, after] = h.out.map((l) => JSON.parse(l))
+  assert.deepEqual(blocked, { number: 7, blockedBy: ['x/y#4'] })
+  assert.deepEqual([read.blockedBy, read.blocking], [['x/y#4'], []])
+  assert.deepEqual(unblocked, { number: 7, blockedBy: [] })
+  assert.deepEqual(after.blockedBy, [])
+})
+
+test('issue create --blocked-by resolves a bare number against --repo', async () => {
+  const h = harness(
+    {
+      'GET /repos/o/r/issues/3': { number: 3, id: 103 },
+      'POST /repos/o/r/issues': { number: 50, html_url: 'u/50' },
+      'POST /repos/o/r/issues/50/dependencies/blocked_by': { id: 103 },
+    },
+    { 'b.md': 'body' },
+  )
+  await h.go(['create', '--title', 'T', '--body-file', 'b.md', '--blocked-by', '#3'])
+  assert.deepEqual(JSON.parse(h.out[0]), { number: 50, url: 'u/50', blockedBy: ['o/r#3'] })
 })

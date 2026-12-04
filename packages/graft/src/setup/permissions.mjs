@@ -59,6 +59,8 @@ export const AGENT_CALLS = Object.freeze([
   { tool: 'Bash', command: 'graft issue edit 12 --body-file body.md --etag W/"x"', why: 'edit an issue body' },
   { tool: 'Bash', command: 'graft issue assign 12 --login someone', why: 'assign an issue' },
   { tool: 'Bash', command: 'graft issue label 12 --add bug', why: 'label an issue' },
+  { tool: 'Bash', command: 'graft issue block 13 --by 12', why: 'mark an issue blocked by another' },
+  { tool: 'Bash', command: 'graft issue unblock 13 --by 12', why: 'remove a blocked-by link' },
   { tool: 'Bash', command: 'graft ci wait main', why: 'wait for CI' },
   { tool: 'Bash', command: 'graft maintainer status', why: 'what grant this session holds' },
   { tool: 'Bash', command: 'graft maintainer revoke', why: 'give a grant back' },
