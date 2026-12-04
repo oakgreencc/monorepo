@@ -4,7 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolveConfig } from '../src/config.mjs'
-import { graftGitHub, normalize } from '../src/github.mjs'
+import { graftGitHub } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { toMermaid, validateGraph } from '../src/graph/index.mjs'
 import {
   lastRunKey,
@@ -14,7 +15,7 @@ import {
   releasePrepare,
   releasePromote,
 } from '../src/graphs/release.mjs'
-import { newMarker, parseMarker, renderMarker } from '../src/marker.mjs'
+import { newMarker, renderMarker } from '../src/marker.mjs'
 import { tick } from '../src/tick.mjs'
 import { runIssue } from '../src/graph-engine.mjs'
 import { createTelemetry } from '../src/tracing.mjs'
@@ -27,14 +28,17 @@ const RELEASE = { enabled: true, time: '00:00', from: 'develop', to: 'main' }
 /**
  * @typedef {{ number: number, state?: 'OPEN' | 'MERGED' | 'CLOSED', createdAt?: string, head?: string,
  *   base?: string, headSha?: string | null, labels?: string[], approved?: boolean,
- *   comment?: { id: number, body: string } | null, closedWith?: string }} FakePromo
+ *   comment?: { id: number, body: string } | null }} FakePromo
  */
 
+/** The fake's reads, left out of {@link promoHarness}'s `ops`. */
+const READS = new Set(['read', 'readIssues', 'greenCommit', 'compareRange', 'branches'])
+
 /**
- * The harness with one repo whose release is on, and a GitHub that also knows the promotion
- * state: `aheadBy`, the merged PRs, and promotion PRs (whose state comment goes through the real marker code).
- * The cut: `green` (the green commit `greenCommit` answers, or null), `diverged` (`to` diverged from the cut,
- * with `toFiles` files of content), and the release branches that exist.
+ * The harness with one repo whose release is on, its GitHub (the complete fake) seeded with the promotion state:
+ * `aheadBy`, the merged PRs, and promotion PRs. The cut: `green` (the green commit `greenCommit` answers, or
+ * null), `diverged` (`to` diverged from the cut, with `toFiles` files of content), and the release branches that
+ * exist.
  * @param {{ aheadBy?: number | null, merged?: { number: number, title: string }[], prs?: FakePromo[],
  *   release?: Partial<typeof RELEASE>, green?: { sha: string, behind: number, url: string | null } | null,
  *   diverged?: boolean, toFiles?: number, branches?: string[] }} [seed]
@@ -52,136 +56,43 @@ function promoHarness({
   const h = harness({
     config: { repos: [{ slug: SLUG, path: '/repo', release: { ...RELEASE, ...release } }] },
   })
-  const state = {
-    aheadBy,
-    merged,
-    /** @type {Required<FakePromo>[]} */
-    prs: prs.map((p) => ({
-      state: 'OPEN',
+  h.gh.commentClock.now = () => h.clock.now()
+  h.gh.release.aheadBy = aheadBy
+  h.gh.release.merged = merged.map((m) => ({ ...m }))
+  for (const p of prs)
+    h.gh.addPr({
+      title: 'Promote',
       createdAt: new Date(T0 - HOUR).toISOString(),
-      head: 'develop',
-      base: 'main',
+      branch: p.head ?? 'develop',
+      base: p.base ?? 'main',
       headSha: 'sha-promo',
-      labels: [],
-      approved: false,
-      comment: null,
-      closedWith: '',
+      autoMerge: false,
+      checks: null,
       ...p,
-    })),
+    })
+  for (const b of branches) h.gh.refs.set(b, 'sha-old')
+  if (green) {
+    h.gh.greens.set('develop', green)
+    // The merged PRs as merge commits on the cut's first-parent line, oldest first.
+    const commits = merged.map((m, i) => ({
+      sha: `m${i}`,
+      parents: [i ? `m${i - 1}` : 'base', `b${i}`],
+      message: `Merge pull request #${m.number} from o/agent/x\n\n${m.title}`,
+    }))
+    const n = aheadBy ?? 0
+    const status = diverged ? 'diverged' : n ? 'ahead' : 'identical'
+    h.gh.ranges.set(`main...${green.sha}`, { status, aheadBy: n, behindBy: 1, files: 0, commits })
+    h.gh.ranges.set(`${green.sha}...main`, { status: 'diverged', aheadBy: 1, behindBy: 0, files: toFiles, commits: [] })
   }
-  let nextPr = 500
-  let nextComment = 9000
-  const { calls } = h.gh
-  const base = h.gh.github
-  const find = (/** @type {number} */ n) => state.prs.find((p) => p.number === n)
-  h.deps.github = {
-    ...base,
-    async read(slug) {
-      const snap = await base.read(slug)
-      return {
-        ...snap,
-        release: {
-          from: 'develop',
-          to: 'main',
-          aheadBy: state.aheadBy,
-          merged: state.merged.map((m) => ({ ...m })),
-          prs: state.prs.map((p) => ({
-            number: p.number,
-            url: `https://github.com/${SLUG}/pull/${p.number}`,
-            title: 'Promote',
-            state: p.state,
-            createdAt: p.createdAt,
-            head: p.head,
-            base: p.base,
-            headSha: p.headSha,
-            labels: [...p.labels],
-            approved: p.approved,
-            autoMerge: false,
-            stateComment: p.comment
-              ? { id: p.comment.id, marker: /** @type {any} */ (parseMarker(p.comment.body)) }
-              : null,
-          })),
-        },
-      }
-    },
-    async label(slug, n, change) {
-      const p = find(n)
-      if (!p) return base.label(slug, n, change)
-      calls.push({ op: 'label', args: [slug, n, change] })
-      p.labels = [...p.labels.filter((l) => !change.remove.includes(l)), ...change.add]
-    },
-    async writeState(slug, n, id, body) {
-      const p = find(n)
-      if (!p) return base.writeState(slug, n, id, body)
-      calls.push({ op: 'writeState', args: [slug, n, id, body] })
-      if (id && p.comment?.id !== id) throw new Error(`no comment ${id}`)
-      p.comment = { id: id ?? nextComment++, body }
-      return p.comment.id
-    },
-    async openPull(slug, pr) {
-      calls.push({ op: 'openPull', args: [slug, pr] })
-      const number = nextPr++
-      state.prs.push({
-        number,
-        state: 'OPEN',
-        createdAt: new Date(h.clock.now()).toISOString(),
-        head: pr.head,
-        base: pr.base,
-        headSha: green?.sha ?? null,
-        labels: [],
-        approved: false,
-        comment: null,
-        closedWith: '',
-      })
-      return { number, url: `https://github.com/${slug}/pull/${number}` }
-    },
-    async editPull(slug, n, change) {
-      calls.push({ op: 'editPull', args: [slug, n, change] })
-    },
-    async greenCommit(slug, ref, check, depth) {
-      calls.push({ op: 'read', args: ['greenCommit', slug, ref, check, depth] })
-      return green
-    },
-    async compareRange(slug, base, head) {
-      calls.push({ op: 'read', args: ['compareRange', slug, base, head] })
-      if (base !== 'main') return { status: 'diverged', aheadBy: 1, behindBy: 0, files: toFiles, commits: [] }
-      // The merged PRs as merge commits on the cut's first-parent line, oldest first.
-      const commits = state.merged.map((m, i) => ({
-        sha: `m${i}`,
-        parents: [i ? `m${i - 1}` : 'base', `b${i}`],
-        message: `Merge pull request #${m.number} from o/agent/x\n\n${m.title}`,
-      }))
-      const n = state.aheadBy ?? 0
-      return { status: diverged ? 'diverged' : n ? 'ahead' : 'identical', aheadBy: n, behindBy: 1, files: 0, commits }
-    },
-    async branches(slug, prefix) {
-      calls.push({ op: 'read', args: ['branches', slug, prefix] })
-      return branches
-    },
-    async createBranch(slug, name, sha) {
-      calls.push({ op: 'createBranch', args: [slug, name, sha] })
-    },
-    async closePull(slug, n, comment) {
-      calls.push({ op: 'closePull', args: [slug, n, comment] })
-      const p = /** @type {Required<FakePromo>} */ (find(n))
-      p.state = 'CLOSED'
-      p.closedWith = comment
-    },
-    async mergePull(slug, n) {
-      calls.push({ op: 'mergePull', args: [slug, n] })
-      if (refuse) throw new Error(refuse)
-    },
-  }
-  /** @type {string | null} */
-  let refuse = null
   return {
     ...h,
-    state,
-    pr: (/** @type {number} */ n) => /** @type {Required<FakePromo>} */ (find(n)),
-    marker: (/** @type {number} */ n) => parseMarker(find(n)?.comment?.body),
-    ops: () => calls.filter((c) => c.op !== 'read').map((c) => c.op),
+    pr: (/** @type {number} */ n) => h.gh.pr(n),
+    marker: (/** @type {number} */ n) => h.gh.marker(n),
+    /** The comment a PR was closed with. @param {number} n */
+    closedWith: (n) => h.gh.pr(n).comments?.at(-1)?.body,
+    ops: () => h.gh.calls.filter((c) => !READS.has(c.op)).map((c) => c.op),
     refuseMerges: (/** @type {string | null} */ why) => {
-      refuse = why
+      h.gh.faults.mergeError = why ? new Error(why) : null
     },
   }
 }
@@ -289,7 +200,7 @@ test('prepare opens the promotion PR listing the merged PRs, labels it q:promote
     /Cut at cut-1, the newest `develop` commit with a green `ci` \(\[run\]\(https:\/\/run\/1\)\)\./,
   )
   assert.match(spec.body, /- #11 feat: a\n- #12 fix: b/)
-  assert.deepEqual(h.gh.calls.find((c) => c.args[0] === 'greenCommit')?.args.slice(1), [SLUG, 'develop', 'ci', 50])
+  assert.deepEqual(h.gh.calls.find((c) => c.op === 'greenCommit')?.args, [SLUG, 'develop', 'ci', 50])
   assert.deepEqual(h.pr(500).labels, ['q:promote'])
   const m = h.marker(500)
   assert.equal(m?.graph, 'release-prepare')
@@ -338,10 +249,11 @@ test('prepare refreshes an open promotion of the same cut instead of opening ano
   const h = promoHarness({
     aheadBy: 1,
     merged: [{ number: 13, title: 'c' }],
-    prs: [{ number: 40, head: 'release/2026-11-15-2', headSha: 'cut-1' }],
+    // A release branch is no `from → to` PR: the read finds it by its q:promote label.
+    prs: [{ number: 40, head: 'release/2026-11-15-2', headSha: 'cut-1', labels: ['q:promote'] }],
   })
   await tick(h.deps)
-  assert.deepEqual(h.ops(), ['editPull', 'writeState', 'label'])
+  assert.deepEqual(h.ops(), ['editPull', 'writeState'], 'already labelled')
   const change = h.gh.calls.find((c) => c.op === 'editPull')?.args[2]
   assert.equal(change.title, 'Release 2026-11-15-2')
   assert.match(change.body, /1 commit ahead\.[\s\S]*- #13 c/)
@@ -372,7 +284,7 @@ test('cleanup closes an unmerged promotion PR older than 24 h, with a comment, t
   })
   await tick(h.deps)
   assert.equal(h.pr(41).state, 'CLOSED')
-  assert.match(h.pr(41).closedWith, /^Closed by cambium: not merged within 24 h \(opened 25 h ago\)/)
+  assert.match(String(h.closedWith(41)), /^Closed by cambium: not merged within 24 h \(opened 25 h ago\)/)
   assert.deepEqual(h.pr(41).labels, [], 'q:promote is taken off')
   assert.equal(h.marker(41)?.history.at(-1)?.outcome, 'stale-closed')
   assert.equal(h.marker(41)?.status, 'done')
@@ -398,20 +310,21 @@ test('prepare supersedes an open promotion of an older cut: the new PR opens fir
     ],
   })
   await tick(h.deps)
+  // #41 (`from → to`, no marker) is read before #40 (found by its label), as the query lists them.
   assert.deepEqual(h.ops(), [
     'createBranch',
     'openPull',
     'writeState',
     'label',
+    'closePull',
     'writeState',
     'label',
-    'closePull',
     'closePull',
   ])
   assert.equal(h.gh.calls.find((c) => c.op === 'openPull')?.args[1].head, `release/${localDate(T0)}-4`)
   for (const n of [40, 41]) {
     assert.equal(h.pr(n).state, 'CLOSED')
-    assert.equal(h.pr(n).closedWith, 'Superseded by #500.')
+    assert.equal(h.closedWith(n), 'Superseded by #500.')
   }
   assert.deepEqual(h.pr(40).labels, [], 'q:promote is taken off')
   assert.equal(h.marker(40)?.history.at(-1)?.outcome, 'superseded')

@@ -11,7 +11,7 @@ import { MERGE_RETRY_MINUTES, prGraph } from '../src/graphs/pr.mjs'
 import { newMarker, renderMarker } from '../src/marker.mjs'
 import { taskPrompt } from '../src/phases/task.mjs'
 import { tick } from '../src/tick.mjs'
-import { harness, SLUG } from './fakes.mjs'
+import { baseCommit, harness, SLUG } from './fakes.mjs'
 
 const MIN = 60_000
 
@@ -292,22 +292,16 @@ test('a conflict or changes requested → rework with the reason', async () => {
 })
 
 test('red CI while the base is red: held, not reworked; the repair issue is reworked', async () => {
-  const red = /** @type {any} */ ({
-    state: 'red',
-    branch: 'develop',
-    check: 'ci',
-    red: { sha: 'bad1' },
-    lastGreen: null,
-    suspects: [],
-  })
+  // The base (main, `ci`) failed at bad1.
+  const red = [baseCommit('bad1', ['COMPLETED', 'FAILURE'])]
   const h = submitted({ pr: { checks: 'FAILURE', headSha: 'red1' } })
-  h.gh.health.base = red
+  h.gh.health.history = red
   await tick(h.deps)
   assert.ok(!h.gh.issue(50).labels.includes('q:task'), 'not reworked')
   assert.equal(h.gh.marker(50)?.reworks, undefined)
 
   const repair = submitted({ pr: { checks: 'FAILURE', headSha: 'red1' }, labels: ['red-base'] })
-  repair.gh.health.base = red
+  repair.gh.health.history = red
   await tick(repair.deps)
   assert.equal(repair.gh.marker(50)?.reworks, 1)
 })

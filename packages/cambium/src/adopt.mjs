@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Adopt: an open issue filed without a queue label is triage's, not invisible. Each tick, an issue in the
- * snapshot's `unqueued` (github.mjs) that cambium has never touched gains `q:intake`, and triage takes it from
+ * snapshot's `unqueued` (snapshot.mjs) that cambium has never touched gains `q:intake`, and triage takes it from
  * there: a task, a question for a person, a duplicate, a deferral. Forgetting the label costs one tick, not the
  * issue.
  *
@@ -12,11 +12,11 @@
  * - an issue cambium filed for its own reasons (`watch`, `red-base`, `rescue`, `stall`), or one carrying a label in
  *   `intake.ignoreLabels`.
  *
- * Off with `intake.adopt: false`. The search reads {@link import('./github.mjs').UNQUEUED} issues a tick, oldest
+ * Off with `intake.adopt: false`. The search reads {@link import('./snapshot.mjs').UNQUEUED} issues a tick, oldest
  * first, so a backlog drains a page per tick.
  */
 import { REPAIR_LABEL } from './base-health.mjs'
-import { branchIssue } from './github.mjs'
+import { branchIssue } from './snapshot.mjs'
 import { setLabels } from './issue-state.mjs'
 import { move, Q, queueOf, RESCUE_LABEL, RUNNING, STALL_LABEL } from './labels.mjs'
 import { each } from './tick-ctx.mjs'

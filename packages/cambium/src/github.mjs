@@ -1,16 +1,15 @@
 // @ts-check
 /**
- * The GitHub seam. The tick sees only {@link GitHub}; the default
- * implementation shells out to `graft` so the App identity, token cache and
- * auth are graft's (set `graft.app` in the config to act as the Clock's own
- * App via `GRAFT_APP`).
+ * The GitHub seam. The tick sees only {@link GitHub}, built by snapshot.mjs `snapshotGitHub` over a
+ * {@link RawGitHub}: the transport fetches raw GitHub data, snapshot.mjs holds every rule that turns it into a
+ * {@link Snapshot}. The default transport shells out to `graft` so the App identity, token cache and auth are
+ * graft's (set `graft.app` in the config to act as the Clock's own App via `GRAFT_APP`).
  */
 import { spawn } from 'node:child_process'
 import { projectOf, settingsOf } from './config.mjs'
-import { parseMarker } from './marker.mjs'
 import { Q, QUEUE_LABELS, RUNNING } from './labels.mjs'
-import { BASE_FIELDS, baseHealthOf } from './base-health.mjs'
-import { parseDecideMarker } from './graphs/decide.mjs'
+import { BASE_FIELDS } from './base-health.mjs'
+import { bodyCloses, snapshotGitHub, UNQUEUED } from './snapshot.mjs'
 
 /**
  * @typedef {{
@@ -143,6 +142,16 @@ import { parseDecideMarker } from './graphs/decide.mjs'
  *   `closedPulls`: the newest {@link CLOSED_PULLS} `agent/*` PRs closed without merging (the rescue graph finds the
  *   issues they leave stranded). `readIssues`: these issues, whatever their labels or state; a number that is not
  *   an issue is left out.
+ * @typedef {Omit<GitHub, 'read' | 'readIssues' | 'closedPulls'> & {
+ *   snapshotData(slug: string, plan: import('./snapshot.mjs').ReadPlan, opts?: { fresh?: boolean }): Promise<{ data: any, fresh: boolean }>,
+ *   issueData(slug: string, numbers: number[]): Promise<any>,
+ *   closedPullData(slug: string): Promise<any[]>,
+ * }} RawGitHub
+ *   The transport under {@link GitHub}: the same writes and REST reads, and raw GraphQL answers where the GitHub
+ *   reads snapshots. `snapshotData`: the answer to {@link SNAPSHOT_QUERY} for the parts `plan` asks for, every page
+ *   of queued issues in one `issues` list; `fresh`: false when the release part is a kept earlier answer.
+ *   `issueData`: the answer to {@link issuesQuery} (`i<n>` aliases; a number that is no issue is missing or not an
+ *   `Issue`). `closedPullData`: the PR nodes of {@link CLOSED_PULLS_QUERY}.
  */
 
 const PR_FIELDS = `number url title headRefName baseRefName state headRefOid isDraft isInMergeQueue body mergeable mergeStateStatus reviewDecision createdAt updatedAt mergedAt
@@ -161,9 +170,6 @@ const PR_FIELDS = `number url title headRefName baseRefName state headRefOid isD
     ... on CheckRun { name conclusion detailsUrl title summary }
     ... on StatusContext { context state targetUrl description }
   } } } } } }`
-
-/** How many open issues in no queue one snapshot reads (oldest first): adoption takes them a page at a time. */
-export const UNQUEUED = 20
 
 /**
  * One query per repo per tick: the queued issues and the agent PRs with their checks; with `$release`, also the
@@ -189,7 +195,7 @@ export const SNAPSHOT_QUERY = `query($owner: String!, $name: String!, $labels: [
       }
     }
     stranding: pullRequests(states: CLOSED, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) {
-      nodes { number title url headRefName closedAt closingIssuesReferences(first: 5) { nodes { number title url state createdAt updatedAt } } }
+      nodes { number title url state headRefName closedAt closingIssuesReferences(first: 5) { nodes { number title url state createdAt updatedAt } } }
     }
     ${BASE_FIELDS}
   }
@@ -222,20 +228,7 @@ export const unqueuedSearch = (slug, ignore = []) =>
     'sort:created-asc',
   ].join(' ')
 
-/** GitHub's closing keywords before a same-repo `#n` (graft's closing-refs.mjs, without cross-repo refs). */
-const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s+#(\d+)\b/gi
-
-/**
- * The issues a PR body says it closes. GitHub links these (`closingIssuesReferences`) only for a PR into the
- * DEFAULT branch, so a repo whose agents target another base (sektorapp: `develop`) gets nothing from GitHub;
- * cambium reads the body itself.
- * @param {string | null | undefined} body @returns {number[]}
- */
-export function bodyCloses(body) {
-  return [...new Set([...(body ?? '').matchAll(CLOSING)].map((m) => Number(m[1])))]
-}
-
-/** The issues `numbers`, by alias, for {@link addIssues}. @param {number[]} numbers */
+/** The issues `numbers`, by alias (snapshot.mjs `addIssues`). @param {number[]} numbers */
 export const issuesQuery = (numbers) =>
   `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${numbers
     .map((n) => `i${n}: issueOrPullRequest(number: ${n}) { __typename ... on Issue { ...I } }`)
@@ -292,155 +285,11 @@ export const CLOSED_PULLS_QUERY = `query($owner: String!, $name: String!) { repo
 /** Pages read past the first: 10 × 100 queued issues per repo is far past any real queue. */
 const MAX_ISSUE_PAGES = 10
 
-const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])
-
-/**
- * The first comment holding a marker (from `botLogin` only, when set). Issues and PRs alike.
- * @param {any} n an issue or PR node with `comments` @param {string | null} botLogin
- * @returns {{ id: number, marker: import('./marker.mjs').Marker, author: string | null } | null}
- */
-function stateCommentOf(n, botLogin) {
-  const comment = (n.comments?.nodes ?? []).find(
-    (/** @type {any} */ c) => parseMarker(c.body) && (!botLogin || c.author?.login === botLogin),
-  )
-  return comment
-    ? {
-        id: comment.databaseId,
-        marker: /** @type {any} */ (parseMarker(comment.body)),
-        author: comment.author?.login ?? null,
-      }
-    : null
-}
-
-/**
- * The last comment holding a `cambium:decide` marker. @param {any} n an issue node with `comments`
- * @returns {{ id: number, marker: import('./graphs/decide.mjs').DecideMarker } | null}
- */
-function decideCommentOf(n) {
-  const comment = (n.comments?.nodes ?? []).findLast((/** @type {any} */ c) => parseDecideMarker(c?.body))
-  return comment ? { id: comment.databaseId, marker: /** @type {any} */ (parseDecideMarker(comment.body)) } : null
-}
-
-/** @param {any} n @returns {string[]} */
-const labelsOf = (n) => (n.labels?.nodes ?? []).map((/** @type {any} */ l) => l.name)
-
-/**
- * The `$release` part of the answer → {@link Release}.
- * @param {any} repo @param {{ from: string, to: string }} branches @param {string | null} botLogin
- * @returns {Release}
- */
-function normalizeRelease(repo, { from, to }, botLogin) {
-  /** @type {Map<number, PromotionPr>} */
-  const prs = new Map()
-  for (const p of [...(repo.promoteRef?.nodes ?? []), ...(repo.promoteLabelled?.nodes ?? [])]) {
-    if (!p || prs.has(p.number)) continue
-    const reviews = (p.latestReviews?.nodes ?? []).map((/** @type {any} */ r) => r.state)
-    prs.set(p.number, {
-      number: p.number,
-      url: p.url ?? '',
-      title: p.title ?? '',
-      state: p.state,
-      createdAt: p.createdAt,
-      head: p.headRefName,
-      base: p.baseRefName,
-      headSha: p.headRefOid ?? null,
-      labels: labelsOf(p),
-      approved:
-        p.reviewDecision === 'APPROVED' ||
-        (p.reviewDecision !== 'CHANGES_REQUESTED' &&
-          reviews.includes('APPROVED') &&
-          !reviews.includes('CHANGES_REQUESTED')),
-      autoMerge: Boolean(p.autoMergeRequest),
-      stateComment: stateCommentOf(p, botLogin),
-    })
-  }
-  const compare = repo.toRef?.compare ?? null
-  /** @type {Map<number, { number: number, title: string }>} */
-  const merged = new Map()
-  for (const c of compare?.commits?.nodes ?? [])
-    for (const p of c?.associatedPullRequests?.nodes ?? [])
-      if (p.baseRefName === from && p.state === 'MERGED' && !merged.has(p.number))
-        merged.set(p.number, { number: p.number, title: p.title ?? '' })
-  return {
-    from,
-    to,
-    aheadBy: compare ? (compare.aheadBy ?? 0) : null,
-    merged: [...merged.values()],
-    prs: [...prs.values()],
-    fresh: true,
-  }
-}
-
 /** The fields of the snapshot's `$release` part, kept between release reads. */
 const RELEASE_FIELDS = /** @type {const} */ (['promoteRef', 'promoteLabelled', 'awaiting', 'toRef'])
 
 /** The tips of `from` and `to` in an answer, as one comparable string. @param {any} repo */
 const tipsOf = (repo) => `${repo?.fromTip?.target?.oid ?? ''}:${repo?.toTip?.target?.oid ?? ''}`
-
-/** An issue node → {@link Issue}. @param {any} n @param {string | null} botLogin @returns {Issue} */
-function toIssue(n, botLogin) {
-  return {
-    number: n.number,
-    title: n.title ?? '',
-    url: n.url ?? '',
-    state: n.state,
-    createdAt: n.createdAt,
-    updatedAt: n.updatedAt ?? null,
-    body: n.body ?? '',
-    labels: labelsOf(n),
-    stateComment: stateCommentOf(n, botLogin),
-    decideComment: decideCommentOf(n),
-    blockedBy: (n.blockedBy?.nodes ?? []).filter(Boolean).map((/** @type {any} */ b) => ({
-      number: b.number,
-      state: b.state === 'OPEN' ? 'OPEN' : 'CLOSED',
-      closedAt: b.closedAt ?? null,
-      ...(b.title !== undefined ? { title: b.title ?? '' } : {}),
-      ...(b.url !== undefined ? { url: b.url ?? '' } : {}),
-    })),
-    comments: (n.recent?.nodes ?? []).filter(Boolean).map((/** @type {any} */ c) => ({
-      ...(c.databaseId ? { id: c.databaseId } : {}),
-      author: c.author?.login ?? null,
-      bot: c.author?.__typename === 'Bot',
-      createdAt: c.createdAt ?? '',
-      body: c.body ?? '',
-    })),
-  }
-}
-
-/** The issue an agent branch names: `agent/<n>-<slug>` or `agent/issue-<n>`. @param {string} branch */
-export const branchIssue = (branch) => {
-  const m = /^agent\/(?:issue-)?(\d+)(?:-|$)/.exec(branch)
-  return m ? Number(m[1]) : null
-}
-
-/**
- * The issues the snapshot has not read that PRs name: the ones they close, and for an open PR that closes none, the
- * one its branch names (the reaper pairs those). @param {Snapshot} snap @returns {number[]}
- */
-export const unreadCloses = (snap) => {
-  const named = snap.prs.flatMap((p) =>
-    p.closes.length || p.state !== 'OPEN' ? p.closes : [branchIssue(p.branch)].filter((n) => n !== null),
-  )
-  return [...new Set(named.filter((n) => !snap.issues.has(n)))]
-}
-
-/**
- * Add the answer to {@link issuesQuery} to the snapshot; a number that is not an issue (a PR, or gone) is dropped
- * from every PR's `closes`.
- * @param {Snapshot} snap @param {any} data @param {number[]} asked @param {string | null} [botLogin]
- */
-export function addIssues(snap, data, asked, botLogin = null) {
-  const repo = (data?.data ?? data)?.repository ?? {}
-  for (const n of asked) {
-    const node = repo[`i${n}`]
-    if (node?.__typename === 'Issue') snap.issues.set(n, toIssue(node, botLogin))
-  }
-  for (const p of snap.prs) p.closes = p.closes.filter((n) => snap.issues.has(n))
-  return snap
-}
-
-/** A requested reviewer as GitHub's merge box names it: `@login`, or `team <slug>`. @param {any} r */
-const reviewerName = (r) => (r?.login ? `@${r.login}` : r?.slug ? `team ${r.slug}` : 'a code owner')
 
 /**
  * What a base requires, from the answers of `/rules/branches/<base>` (rules), the rulesets' own reads (for their
@@ -481,122 +330,6 @@ export function mergeRulesOf(rules, names, protection) {
   }
 }
 
-/** The `stranding` part of the answer → {@link ClosedPull}s. @param {any[]} nodes @returns {ClosedPull[]} */
-const closedOf = (nodes) =>
-  nodes.filter(Boolean).map((p) => ({
-    number: p.number,
-    title: p.title ?? '',
-    url: p.url ?? '',
-    branch: p.headRefName ?? '',
-    closedAt: p.closedAt ?? null,
-    closes: (p.closingIssuesReferences?.nodes ?? []).filter(Boolean).map((/** @type {any} */ i) => ({
-      number: i.number,
-      title: i.title ?? '',
-      url: i.url ?? '',
-      state: i.state,
-      createdAt: i.createdAt ?? null,
-      updatedAt: i.updatedAt ?? null,
-    })),
-  }))
-
-/**
- * GraphQL `data` → {@link Snapshot}. Only `agent/*` PRs are kept in `prs`; other open PRs with auto-merge armed go
- * to `armed`.
- *
- * @param {any} data
- * @param {{ botLogin?: string | null, release?: { from: string, to: string } | null }} [opts]
- *   `botLogin`: when set, only that login's markers count. `release`: the branches the query asked about.
- * @returns {Snapshot}
- */
-export function normalize(data, { botLogin = null, release = null, health = null } = {}) {
-  const repo = (data?.data ?? data)?.repository
-  if (!repo) throw new Error('snapshot: no repository in the answer')
-  /** @type {Map<number, Issue>} */
-  const issues = new Map()
-  const addIssue = (/** @type {any} */ n) => {
-    if (!issues.has(n.number)) issues.set(n.number, toIssue(n, botLogin))
-    return n.number
-  }
-  for (const n of [...(repo.issues?.nodes ?? []), ...(repo.awaiting?.nodes ?? [])]) addIssue(n)
-  /** @type {PullRequest[]} */
-  const prs = []
-  /** @type {PullRequest[]} */
-  const armed = []
-  for (const p of [...(repo.open?.nodes ?? []), ...(repo.merged?.nodes ?? [])]) {
-    if (!p?.headRefName) continue
-    const agent = p.headRefName.startsWith('agent/')
-    if (!agent && !(p.state === 'OPEN' && p.autoMergeRequest)) continue
-    const rollup = p.commits?.nodes?.[0]?.commit?.statusCheckRollup ?? null
-    const failing = (rollup?.contexts?.nodes ?? [])
-      .filter((/** @type {any} */ c) => FAILED.has(c.__typename === 'StatusContext' ? c.state : c.conclusion))
-      .map((/** @type {any} */ c) => ({
-        name: c.name ?? c.context,
-        url: c.detailsUrl ?? c.targetUrl ?? null,
-        summary: String(c.title ?? c.description ?? '') + (c.summary ? `\n${String(c.summary).slice(0, 800)}` : ''),
-      }))
-    const into = agent ? prs : armed
-    into.push({
-      number: p.number,
-      url: p.url,
-      branch: p.headRefName,
-      state: p.state,
-      headSha: p.headRefOid ?? null,
-      branchExists: Boolean(p.headRef),
-      inMergeQueue: Boolean(p.isInMergeQueue),
-      autoMerge: Boolean(p.autoMergeRequest),
-      autoMergeAt: p.autoMergeRequest?.enabledAt ?? null,
-      checks: rollup?.state ?? null,
-      failing,
-      closes: [
-        ...new Set([
-          ...(p.closingIssuesReferences?.nodes ?? []).map((/** @type {any} */ n) => n.number),
-          ...bodyCloses(p.body),
-        ]),
-      ],
-      mergeable: p.mergeable ?? null,
-      mergeState: p.mergeStateStatus ?? null,
-      reviewDecision: p.reviewDecision ?? null,
-      createdAt: p.createdAt ?? null,
-      updatedAt: p.updatedAt ?? null,
-      mergedAt: p.mergedAt ?? null,
-      title: p.title ?? '',
-      draft: Boolean(p.isDraft),
-      queue: p.mergeQueueEntry
-        ? { position: p.mergeQueueEntry.position ?? null, state: p.mergeQueueEntry.state ?? null }
-        : null,
-      additions: p.additions ?? null,
-      deletions: p.deletions ?? null,
-      files: p.changedFiles ?? null,
-      counts: [
-        ...(rollup?.contexts?.checkRunCountsByState ?? []),
-        ...(rollup?.contexts?.statusContextCountsByState ?? []),
-      ],
-      base: p.baseRefName ?? null,
-      approvals: (p.latestReviews?.nodes ?? []).filter((/** @type {any} */ r) => r?.state === 'APPROVED').length,
-      codeOwnerRequests: (p.reviewRequests?.nodes ?? [])
-        .filter((/** @type {any} */ r) => r?.asCodeOwner)
-        .map((/** @type {any} */ r) => reviewerName(r.requestedReviewer)),
-      checkNames: (rollup?.contexts?.nodes ?? [])
-        .map((/** @type {any} */ c) => c?.name ?? c?.context)
-        .filter((/** @type {any} */ n) => typeof n === 'string'),
-    })
-  }
-  const unqueued = repo.unqueued
-    ? (repo.unqueued.nodes ?? [])
-        .filter((/** @type {any} */ n) => n?.number && !issues.has(n.number))
-        .map((/** @type {any} */ n) => toIssue(n, botLogin))
-    : null
-  return {
-    issues,
-    prs,
-    ...(unqueued ? { unqueued } : {}),
-    ...(repo.stranding ? { closed: closedOf(repo.stranding.nodes ?? []) } : {}),
-    ...(repo.open ? { armed } : {}),
-    ...(release ? { release: normalizeRelease(repo, release, botLogin) } : {}),
-    ...(health ? { base: baseHealthOf(repo, health) } : {}),
-  }
-}
-
 /**
  * Run a command, resolve its stdout; reject with its stderr on a non-zero exit.
  *
@@ -632,6 +365,8 @@ export function exec(cmd, args, { input, cwd, env } = {}) {
  * forced on the next tick when the tips of `from` or `to` moved (a merge), when cambium wrote to a promotion PR,
  * or by `read(slug, { fresh: true })`. A write to a kept `q:promote` issue drops it from the kept answer.
  *
+ * The reads return raw data ({@link RawGitHub}); snapshot.mjs `snapshotGitHub` makes them a {@link GitHub}.
+ *
  * @param {{ config: import('./config.mjs').Config, exec?: Exec, now?: () => number }} opts
  * @returns {GitHub}
  */
@@ -664,18 +399,26 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
     if (k) k.dirty = true
   }
 
-  return {
-    async read(slug, { fresh = false } = {}) {
+  /** The answer to {@link issuesQuery}; a number that resolves to nothing fails the whole query: then one at a time. */
+  const issueData = async (/** @type {string} */ slug, /** @type {number[]} */ numbers) => {
+    const [owner, name] = slug.split('/')
+    const ask = (/** @type {number[]} */ ns) =>
+      json(graft(slug, ['graphql', issuesQuery(ns), '--vars', JSON.stringify({ owner, name })]))
+    return ask(numbers).catch(async () => {
+      const one = await Promise.all(numbers.map((n) => ask([n]).catch(() => null)))
+      return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
+    })
+  }
+
+  /** @type {RawGitHub} */
+  const raw = {
+    async snapshotData(slug, { release, health, adopt, ignoreLabels }, { fresh = false } = {}) {
       const [owner, name] = slug.split('/')
-      const repo = projectOf(config, slug)
-      const r = repo?.release
-      // Whenever there is a promotion (`from` ≠ `to`), on or off: the `q:promote` issues need the comparison
-      // (promotion.mjs); the release graphs check `enabled` themselves. Read every `readEveryMinutes`, else kept.
-      const release = r && r.from !== r.to ? { from: r.from, to: r.to } : null
+      const r = projectOf(config, slug)?.release
+      // The release part is read every `readEveryMinutes`, else kept.
       const k = release ? kept.get(slug) : undefined
       const due = Boolean(r && release && (fresh || !k || k.dirty || now() - k.at >= r.readEveryMinutes * 60_000))
       const branches = release ?? { from: '', to: '' }
-      const health = repo?.requiredCheck ? { branch: repo.baseBranch, check: repo.requiredCheck } : null
       const vars = JSON.stringify({
         owner,
         name,
@@ -686,8 +429,8 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         health: Boolean(health),
         baseRef: health ? `refs/heads/${health.branch}` : '',
         check: health?.check ?? '',
-        adopt: config.intake.adopt,
-        unqueued: config.intake.adopt ? unqueuedSearch(slug, config.intake.ignoreLabels) : '',
+        adopt,
+        unqueued: adopt ? unqueuedSearch(slug, ignoreLabels) : '',
       })
       const data = await json(graft(slug, ['graphql', SNAPSHOT_QUERY, '--vars', vars]))
       const answered = (data?.data ?? data)?.repository
@@ -703,7 +446,7 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         }
       }
       // More than 100 queued issues: follow the cursor, or the newest ones are never scheduled or watched.
-      const issues = (data?.data ?? data)?.repository?.issues
+      const issues = answered?.issues
       for (let page = 0, info = issues?.pageInfo; info?.hasNextPage && page < MAX_ISSUE_PAGES; page++) {
         const pageVars = JSON.stringify({ owner, name, labels: QUEUE_LABELS, after: info.endCursor })
         const next = await json(graft(slug, ['graphql', ISSUES_PAGE_QUERY, '--vars', pageVars]))
@@ -711,21 +454,9 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         issues.nodes.push(...(more?.nodes ?? []))
         info = more?.pageInfo
       }
-      const snap = normalize(data, { botLogin: settingsOf(config, slug).botLogin, release, health })
-      snap.rateLimit = (data?.data ?? data)?.rateLimit ?? null
-      if (snap.release) snap.release.fresh = due
-      const unread = unreadCloses(snap)
-      if (!unread.length) return snap
-      // Issues named only in PR bodies (in no queue): one more query, for those.
-      const ask = (/** @type {number[]} */ ns) =>
-        json(graft(slug, ['graphql', issuesQuery(ns), '--vars', JSON.stringify({ owner, name })]))
-      // A number that resolves to nothing fails the whole query: then one at a time, skipping those.
-      const more = await ask(unread).catch(async () => {
-        const one = await Promise.all(unread.map((n) => ask([n]).catch(() => null)))
-        return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
-      })
-      return addIssues(snap, more, unread, settingsOf(config, slug).botLogin)
+      return { data, fresh: due }
     },
+    issueData,
     async probe(slug, etags) {
       const repo = projectOf(config, slug)
       const r = repo?.release
@@ -935,23 +666,10 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
       const linked = `Closes #${issue}${body ? `\n\n${body}` : ''}`
       await graft(slug, ['api', 'PATCH', path, '--body', JSON.stringify({ body: linked })])
     },
-    async closedPulls(slug) {
+    async closedPullData(slug) {
       const [owner, name] = slug.split('/')
       const data = await json(graft(slug, ['graphql', CLOSED_PULLS_QUERY, '--vars', JSON.stringify({ owner, name })]))
-      const closed = (data?.data ?? data)?.repository?.closed?.nodes ?? []
-      return normalize({ repository: { open: { nodes: closed } } }).prs
-    },
-    async readIssues(slug, numbers) {
-      if (!numbers.length) return new Map()
-      const [owner, name] = slug.split('/')
-      const ask = (/** @type {number[]} */ ns) =>
-        json(graft(slug, ['graphql', issuesQuery(ns), '--vars', JSON.stringify({ owner, name })]))
-      // A number that resolves to nothing fails the whole query: then one at a time, skipping those.
-      const data = await ask(numbers).catch(async () => {
-        const one = await Promise.all(numbers.map((n) => ask([n]).catch(() => null)))
-        return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
-      })
-      return addIssues({ issues: new Map(), prs: [] }, data, numbers, settingsOf(config, slug).botLogin).issues
+      return (data?.data ?? data)?.repository?.closed?.nodes ?? []
     },
     async addBlockedBy(slug, number, blocker) {
       // The dependencies API takes the blocker's database id, not its number.
@@ -961,4 +679,5 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
       return { state: b.state === 'open' ? 'OPEN' : 'CLOSED' }
     },
   }
+  return snapshotGitHub(raw, config)
 }

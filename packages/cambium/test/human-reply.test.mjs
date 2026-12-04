@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalize } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { humanReplies, parseAnswer, quoted, REPLY_CHARS, replyContextOf, stateSince } from '../src/human-reply.mjs'
 import { newMarker, parseMarker, renderMarker } from '../src/marker.mjs'
 import { fingerprintOf, triageInputs } from '../src/triage-inputs.mjs'

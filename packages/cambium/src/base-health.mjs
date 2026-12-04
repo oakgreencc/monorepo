@@ -37,7 +37,7 @@ export const BASE_FIELDS = `baseRef: ref(qualifiedName: $baseRef) @include(if: $
         checkSuites(first: 10) { nodes { branch { name } checkRuns(first: 3, filterBy: { checkName: $check }) { nodes { status conclusion detailsUrl } } } }
       } } } }
     }
-    repairs: issues(labels: ["${REPAIR_LABEL}"], states: OPEN, first: 5) @include(if: $health) { nodes { number } }`
+    repairs: issues(labels: ["${REPAIR_LABEL}"], states: OPEN, first: 5) @include(if: $health) { nodes { number state labels(first: 30) { nodes { name } } } }`
 
 /**
  * @typedef {{ sha: string, headline: string, pr: number | null }} BaseCommit
@@ -80,16 +80,15 @@ const commitOf = (n) => ({
 })
 
 /**
- * The base's health from its history, newest first. The newest commit with a verdict decides: a pending or
+ * The base's health from its history, newest first (its `repairs` are snapshot.mjs's). The newest commit with a verdict decides: a pending or
  * cancelled run on the head says nothing, so a red base stays red until a run passes.
  *
  * @param {any} repo the snapshot's `repository` @param {{ branch: string, check: string }} at
- * @returns {BaseHealth}
+ * @returns {Omit<BaseHealth, 'repairs'>}
  */
 export function baseHealthOf(repo, { branch, check }) {
   const nodes = repo?.baseRef?.target?.history?.nodes ?? []
-  const repairs = (repo?.repairs?.nodes ?? []).map((/** @type {any} */ n) => n.number)
-  const base = { branch, check, head: nodes[0]?.oid ?? null, repairs }
+  const base = { branch, check, head: nodes[0]?.oid ?? null }
   const verdict = (/** @type {any} */ n) => verdictOf(n, branch)
   const decided = nodes.findIndex(verdict)
   if (decided === -1) return { ...base, state: 'unknown', red: null, lastGreen: null, suspects: [] }

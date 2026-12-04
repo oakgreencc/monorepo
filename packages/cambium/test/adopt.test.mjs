@@ -5,7 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveConfig } from '../src/config.mjs'
-import { normalize, unqueuedSearch } from '../src/github.mjs'
+import { unqueuedSearch } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { newMarker, renderMarker } from '../src/marker.mjs'
 import { tick } from '../src/tick.mjs'
 import { harness, SLUG } from './fakes.mjs'
@@ -85,10 +86,9 @@ test('normalize: the search answer becomes `unqueued`, without the issues the sn
     labels: { nodes: labels.map((name) => ({ name })) },
   })
   const snap = normalize({
-    repository: {
-      issues: { nodes: [node(1, ['q:task'])] },
-      unqueued: { nodes: [node(1, ['q:task']), node(2, ['bug']), {}] },
-    },
+    // The search is a root field of the query, beside `repository`.
+    unqueued: { nodes: [node(1, ['q:task']), node(2, ['bug']), {}] },
+    repository: { issues: { nodes: [node(1, ['q:task'])] } },
   })
   assert.deepEqual(
     snap.unqueued?.map((i) => [i.number, i.labels]),

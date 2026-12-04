@@ -7,15 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { resolveConfig } from '../src/config.mjs'
-import {
-  addIssues,
-  graftGitHub,
-  ISSUES_PAGE_QUERY,
-  issuesQuery,
-  normalize,
-  SNAPSHOT_QUERY,
-  unreadCloses,
-} from '../src/github.mjs'
+import { graftGitHub, ISSUES_PAGE_QUERY, issuesQuery, SNAPSHOT_QUERY } from '../src/github.mjs'
+import { addIssues, normalize, unreadCloses } from '../src/snapshot.mjs'
 import { byPriorityThenAge, move } from '../src/labels.mjs'
 import { plist } from '../src/launchd.mjs'
 import {
@@ -530,7 +523,7 @@ test('launchd plist: workers run at Standard priority with a UTF-8 locale', () =
 })
 
 test('snapshot: closing refs from the PR body count, for a PR into a non-default base', async () => {
-  const { normalize, bodyCloses, unreadCloses, addIssues } = await import('../src/github.mjs')
+  const { normalize, bodyCloses, unreadCloses, addIssues } = await import('../src/snapshot.mjs')
   assert.deepEqual(bodyCloses('Closes #12\n\nalso fixes: #13, resolved #12; see #14 and acme/wiki#15'), [12, 13])
   const snap = normalize({
     repository: {

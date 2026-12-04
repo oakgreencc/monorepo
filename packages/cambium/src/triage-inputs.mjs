@@ -11,7 +11,7 @@
  * it only for a needs-human verdict.
  */
 import { createHash } from 'node:crypto'
-import { branchIssue } from './github.mjs'
+import { branchIssue } from './snapshot.mjs'
 import { isReply, selfLogins } from './human-reply.mjs'
 import { RUNNING, STALL_LABEL } from './labels.mjs'
 

@@ -17,41 +17,16 @@ const MIN = 60_000
 const task = (/** @type {number} */ number) => ({ number, labels: ['q:task'] })
 
 /**
- * A harness whose GitHub has a probe over a fake REST: each request's current ETag is `state.tags[name]`; one
- * sent with that tag answers 304, anything else 200 (or an error, for a name in `state.errors`).
+ * A harness whose GitHub probe answers by ETag: each request's current ETag is `gh.etags[name]`; one sent with that
+ * tag answers 304, anything else 200 (or an error, for a name in `gh.faults.probeErrors`).
  * @param {Parameters<typeof harness>[0]} [seed]
  */
 function probed(seed = {}) {
   // Paused: read and heartbeat only, so nothing the tick does changes what the probe sees.
   const h = harness(seed)
   h.deps.store.setMode('paused')
-  const state = {
-    tags: /** @type {Record<string, string>} */ ({ issues: 'W/"i1"', base: 'W/"b1"' }),
-    errors: /** @type {string[]} */ ([]),
-    fail: /** @type {Error | null} */ (null),
-  }
-  /** @type {Record<string, string | null>[]} */
-  const sent = []
-  h.deps.github = {
-    ...h.gh.github,
-    async probe(_slug, etags) {
-      sent.push({ ...etags })
-      if (state.fail) throw state.fail
-      /** @type {import('../src/github.mjs').Probe} */
-      const out = { changed: false, etags: {}, errors: [] }
-      for (const [name, tag] of Object.entries(state.tags)) {
-        if (state.errors.includes(name)) {
-          out.changed = true
-          out.etags[name] = null
-          out.errors.push(`${name}: 502`)
-        } else {
-          if (etags[name] !== tag) out.changed = true
-          out.etags[name] = tag
-        }
-      }
-      return out
-    },
-  }
+  Object.assign(h.gh.etags, { issues: 'W/"i1"', base: 'W/"b1"' })
+  const sent = h.gh.probes
   h.gh.health.rateLimit = { cost: 10, remaining: 4990, resetAt: '2026-11-16T13:00:00Z' }
   const reads = () => h.gh.calls.filter((c) => c.op === 'read').length
   const read = () => h.beats.at(-1)?.repos[0].read
@@ -59,7 +34,7 @@ function probed(seed = {}) {
     h.clock.advance(MIN / 2)
     await tick(h.deps)
   }
-  return { ...h, state, sent, reads, read, next, probes: () => sent.length }
+  return { ...h, sent, reads, read, next, probes: () => sent.length }
 }
 
 test('the first tick, with nothing cached, probes and reads in full', async () => {
@@ -91,7 +66,7 @@ test('every probe request 304: the snapshot is reused, no GraphQL read', async (
 test('a 200 on the issues list forces a full read and stores its fresh ETag', async () => {
   const h = probed({ issues: [task(1)] })
   await tick(h.deps)
-  h.state.tags.issues = 'W/"i2"'
+  h.gh.etags.issues = 'W/"i2"'
   await h.next()
   assert.equal(h.reads(), 2)
   assert.deepEqual(h.read(), { kind: 'full', why: 'changed' })
@@ -103,7 +78,7 @@ test('a 200 on the issues list forces a full read and stores its fresh ETag', as
 test('a 200 on a branch ref forces a full read', async () => {
   const h = probed({ issues: [task(1)] })
   await tick(h.deps)
-  h.state.tags.base = 'W/"b2"'
+  h.gh.etags.base = 'W/"b2"'
   await h.next()
   assert.equal(h.reads(), 2)
   assert.deepEqual(h.read(), { kind: 'full', why: 'changed' })
@@ -112,12 +87,12 @@ test('a 200 on a branch ref forces a full read', async () => {
 test('an error on one probe request forces a full read; that request goes unconditional next time', async () => {
   const h = probed({ issues: [task(1)] })
   await tick(h.deps)
-  h.state.errors = ['base']
+  h.gh.faults.probeErrors.add('base')
   await h.next()
   assert.equal(h.reads(), 2)
   assert.deepEqual(h.read(), { kind: 'full', why: 'probe-failed' })
   assert.ok(h.events.some((e) => e.level === 'warn' && /probe: base: 502/.test(e.msg)))
-  h.state.errors = []
+  h.gh.faults.probeErrors.clear()
   await h.next()
   assert.deepEqual(h.sent.at(-1), { issues: 'W/"i1"', base: null })
   assert.equal(h.reads(), 3, 'no tag for base: its 200 reads again')
@@ -205,7 +180,7 @@ test('fullReadEvery is configurable; 1 reads in full every tick without probing'
 test('a failed probe falls back to a full read', async () => {
   const h = probed({ issues: [task(1)] })
   await tick(h.deps)
-  h.state.fail = new Error('graft api exited 1')
+  h.gh.faults.probe = new Error('graft api exited 1')
   await h.next()
   assert.equal(h.reads(), 2)
   assert.deepEqual(h.read(), { kind: 'full', why: 'probe-failed' })
@@ -222,6 +197,8 @@ test('a config change for the repo reads afresh', async () => {
 
 test('a GitHub without a probe reads in full every tick', async () => {
   const h = harness({ issues: [task(1)] })
+  const { probe: _probe, ...github } = h.deps.github
+  h.deps.github = github
   await tick(h.deps)
   await tick(h.deps)
   assert.equal(h.gh.calls.filter((c) => c.op === 'read').length, 2)
@@ -281,11 +258,9 @@ test('graftGitHub.probe: graft api --include with If-None-Match; all 304 unchang
 })
 
 test('a reused snapshot marks its release part not fresh, as a kept one is', async () => {
-  const h = probed({ issues: [task(1)] })
-  const read = h.deps.github.read
-  h.deps.github.read = async (slug, opts) => ({
-    ...(await read(slug, opts)),
-    release: /** @type {any} */ ({ from: 'main', to: 'prod', prs: [], fresh: true }),
+  const h = probed({
+    issues: [task(1)],
+    config: { repos: [{ slug: 'o/r', path: '/repo', release: { from: 'main', to: 'prod' } }] },
   })
   const ctx = /** @type {any} */ ({ reads: new Map() })
   const first = await readRepo(h.deps, ctx, h.deps.config.repos[0].slug)

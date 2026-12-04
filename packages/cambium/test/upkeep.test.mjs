@@ -2,7 +2,7 @@
 /** Upkeep: the hourly reaper of untracked agent PRs, and the triage-input fingerprint. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { branchIssue, unreadCloses } from '../src/github.mjs'
+import { branchIssue, unreadCloses } from '../src/snapshot.mjs'
 import { reapVerdict } from '../src/upkeep.mjs'
 import { newMarker, renderMarker } from '../src/marker.mjs'
 import { tick } from '../src/tick.mjs'

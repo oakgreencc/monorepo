@@ -3,7 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { baseHealthOf, repairBody, REPAIR_LABEL } from '../src/base-health.mjs'
-import { normalize, SNAPSHOT_QUERY } from '../src/github.mjs'
+import { SNAPSHOT_QUERY } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { tick } from '../src/tick.mjs'
 import { harness, SLUG } from './fakes.mjs'
 
@@ -54,10 +55,7 @@ test('baseHealthOf: only runs for the base branch count; a merged PR is one susp
     [['m2', 4625]],
   )
 })
-const repoOf = (/** @type {any[]} */ nodes, /** @type {number[]} */ repairs = []) => ({
-  baseRef: { target: { history: { nodes } } },
-  repairs: { nodes: repairs.map((number) => ({ number })) },
-})
+const repoOf = (/** @type {any[]} */ nodes) => ({ baseRef: { target: { history: { nodes } } } })
 const OK = /** @type {[string, string]} */ (['COMPLETED', 'SUCCESS'])
 const RED = /** @type {[string, string]} */ (['COMPLETED', 'FAILURE'])
 
@@ -91,13 +89,25 @@ test('baseHealthOf: the newest commit with a verdict decides; pending and cancel
 test('baseHealthOf: no verdict in the window is unknown; red with no green names every commit', () => {
   assert.equal(baseHealthOf(repoOf([commit('a', null), commit('b', ['COMPLETED', 'CANCELLED'])]), AT).state, 'unknown')
   assert.equal(baseHealthOf({}, AT).state, 'unknown')
-  const h = baseHealthOf(repoOf([commit('b', RED), commit('a', ['COMPLETED', 'TIMED_OUT'])], [77]), AT)
+  const h = baseHealthOf(repoOf([commit('b', RED), commit('a', ['COMPLETED', 'TIMED_OUT'])]), AT)
   assert.equal(h.lastGreen, null)
   assert.deepEqual(
     h.suspects.map((c) => c.sha),
     ['b', 'a'],
   )
-  assert.deepEqual(h.repairs, [77])
+})
+
+test('snapshot: the repairs are the open issues labelled red-base', () => {
+  const issue = (/** @type {number} */ number, /** @type {string} */ state, /** @type {string[]} */ labels) => ({
+    number,
+    state,
+    labels: { nodes: labels.map((name) => ({ name })) },
+  })
+  const repository = {
+    ...repoOf([commit('b', RED)]),
+    repairs: { nodes: [issue(77, 'OPEN', [REPAIR_LABEL]), issue(78, 'CLOSED', [REPAIR_LABEL]), issue(79, 'OPEN', [])] },
+  }
+  assert.deepEqual(normalize({ repository }, { health: AT }).base?.repairs, [77])
 })
 
 test('snapshot: the base read is in the query and normalized only when asked for', () => {
@@ -117,7 +127,9 @@ test('repair body: the spec names the failing run, the suspects and the way out'
     assert.ok(body.includes(needle), needle)
 })
 
-/** A graph-engine harness with `base` set to red (suspects #4625) or green. */
+/** The base history that is red at c4 (suspects #4625). */
+const RED_HISTORY = [commit('c4', RED, 4625), commit('c1', OK)]
+/** A graph-engine harness with `base` (develop, `ci`) red, or green. */
 function red(seed = {}) {
   const h = harness({
     ...seed,
@@ -126,11 +138,11 @@ function red(seed = {}) {
       .../** @type {any} */ (seed).config,
     },
   })
-  h.gh.health.base = baseHealthOf(repoOf([commit('c4', RED, 4625), commit('c1', OK)]), AT)
+  h.gh.health.history = RED_HISTORY
   return h
 }
 const green = (/** @type {ReturnType<typeof harness>} */ h) => {
-  h.gh.health.base = baseHealthOf(repoOf([commit('c5', OK), commit('c4', RED)]), AT)
+  h.gh.health.history = [commit('c5', OK), commit('c4', RED)]
 }
 const created = (/** @type {ReturnType<typeof harness>} */ h) => h.gh.calls.filter((c) => c.op === 'createIssue')
 
@@ -148,9 +160,9 @@ test('red base: one repair issue, top priority, in q:task; not opened twice', as
 test('red base: Schedule starts only the repair, which takes no slot', async () => {
   const h = red({ issues: [{ number: 1, labels: ['q:task'] }], config: { phases: { task: { cap: 2 } } } })
   // #1 started before the base went red; a slot is still free.
-  h.gh.health.base = null
+  h.gh.health.history = null
   await tick(h.deps)
-  h.gh.health.base = red().gh.health.base
+  h.gh.health.history = RED_HISTORY
   const queued = await h.gh.github.createIssue(SLUG, { title: 'queued', body: 'b', labels: ['q:task'] })
   await tick(h.deps)
   assert.deepEqual(
@@ -168,9 +180,9 @@ test('red base: Schedule starts only the repair, which takes no slot', async () 
 
   // Every slot taken: the repair still starts.
   const full = red({ issues: [{ number: 1, labels: ['q:task'] }], config: { phases: { task: { cap: 1 } } } })
-  full.gh.health.base = null
+  full.gh.health.history = null
   await tick(full.deps)
-  full.gh.health.base = red().gh.health.base
+  full.gh.health.history = RED_HISTORY
   await tick(full.deps)
   await tick(full.deps)
   assert.deepEqual(
@@ -191,13 +203,14 @@ test('unknown base gates nothing', async () => {
 })
 
 test('red base: a failed attempt is requeued at the same attempt, never to q:human', async () => {
-  const h = harness({
+  const h = red({
     issues: [{ number: 3, labels: ['q:task'] }],
     config: { phases: { task: { maxAttempts: 1 } } },
   })
+  h.gh.health.history = null
   await tick(h.deps)
   const w = /** @type {any} */ (h.deps.store.worker(SLUG, 3))
-  h.gh.health.base = red().gh.health.base
+  h.gh.health.history = RED_HISTORY
   h.procs.live.delete(w.pid)
   await tick(h.deps)
   const m = h.gh.marker(3)

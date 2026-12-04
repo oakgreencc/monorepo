@@ -16,7 +16,7 @@
  *   `rescue.everyMinutes` a sweep for stuck items, each diagnosed and unstuck by the rescue graph.
  */
 import { drive } from './graph-engine.mjs'
-import { branchIssue } from './github.mjs'
+import { branchIssue } from './snapshot.mjs'
 import { MIN } from './issue-state.mjs'
 import { RUNNING } from './labels.mjs'
 import { rescueStep } from './rescue-engine.mjs'

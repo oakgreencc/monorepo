@@ -15,7 +15,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { ASK_LENSES, ASK_SESSION } from './ask.mjs'
 import { Q, WHY } from './labels.mjs'
-import { branchIssue } from './github.mjs'
+import { branchIssue } from './snapshot.mjs'
 
 /**
  * @typedef {import('./github.mjs').Issue} Issue
