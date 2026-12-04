@@ -8,7 +8,7 @@
  * The triage worker runs in a read-only checkout (workers.mjs `readOnly`): detached at the base branch, no install,
  * no Edit/Write. It reads code to judge the issue, and nothing it could leave behind is worth keeping.
  */
-import { botLoginOf, capsFor } from '../config.mjs'
+import { projectOf, settingsOf } from '../config.mjs'
 import { z } from 'zod'
 import { defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
 import { iso, key, markerOf, MIN, setLabels, setMarker } from '../issue-state.mjs'
@@ -150,9 +150,9 @@ const startTriage = declare(
       const { config, spawner, store } = ctx
       const { slug, snap } = ctx.subject
       const issue = issueOf(ctx)
-      const repo = config.repos.find((r) => r.slug === slug)
+      const repo = projectOf(config, slug)
       if (!repo) throw new Error(`${slug} is not in the config`)
-      const caps = capsFor(config, slug, 'dispatch')
+      const caps = { ...config.phases.dispatch, ...repo.phases.dispatch }
       const m0 = intakeMarker(issue)
       if (m0.attempt > caps.maxAttempts)
         return { to: 'human', reason: `${caps.maxAttempts} triage attempts spent`, outcome: 'budget' }
@@ -165,15 +165,13 @@ const startTriage = declare(
       }
       // A human reply since the issue last waited (on a needs-human, defer or blocked reason) is the answer to it.
       const reply = m0.reply ?? replyContextOf(markerOf(issue))
-      const replies = reply
-        ? quoted(humanReplies(issue, { since: reply.since, botLogin: botLoginOf(config, slug) }))
-        : []
+      const replies = reply ? quoted(humanReplies(issue, { since: reply.since, botLogin: repo.botLogin })) : []
       await land(ctx, 'triaging', {
         ...m0,
         reply,
         // The inputs this worker sees; to-human keeps them on a needs-human verdict, so the stall fallback re-triages it only on a change.
         fingerprint: {
-          hash: fingerprintOf(issue, snap, { botLogin: botLoginOf(config, slug) }),
+          hash: fingerprintOf(issue, snap, { botLogin: repo.botLogin }),
           at: iso(ctx.tick.now),
         },
         deferUntil: null,
@@ -278,7 +276,7 @@ const triaging = declare(
         if (host && host !== config.host) return { ready: false }
         return { ready: true, output: { exit: 'lost', ...lostLeaseOf(ctx) } }
       }
-      const caps = capsFor(config, slug, 'dispatch')
+      const caps = settingsOf(config, slug).phases.dispatch
       if (
         !reaped?.has(w.pid) &&
         stopOverdue({ procs, store, log: ctx.log }, w, caps.wallClockMinutes, ctx.tick.now) !== 'gone'

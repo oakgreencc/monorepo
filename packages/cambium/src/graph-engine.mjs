@@ -15,6 +15,7 @@
  * Schedule admits entries), when it enters a wait (polled next tick, unless the wait is `pollOnEntry`), at END,
  * or at a wait that is not ready.
  */
+import { projectOf } from './config.mjs'
 import { upkeep } from './upkeep.mjs'
 import { advance, END } from './graph/index.mjs'
 import { deleteMergedBranch, prGraph } from './graphs/pr.mjs'
@@ -107,7 +108,7 @@ async function releaseWorker(deps, s) {
   const w = deps.store.worker(s.slug, s.number)
   if (!w) return
   deps.store.removeWorker(s.slug, s.number)
-  const repo = deps.config.repos.find((r) => r.slug === s.slug)
+  const repo = projectOf(deps.config, s.slug)
   if (!repo) return
   const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch })
   if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: s.slug, issue: s.number })
