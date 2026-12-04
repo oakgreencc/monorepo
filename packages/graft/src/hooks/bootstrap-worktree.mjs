@@ -15,7 +15,8 @@
  * worktree without the marker: a CLI session, the main checkout and a worktree
  * EnterWorktree already bootstrapped are all left alone.
  */
-import { bootstrap, isDesktopSession } from '../bootstrap.mjs'
+import { bootstrap } from '../bootstrap.mjs'
+import { isDesktopSession } from '../worktree-state.mjs'
 import { syncOnto } from './sync-worktree.mjs'
 
 /**

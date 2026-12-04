@@ -25,6 +25,7 @@ import { loadProjectConfig, parseRemote } from './config.mjs'
 import { clientFor } from './github/app.mjs'
 import { currentSession, grantsDir, listLive, logPath, readGrant } from './maintainer.mjs'
 import { policyFrom, readAtRef, readAtRoot } from './protected.mjs'
+import { gitDir as gitDirOf, gitCommonDir as gitCommonDirOf } from './worktree-state.mjs'
 
 /** The git subcommands graft runs that reach the remote. Never `push`: graft does not push. */
 const REMOTE_READS = new Set(['fetch', 'ls-remote'])
@@ -205,14 +206,11 @@ export function resolveContext({
     },
 
     gitDir() {
-      return once('gitDir', () => git(['rev-parse', '--absolute-git-dir']).trim())
+      return once('gitDir', () => gitDirOf(git))
     },
 
     gitCommonDir() {
-      return once('commonDir', () => {
-        const d = git(['rev-parse', '--git-common-dir']).trim()
-        return isAbsolute(d) ? d : resolve(root ?? start, d)
-      })
+      return once('commonDir', () => gitCommonDirOf(git, root ?? start))
     },
 
     /** The maintainer grants as `session` (default: this process's) sees them. */

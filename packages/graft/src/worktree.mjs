@@ -34,14 +34,12 @@
 
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { enteredAtPath } from './worktree-state.mjs'
 
-/** The file, in the worktree's git dir, holding the commit the worktree was created on. */
-export const ENTERED_AT = 'graft-entered-at'
+// Where the record lives: worktree-state.mjs.
+export { ENTERED_AT } from './worktree-state.mjs'
 
 const SHA = /^[0-9a-f]{40}$/
-
-/** @param {(args: string[]) => string} git */
-const enteredAtPath = (git) => git(['rev-parse', '--path-format=absolute', '--git-path', ENTERED_AT]).trim()
 
 /**
  * Record `sha` as the commit this worktree was created on — once: the first
