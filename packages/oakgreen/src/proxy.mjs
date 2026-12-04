@@ -16,7 +16,7 @@ import { createServer, request } from 'node:http'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertMigrated, forestPath, readForest, sectionOf, serviceDir } from '@oakgreencc/graft/forest'
+import { loadForest, serviceDir } from '@oakgreencc/graft/forest'
 
 export const LABEL = 'com.oakgreencc.proxy'
 export const DEFAULT_PORT = 80
@@ -45,18 +45,11 @@ export function loadRoutes({
   /** @type {Routes} */
   const routes = { ...DEFAULT_ROUTES }
   const errors = []
-  const path = forestPath(undefined, { env, home })
-  let cfg
-  try {
-    const { forest } = readForest(path, read)
-    assertMigrated('proxy', forest, { env, home }, exists)
-    cfg = sectionOf(forest, 'proxy')
-  } catch (err) {
-    const message = /** @type {Error} */ (err).message
-    if (/oakgreen config migrate/.test(message)) throw err
-    return { routes, errors: [message] }
-  }
-  for (const [name, port] of Object.entries(cfg?.routes ?? {})) {
+  const loaded = loadForest('proxy', { env, home, read, exists })
+  if (loaded.error?.migrate) throw loaded.error
+  if (loaded.error) return { routes, errors: [loaded.error.message] }
+  const { path } = loaded
+  for (const [name, port] of Object.entries(loaded.section.routes ?? {})) {
     const n = name.toLowerCase()
     if (!NAME.test(n)) errors.push(`${path}: proxy route name '${name}' is not a DNS label`)
     else if (port === null) delete routes[n]

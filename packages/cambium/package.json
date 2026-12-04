@@ -27,6 +27,7 @@
   "exports": {
     "./graph": "./src/graph/index.mjs",
     "./graph/langgraph": "./src/graph/langgraph.mjs",
+    "./layout": "./src/layout.mjs",
     "./package.json": "./package.json"
   },
   "files": [

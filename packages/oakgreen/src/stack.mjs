@@ -1,6 +1,8 @@
 // @ts-check
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { cambiumLayout } from '@oakgreencc/cambium/layout'
+import { loadForest } from '@oakgreencc/graft/forest'
 
 export const QUEUE_LABELS = [
   { name: 'q:intake', color: 'c5def5', description: 'Queue: intake, waiting for dispatch' },
@@ -43,36 +45,17 @@ export const MYCELIUM_SOURCES = {
 
 /** @typedef {Record<string, string | undefined>} Env */
 
-/** @param {string} p @param {string} home */
-export const expandHome = (p, home) => (p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p)
-
-/** forest.json: `--config`, then `$OAKGREEN_FOREST_CONFIG_PATH`, then `~/.oakgreen/forest.json`. @param {{ config?: string, env: Env, home: string, cwd: string }} ctx */
-export const forestConfigPath = ({ config, env, home, cwd }) =>
-  resolve(cwd, expandHome(config || env.OAKGREEN_FOREST_CONFIG_PATH || '~/.oakgreen/forest.json', home))
-
 /**
- * forest.json and its `cambium` section. `exists`: the file is there; `present`: it has the section; `error`: it does
- * not parse, or is not an object.
- * @param {string} file
- * @returns {{ exists: boolean, present: boolean, forest: Record<string, any> | null, config: any, error: string | null }}
+ * forest.json as `oakgreen setup` and `oakgreen doctor` see it: cambium's section and projects through graft's
+ * loader (`--config`, then `$OAKGREEN_FOREST_CONFIG_PATH`, then `~/.oakgreen/forest.json`). The pre-forest files
+ * are not looked for: doctor reports them itself, and setup runs on any machine.
+ * @param {{ config?: string, env: Env, home: string, cwd: string }} ctx
  */
-export function readForestFile(file) {
-  if (!existsSync(file)) return { exists: false, present: false, forest: null, config: null, error: null }
-  try {
-    const forest = JSON.parse(readFileSync(file, 'utf8'))
-    if (!forest || typeof forest !== 'object' || Array.isArray(forest)) throw new Error('not a JSON object')
-    return { exists: true, present: forest.cambium !== undefined, forest, config: forest.cambium ?? null, error: null }
-  } catch (err) {
-    return { exists: true, present: false, forest: null, config: null, error: /** @type {Error} */ (err).message }
-  }
-}
+export const loadStackForest = ({ config, env, home, cwd }) =>
+  loadForest('cambium', { config, env, home, cwd, legacy: false })
 
-/** @param {any} config @param {string} home */
-export function heartbeatPath(config, home) {
-  const paths = config?.paths ?? {}
-  if (typeof paths.heartbeat === 'string') return expandHome(paths.heartbeat, home)
-  return join(expandHome(typeof paths.home === 'string' ? paths.home : '~/.oakgreen/cambium', home), 'state.json')
-}
+/** cambium's heartbeat file. @param {import('@oakgreencc/graft/forest').Loaded} loaded @param {string} home */
+export const heartbeatPath = (loaded, home) => cambiumLayout(loaded.section, { env: {}, home }).heartbeat
 
 /**
  * Fresh means the last tick finished within three ticks, cambium's own staleness rule.
@@ -96,21 +79,14 @@ export function heartbeatFreshness(file, now) {
   return { ok, detail: `last tick ${age}s ago (${ok ? 'within' : 'over'} ${tickSeconds * 3}s)` }
 }
 
-/** @param {string} slug */
-export const isSlug = (slug) => /^[\w.-]+\/[\w.-]+$/.test(slug ?? '')
-
 /**
  * `--repo` wins; else every project in forest.json's `projects` map.
  *
- * @param {{ repo?: string, forest: Record<string, any> | null }} ctx
+ * @param {{ repo?: string, slugs: string[] }} ctx
  * @returns {string[]}
  */
-export function configuredRepos({ repo, forest }) {
-  if (repo) return [repo]
-  const projects = forest?.projects
-  return projects && typeof projects === 'object' && !Array.isArray(projects)
-    ? Object.keys(projects).filter(isSlug)
-    : []
+export function configuredRepos({ repo, slugs }) {
+  return repo ? [repo] : slugs
 }
 
 /** @param {string} start @returns {string | null} */

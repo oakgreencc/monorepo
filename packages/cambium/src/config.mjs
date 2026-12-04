@@ -4,9 +4,9 @@
  * `projects` map: every project with a `path` or a `cambium` subsection. Every field is optional; `loadConfig` merges
  * the section over {@link defaults}, derives `repos` and resolves `~` in paths.
  */
-import { homedir, hostname } from 'node:os'
-import { join, resolve } from 'node:path'
-import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '@oakgreencc/graft/forest'
+import { hostname } from 'node:os'
+import { homeOf, loadForest, untilde as untildeAt } from '@oakgreencc/graft/forest'
+import { cambiumLayout } from './layout.mjs'
 
 /**
  * @typedef {{
@@ -120,11 +120,9 @@ import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '
 /** @type {readonly MergePolicy[]} */
 const MERGE_POLICIES = Object.freeze(['none', 'green'])
 
-/** State and logs: `~/.oakgreen/cambium`. */
-export const DEFAULT_HOME = join(homedir(), '.oakgreen', 'cambium')
-
-/** @param {string} home @returns {Config} */
-export function defaults(home = DEFAULT_HOME) {
+/** @param {string} [home] its state and logs, `~/.oakgreen/cambium` when not given @returns {Config} */
+export function defaults(home) {
+  const { traces: _t, briefs: _b, ...paths } = cambiumLayout(home ? { paths: { home } } : null)
   return {
     host: hostname(),
     engine: 'legacy',
@@ -157,14 +155,7 @@ export function defaults(home = DEFAULT_HOME) {
     stall: { everyMinutes: 15, starvedHours: 6, graceMinutes: 60, overdueMinutes: 60 },
     intake: { adopt: true, ignoreLabels: [] },
     rescue: { everyMinutes: 60, staleHours: 12, graceMinutes: 30, cooldownHours: 24, maxRescues: 2, causeRepo: null },
-    paths: {
-      home,
-      db: join(home, 'cambium.db'),
-      heartbeat: join(home, 'state.json'),
-      queues: join(home, 'queues.json'),
-      snapshots: join(home, 'snapshots.json'),
-      logs: join(home, 'logs'),
-    },
+    paths,
     logs: { keepPerIssue: 20, daemonMaxBytes: 10 * 1024 * 1024 },
     graft: { command: 'graft', app: null, botLogin: null },
     worker: { command: 'claude', args: [], graftApp: null, fetch: true, env: {} },
@@ -175,7 +166,7 @@ export function defaults(home = DEFAULT_HOME) {
 }
 
 /** @param {string} p */
-const untilde = (p) => (p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : resolve(p))
+const untilde = (p) => untildeAt(p, homeOf())
 
 /** @param {any} base @param {any} over @returns {any} */
 function merge(base, over) {
@@ -184,11 +175,6 @@ function merge(base, over) {
   const out = { ...base }
   for (const [k, v] of Object.entries(over ?? {})) out[k] = merge(base[k], v)
   return out
-}
-
-/** forest.json's path: `--config`, then `$OAKGREEN_FOREST_CONFIG_PATH`, then `~/.oakgreen/forest.json`. */
-export function configPath(/** @type {string | undefined} */ flag, env = process.env) {
-  return forestPath(flag, { env })
 }
 
 /** The phase caps a repo may override. */
@@ -267,10 +253,11 @@ export const PROJECT_CAMBIUM_KEYS = Object.freeze([
 
 /**
  * cambium's repos from forest.json's `projects` map: every project with a `path` or a `cambium` subsection, as the
- * `repos` entries {@link resolveConfig} reads. @param {Record<string, any>} forest @returns {any[]}
+ * `repos` entries {@link resolveConfig} reads.
+ * @param {import('@oakgreencc/graft/forest').Project[]} projects the ones forest.json lists for cambium @returns {any[]}
  */
-export function reposOf(forest) {
-  return projectsFor(forest, 'cambium')
+export function reposOf(projects) {
+  return projects
     .filter((p) => p.path || p.section)
     .map((p) => {
       for (const k of Object.keys(p.section ?? {}))
@@ -294,11 +281,10 @@ export function reposOf(forest) {
  * @returns {Config}
  */
 export function resolveConfig(raw = {}) {
-  const home = untilde(raw?.paths?.home ?? DEFAULT_HOME)
+  const { traces: _t, briefs: _b, ...paths } = cambiumLayout(raw)
   /** @type {Config} */
-  const config = merge(defaults(home), raw)
-  for (const k of /** @type {const} */ (['home', 'db', 'heartbeat', 'queues', 'snapshots', 'logs']))
-    config.paths[k] = untilde(config.paths[k])
+  const config = merge(defaults(paths.home), raw)
+  config.paths = paths
   if (!/^\d{2}:\d{2}$/.test(config.release.time)) throw new Error(`config: release.time must be HH:MM`)
   // Removed: the stall fallback (stall.*) replaced the daily re-triage. An old file's key is ignored.
   delete (/** @type {any} */ (config).retriage)
@@ -489,17 +475,19 @@ export function applyReload(live, next) {
 }
 
 /**
- * forest.json's `cambium` section, with its repos from the `projects` map, resolved. No file: the defaults. Throws
- * when the file does not parse, when the section or a project is invalid, on forest.json in the old shape (a
- * `cambium.repos` list), and on a machine still holding `~/.cambium` with no section (run `oakgreen config migrate`).
- * @param {string} path @param {Record<string, string | undefined>} [env]
+ * forest.json's `cambium` section, with its repos from the `projects` map, resolved; `path` is the file read
+ * (`--config`, then `$OAKGREEN_FOREST_CONFIG_PATH`, then `~/.oakgreen/forest.json`). No file: the defaults. Throws
+ * when the file does not parse, when the section or a project is invalid, and when the machine is not migrated (run
+ * `oakgreen config migrate`).
+ * @param {string | undefined} flag `--config` @param {Record<string, string | undefined>} [env]
+ * @returns {{ path: string, config: Config }}
  */
-export function loadConfig(path, env = process.env) {
-  const { forest } = readForest(path)
-  assertMigrated('cambium', forest, { env })
+export function loadConfig(flag, env = process.env) {
+  const loaded = loadForest('cambium', { config: flag, env })
+  if (loaded.error) throw loaded.error
   try {
-    return resolveConfig({ ...sectionOf(forest, 'cambium'), repos: reposOf(forest) })
+    return { path: loaded.path, config: resolveConfig({ ...loaded.section, repos: reposOf(loaded.projects) }) }
   } catch (err) {
-    throw new Error(`${path}: ${/** @type {Error} */ (err).message}`)
+    throw new Error(`${loaded.path}: ${/** @type {Error} */ (err).message}`)
   }
 }

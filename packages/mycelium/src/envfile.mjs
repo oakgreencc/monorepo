@@ -13,16 +13,7 @@
  * are strings, numbers or booleans; a list joins with commas. A literal credential in forest.json is refused.
  */
 import { existsSync, readFileSync } from 'node:fs'
-import {
-  assertMigrated,
-  envFilePath,
-  forestPath,
-  projectsFor,
-  readEnvFile,
-  readForest,
-  secretOf,
-  sectionOf,
-} from '@oakgreencc/graft/forest'
+import { envFilePath, forestPath, loadForest, readEnvFile, secretOf } from '@oakgreencc/graft/forest'
 
 export { envFilePath, parseEnvFile } from '@oakgreencc/graft/forest'
 
@@ -191,18 +182,17 @@ export function projectEnv(slug, section, machine) {
 export function withEnvFile(env, o = {}) {
   const where = { env, home: o.home }
   const read = o.read ?? ((p) => (existsSync(p) ? readFileSync(p, 'utf8') : null))
-  const path = forestPath(o.config, where)
-  const { forest } = readForest(path, read)
-  assertMigrated('mycelium', forest, where, o.exists ?? existsSync)
+  const loaded = loadForest('mycelium', { ...where, config: o.config, read, exists: o.exists ?? existsSync })
+  if (loaded.error) throw loaded.error
   const file = readEnvFile(where, read)
   /** @type {Env} */
-  const merged = { ...sectionEnv(sectionOf(forest, 'mycelium')), ...file.values }
+  const merged = { ...sectionEnv(loaded.section), ...file.values }
   for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== '') merged[k] = v
-  const projects = projectsFor(forest, 'mycelium').map((p) => ({
+  const projects = loaded.projects.map((p) => ({
     slug: p.slug,
     env: projectEnv(p.slug, /** @type {Record<string, unknown>} */ (p.section), merged),
   }))
-  return { env: merged, file: file.present ? file.path : null, forest: path, projects }
+  return { env: merged, file: file.present ? file.path : null, forest: loaded.path, projects }
 }
 
 /** Where `mycelium install` tells you to put settings. @param {Env} env @param {string} [home] */

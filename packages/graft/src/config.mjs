@@ -24,15 +24,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  assertCurrentShape,
-  assertMigrated,
-  forestPath,
-  oakgreenDir,
-  projectsOf,
-  readForest,
-  sectionOf,
-} from './forest.mjs'
+import { loadForest, oakgreenDir } from './forest.mjs'
 
 /** The project file, at the repository root. */
 export const PROJECT_FILE = '.graft.json'
@@ -259,13 +251,12 @@ export function graftHome(env = process.env) {
  * @returns {UserConfig}
  */
 export function loadUserConfig(env = process.env) {
-  const { forest } = readForest(forestPath(undefined, { env }))
-  if (!env.GRAFT_HOME) assertMigrated('graft', forest, { env })
-  else assertCurrentShape(forest)
+  const loaded = loadForest('graft', { env, legacy: !env.GRAFT_HOME })
+  if (loaded.error) throw loaded.error
   /** @type {Record<string, string>} */
   const apps = {}
-  for (const [slug, p] of Object.entries(projectsOf(forest))) if (p.app) apps[slug.toLowerCase()] = p.app
-  const section = /** @type {UserConfig} */ (sectionOf(forest, 'graft'))
+  for (const p of loaded.projects) if (p.app) apps[p.slug.toLowerCase()] = p.app
+  const section = /** @type {UserConfig} */ (loaded.section)
   return Object.keys(apps).length ? { ...section, apps } : section
 }
 

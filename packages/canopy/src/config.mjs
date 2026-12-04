@@ -1,20 +1,11 @@
 // @ts-check
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
-import {
-  assertMigrated,
-  FOREST_PATH_ENV,
-  forestPath,
-  projectsFor,
-  readForest,
-  sectionOf,
-} from '@oakgreencc/graft/forest'
+import { join } from 'node:path'
+import { cambiumLayout } from '@oakgreencc/cambium/layout'
+import { isSlug, loadForest, serviceDir, untilde } from '@oakgreencc/graft/forest'
 
-const SLUG = /^[\w.-]+\/[\w.-]+$/
-
-export const expandHome = (/** @type {string} */ p, home = homedir()) =>
-  p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p
+export { isSlug }
 
 /**
  * canopy's settings, from forest.json (`@oakgreencc/graft/forest`): flags first, then the environment, then its
@@ -45,81 +36,52 @@ export function resolveSettings(
   flags,
   { env = process.env, home = env.HOME ?? homedir(), read = (p) => readFileSync(p, 'utf8'), exists = existsSync } = {},
 ) {
-  const configPath = forestPath(flags.config, { env, home })
-  const readOrNull = (/** @type {string} */ p) => {
-    try {
-      return read(p)
-    } catch (err) {
-      if (/** @type {any} */ (err)?.code === 'ENOENT') return null
-      throw err
-    }
-  }
-  /** @type {Record<string, any>} */
-  let forest = {}
-  let configError = null
-  try {
-    const r = readForest(configPath, readOrNull)
-    forest = r.forest
-    if (!r.present && (flags.config || env[FOREST_PATH_ENV])) configError = `forest.json ${configPath}: not found`
-  } catch (err) {
-    configError = /** @type {Error} */ (err).message
-  }
-  for (const service of ['canopy', 'cambium']) assertMigrated(service, forest, { env, home }, exists)
-  /** @type {any} */
-  let cfg = {}
-  /** @type {any} */
-  let own = {}
-  try {
-    cfg = sectionOf(forest, 'cambium')
-    own = sectionOf(forest, 'canopy')
-  } catch (err) {
-    configError = `${configPath}: ${/** @type {Error} */ (err).message}`
-  }
-  const str = (/** @type {unknown} */ v) => (typeof v === 'string' && v ? v : undefined)
-  const at = (/** @type {string} */ p) => resolve(expandHome(p, home))
-  const homeDir = str(cfg?.paths?.home) ?? '~/.oakgreen/cambium'
-  const statePath = at(flags.state ?? str(own.state) ?? str(cfg?.paths?.heartbeat) ?? join(homeDir, 'state.json'))
-  const queuesPath = at(flags.queues ?? str(own.queues) ?? str(cfg?.paths?.queues) ?? join(homeDir, 'queues.json'))
-  // Where cambium's local collector (otel/otelcol.yaml) writes spans.
-  const tracesPath = at(flags.traces ?? str(own.traces) ?? join(homeDir, 'otel', 'traces.jsonl'))
-  // Where cambium keeps each worker's stdout (stream-json) and prompt.
-  const logsPath = at(flags.logs ?? str(own.logs) ?? str(cfg?.paths?.logs) ?? join(homeDir, 'logs'))
-  // mycelium's status file (mycelium's README, Status file).
-  const intakePath = at(
-    flags.intake ??
-      str(env.MYCELIUM_STATUS) ??
-      str(own.intake) ??
-      str(forest.mycelium?.status) ??
-      '~/.oakgreen/mycelium/status.json',
-  )
-
-  /** @type {import('@oakgreencc/graft/forest').Project[]} */
-  let projects = []
-  try {
-    projects = projectsFor(forest, 'canopy')
-  } catch (err) {
-    configError = `${configPath}: ${/** @type {Error} */ (err).message}`
-  }
+  const where = { env, home, read, exists, config: flags.config }
+  // cambium's files: canopy shows its heartbeat, queue view, logs, traces and briefs.
+  const cambium = loadForest('cambium', where)
+  if (cambium.error?.migrate) throw cambium.error
+  const layout = cambiumLayout(cambium.section, { env, home })
+  const loaded = loadForest('canopy', {
+    ...where,
+    flags,
+    settings: {
+      state: { default: layout.heartbeat, path: true },
+      queues: { default: layout.queues, path: true },
+      traces: { default: layout.traces, path: true },
+      logs: { default: layout.logs, path: true },
+      // mycelium's status file (mycelium's README, Status file).
+      intake: {
+        env: 'MYCELIUM_STATUS',
+        default: str(cambium.forest.mycelium?.status) ?? join(serviceDir('mycelium', { env, home }), 'status.json'),
+        path: true,
+      },
+    },
+  })
+  if (loaded.error?.migrate) throw loaded.error
+  let configError = loaded.error?.message ?? cambium.error?.message ?? null
+  if (!loaded.present && loaded.explicit && !configError) configError = `forest.json ${loaded.path}: not found`
+  const own = loaded.section
   const listed = flags.repos?.length
     ? flags.repos
-    : projects.filter((p) => p.section?.hidden !== true).map((p) => p.slug)
-  for (const r of listed) if (!SLUG.test(r)) throw new Error(`repo must be owner/name, got ${r}`)
+    : loaded.projects.filter((p) => p.section?.hidden !== true).map((p) => p.slug)
+  for (const r of listed) if (!isSlug(r)) throw new Error(`repo must be owner/name, got ${r}`)
   /** @type {Record<string, string>} */
   const paths = {}
-  for (const p of projects) if (p.path) paths[p.slug] = at(p.path)
-  const briefs = { dir: at(join(homeDir, 'briefs')), paths }
+  for (const p of loaded.projects) if (p.path) paths[p.slug] = untilde(p.path, home)
+  const { state, queues, traces, logs, intake } = loaded.settings
   return {
-    statePath,
-    queuesPath,
-    tracesPath,
-    logsPath,
-    intakePath,
+    statePath: state,
+    queuesPath: queues,
+    tracesPath: traces,
+    logsPath: logs,
+    intakePath: intake,
     repos: [...new Set(/** @type {string[]} */ (listed))],
-    configPath,
+    configPath: loaded.path,
     configError,
     serve: { port: own.port, host: own.host, cache: own.cache, graft: own.graft, deeplink: own.deeplink },
-    briefs,
+    briefs: { dir: layout.briefs, paths },
   }
 }
 
-export const isSlug = (/** @type {unknown} */ s) => typeof s === 'string' && SLUG.test(s)
+/** @param {unknown} v */
+const str = (v) => (typeof v === 'string' && v ? v : undefined)
