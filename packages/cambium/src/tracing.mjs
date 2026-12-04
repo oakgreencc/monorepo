@@ -291,7 +291,7 @@ export function advanceHooks(telemetry, base) {
 }
 
 /**
- * Tracing for one turn of a graph driver (graph-engine `drive`, dispatch-engine `driveDispatch`, release `drive`).
+ * Tracing for one turn of a graph driver (turn.mjs `driveTurn`).
  * Wraps {@link advanceHooks} and keeps `holder.traceparent` (the turn's subject) on the issue trace, so a marker
  * written during the turn stores it (issue-state.mjs `setMarker`). Call `sync()` before writes made outside
  * `advance` (a wait's `enter`). With telemetry off, or none, `instrument` is undefined and `advance` runs exactly

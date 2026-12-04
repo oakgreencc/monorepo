@@ -11,13 +11,9 @@
  * - Sweep: a stale `running` lease runs its node's `recover` (default: `requeue`).
  * - Schedule: the gate on the task entry. Caps and priority pick the issues; each starts at `start-worker`.
  *
- * A turn ({@link drive}) advances one transition at a time and stops when it reaches the entry node again (only
- * Schedule admits entries), when it enters a wait (polled next tick, unless the wait is `pollOnEntry`), at END,
- * or at a wait that is not ready.
+ * A turn ({@link drive}) is turn.mjs `driveTurn`'s: it owns the stop rules and the worker's teardown.
  */
-import { projectOf } from './config.mjs'
 import { upkeep } from './upkeep.mjs'
-import { advance, END } from './graph/index.mjs'
 import { deleteMergedBranch, prGraph } from './graphs/pr.mjs'
 import { HANDED_OFF, inputFor, lostLeaseOf, task, TASK_QUEUES, TERMINAL } from './graphs/task.mjs'
 import { prFor } from './phases/task.mjs'
@@ -26,7 +22,7 @@ import { effectivePosition, graphVersionDecision, withHistory } from './marker.m
 import { each, eachWorker, newCtx, staleLeases } from './tick-ctx.mjs'
 import { byPriorityThenAge, move, Q, RUNNING } from './labels.mjs'
 import { isRepair, trackBaseHealth } from './base-health.mjs'
-import { markerTrace, turnTracer } from './tracing.mjs'
+import { driveTurn } from './turn.mjs'
 import { DISPATCH_STEPS, driveDispatch } from './dispatch-engine.mjs'
 import { dispatch } from './graphs/dispatch.mjs'
 import { releasePrepare, releasePromote, runRelease } from './graphs/release.mjs'
@@ -43,7 +39,7 @@ import { runRescue } from './rescue-engine.mjs'
  * @typedef {import('./graphs/task.mjs').Subject} Subject
  * @typedef {import('./graphs/task.mjs').Position} Position
  * @typedef {import('./graph/advance.mjs').Transition} Transition
- * @typedef {{ transitions: Transition[], reason: 'waiting' | 'gated' | 'end', node: string, input: unknown }} Turn
+ * @typedef {import('./turn.mjs').Turn} Turn
  */
 
 /** @param {Deps} deps @param {Ctx} ctx @param {Subject} subject @returns {import('./graphs/task.mjs').TaskCtx} */
@@ -56,66 +52,18 @@ function nodeIn(g, name) {
   return /** @type {import('./graphs/task.mjs').TaskNode} */ (node)
 }
 
+/** The task graph's worker: it runs at `worker-running`, in a writable worktree. */
+const TASK_WORKER = { node: 'worker-running', phase: 'task', readOnly: false }
+
 /**
- * One issue's turn from `at` in graph `g` (the task graph unless given). A node error is rethrown as the node's own
- * error (the step logs it); a worker whose `worker-running` was left is torn down only
- * after the turn's writes succeeded.
+ * One issue's turn from `at` in graph `g` (the task graph unless given), through the turn driver (turn.mjs).
  *
  * @param {Deps} deps @param {Ctx} ctx @param {Subject} subject @param {Position} at
  * @param {import('./graph/define.mjs').Graph} [g]
  * @returns {Promise<Turn>}
  */
-export async function drive(deps, ctx, subject, at, g = task) {
-  const c = taskCtx(deps, ctx, subject)
-  const traced = turnTracer(deps.telemetry, subject, {
-    graph: g.name,
-    graphVersion: g.version,
-    repo: subject.slug,
-    issue: subject.number,
-    issueBody: subject.issue?.body ?? null,
-    ...markerTrace(subject.issue?.stateComment?.marker),
-  })
-  /** @type {Transition[]} */
-  const transitions = []
-  let pos = at
-  /** @type {Turn['reason']} */
-  let reason
-  for (;;) {
-    const r = await advance(g, pos, c, { maxTransitions: 1, instrument: traced.instrument })
-    if (r.error) throw r.error.cause instanceof Error ? r.error.cause : r.error
-    transitions.push(...r.transitions)
-    const t = r.transitions[0]
-    traced.sync()
-    if (t && t.to !== END) await nodeIn(g, t.to).enter?.(t.next, c)
-    pos = { node: r.node, input: r.input }
-    if (r.reason !== 'limit') {
-      reason = r.reason === 'waiting' ? 'waiting' : 'end'
-      break
-    }
-    if (r.node === g.entry.node) {
-      reason = 'gated'
-      break
-    }
-    const next = nodeIn(g, r.node)
-    if (next.kind === 'wait' && !next.pollOnEntry) {
-      reason = 'waiting'
-      break
-    }
-  }
-  if (transitions.some((t) => t.from === 'worker-running')) await releaseWorker(deps, subject)
-  return { transitions, reason, ...pos }
-}
-
-/** The worker row goes, then its worktree (kept, with a warning, when it holds local-only work). @param {Deps} deps @param {Subject} s */
-async function releaseWorker(deps, s) {
-  const w = deps.store.worker(s.slug, s.number)
-  if (!w) return
-  deps.store.removeWorker(s.slug, s.number)
-  const repo = projectOf(deps.config, s.slug)
-  if (!repo) return
-  const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch })
-  if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: s.slug, issue: s.number })
-}
+export const drive = (deps, ctx, subject, at, g = task) =>
+  driveTurn(g, taskCtx(deps, ctx, subject), at, { worker: g === task ? TASK_WORKER : undefined })
 
 /**
  * Where an issue rests in the task graph, from its labels and marker: the label wins (marker.mjs
@@ -502,8 +450,7 @@ async function runDispatch(deps, { slug, number, follow, out, sleep, signal }) {
     }
     if (first && fresh && !follow)
       return { ok: false, error: `${slug}#${number} was not started; see its state comment` }
-    const ended = turn.transitions.some((t) => t.to === END)
-    if (ended || !follow || signal?.aborted) return report(out, slug, number, issue)
+    if (turn.reason === 'end' || !follow || signal?.aborted) return report(out, slug, number, issue)
     await source.pause()
     if (signal?.aborted) return report(out, slug, number, issue)
   }

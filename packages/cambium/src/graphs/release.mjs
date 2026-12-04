@@ -27,12 +27,13 @@
  */
 import { projectOf } from '../config.mjs'
 import { z } from 'zod'
-import { advance, defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
+import { defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
 import { iso, setLabels, setMarker } from '../issue-state.mjs'
 import { move, Q } from '../labels.mjs'
 import { effectivePosition, newMarker, withHistory } from '../marker.mjs'
 import { releaseDue } from '../phases/release.mjs'
-import { markerTrace, turnTracer } from '../tracing.mjs'
+import { markerTrace } from '../tracing.mjs'
+import { driveTurn } from '../turn.mjs'
 
 /**
  * @typedef {import('../github.mjs').PromotionPr} PromotionPr
@@ -518,40 +519,19 @@ export const RELEASE_QUEUES = {
 // ---- Driving them (the tick's Release step)
 
 /**
- * Advance `graph` from `at`, one transition at a time, writing a wait's `enter` when an edge lands on it. Stops
- * at END, at a wait that is not ready, or on entering a wait (polled next tick). A node error is rethrown.
+ * One release graph's turn from `at`, through the turn driver (turn.mjs). A promote turn is traced on its PR (the
+ * marker's trace); a prepare run is a root of its own, which the PR it opens or updates takes into its marker when
+ * that has none.
  *
  * @param {import('../graph/define.mjs').Graph} graph @param {ReleaseCtx} ctx
  * @param {{ node: string, input: unknown }} at
  * @returns {Promise<import('../graph/advance.mjs').Transition[]>}
  */
 async function drive(graph, ctx, at) {
-  const { pr } = ctx.subject
-  // A promote turn is traced on its PR (the marker's trace); a prepare run is a root of its own, which the PR it
-  // opens or updates takes into its marker when that has none.
-  const traced = turnTracer(ctx.telemetry, ctx.subject, {
-    graph: graph.name,
-    graphVersion: graph.version,
-    repo: ctx.subject.slug,
-    issue: pr?.number,
-    ...markerTrace(pr?.stateComment?.marker),
-  })
-  /** @type {import('../graph/advance.mjs').Transition[]} */
-  const transitions = []
-  let pos = at
-  for (;;) {
-    const r = await advance(graph, pos, ctx, { maxTransitions: 1, instrument: traced.instrument })
-    if (r.error) throw r.error.cause instanceof Error ? r.error.cause : r.error
-    traced.sync()
-    transitions.push(...r.transitions)
-    const t = r.transitions[0]
-    const next = /** @type {(import('../graph/define.mjs').GraphNode & Declared) | undefined} */ (
-      graph.nodes.find((n) => n.name === r.node)
-    )
-    if (t && t.to !== END) await next?.enter?.(t.next, ctx)
-    if (r.reason !== 'limit' || next?.kind === 'wait') return transitions
-    pos = { node: r.node, input: r.input }
-  }
+  const { slug, pr } = ctx.subject
+  const trace = { repo: slug, issue: pr?.number, ...markerTrace(pr?.stateComment?.marker) }
+  const turn = await driveTurn(graph, ctx, at, { trace })
+  return turn.transitions
 }
 
 /**
