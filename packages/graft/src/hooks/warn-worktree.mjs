@@ -24,8 +24,9 @@
  */
 import { resolveContext } from '../context.mjs'
 import { localOnly, statusLines } from '../status.mjs'
+import { DESKTOP_ENTRYPOINT, isDesktopSession, isLinkedWorktree } from '../worktree-state.mjs'
 
-export const ENTRYPOINT = 'claude-desktop'
+export const ENTRYPOINT = DESKTOP_ENTRYPOINT
 
 /** Past this, no opinion. The settings' hook timeout sits above it. */
 export const DEADLINE_MS = 8000
@@ -41,8 +42,7 @@ export const DEADLINE_MS = 8000
 export async function check(cwd, { env = process.env, repo: named = null, client: given = null } = {}) {
   const ctx = resolveContext({ cwd, env, repo: named, client: given })
   if (!ctx.root) return null
-  const dirs = ctx.git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).trim().split('\n')
-  if (dirs[0] === dirs[1]) return null // the main checkout
+  if (!isLinkedWorktree(ctx.git)) return null // the main checkout
   const { owner, repo } = ctx.repo()
   const client = await ctx.client()
   const base = await ctx.baseBranch()
@@ -56,7 +56,7 @@ export async function check(cwd, { env = process.env, repo: named = null, client
  * @returns {Promise<string | null>}
  */
 export async function warn(event, { env = process.env, inspect = check, deadline = DEADLINE_MS } = {}) {
-  if (env.CLAUDE_CODE_ENTRYPOINT !== ENTRYPOINT) return null
+  if (!isDesktopSession(env)) return null
   const cwd = event?.cwd
   if (typeof cwd !== 'string' || !cwd) return null
   /** @type {ReturnType<typeof setTimeout> | undefined} */

@@ -41,15 +41,14 @@
  * drifted base cannot be published through by accident.
  */
 
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { judgeReceipt, prune, receiptPath } from '../worktree-state.mjs'
 
-/** The receipt's path inside a worktree's git dir. */
-export const receiptPath = (gitDir) => join(gitDir, 'graft', 'validated-base.json')
+// Where the receipt lives, and how one from another worktree is judged: worktree-state.mjs.
+export { judgeReceipt, receiptPath } from '../worktree-state.mjs'
 
-/**
- * @typedef {{ ref: string, baseSha: string, headSha?: string, worktree?: string, command?: string, validatedAt: string }} Receipt
- */
+/** @typedef {import('../worktree-state.mjs').Receipt} Receipt */
 
 /**
  * Record a green run. Never throws: a receipt that cannot be written must not
@@ -79,28 +78,6 @@ export function writeReceipt({ gitDir, ref, baseSha, headSha = null, worktree = 
 }
 
 /**
- * The receipt on disk, judged for `worktree`: `ok`, `none`, or `foreign` (it
- * names another worktree). Never throws, never writes.
- *
- * @param {{ gitDir: string, worktree?: string | null }} input
- * @returns {{ state: 'none' } | { state: 'ok', receipt: Receipt } | { state: 'foreign', receipt: Receipt, path: string }}
- */
-export function judgeReceipt({ gitDir, worktree = null }) {
-  const path = receiptPath(gitDir)
-  if (!existsSync(path)) return { state: 'none' }
-  let parsed
-  try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'))
-  } catch {
-    return { state: 'none' }
-  }
-  if (!parsed?.baseSha) return { state: 'none' }
-  // A receipt from before the binding names no worktree; it is trusted as before.
-  if (worktree && parsed.worktree && parsed.worktree !== worktree) return { state: 'foreign', receipt: parsed, path }
-  return { state: 'ok', receipt: parsed }
-}
-
-/**
  * The receipt this worktree may trust, or null. A foreign one is pruned.
  *
  * @param {{ gitDir: string, worktree?: string | null }} input
@@ -109,11 +86,7 @@ export function judgeReceipt({ gitDir, worktree = null }) {
 export function readReceipt({ gitDir, worktree = null }) {
   const judged = judgeReceipt({ gitDir, worktree })
   if (judged.state === 'foreign') {
-    try {
-      unlinkSync(judged.path)
-    } catch {
-      // Unremovable is still ignored.
-    }
+    prune(judged.path)
     return null
   }
   return judged.state === 'ok' ? judged.receipt : null

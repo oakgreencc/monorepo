@@ -37,26 +37,10 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { resolveContext } from './context.mjs'
+import { bootstrappedPath as markerPath, isDesktopSession, isLinkedWorktree } from './worktree-state.mjs'
 
-/** The file, in the worktree's git dir, saying this worktree was bootstrapped. */
-export const BOOTSTRAPPED = 'graft-bootstrapped'
-
-/** Is this a Claude Code desktop session? */
-export const isDesktopSession = (env = process.env) => env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop'
-
-/** @param {(args: string[]) => string} git */
-const markerPath = (git) => git(['rev-parse', '--path-format=absolute', '--git-path', BOOTSTRAPPED]).trim()
-
-/** A linked worktree (not the main checkout)? */
-export function isLinkedWorktree(/** @type {(args: string[]) => string} */ git) {
-  try {
-    const dir = git(['rev-parse', '--path-format=absolute', '--git-dir']).trim()
-    const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim()
-    return dir !== common
-  } catch {
-    return false
-  }
-}
+// Where the marker lives and the session checks: worktree-state.mjs.
+export { BOOTSTRAPPED, isDesktopSession, isLinkedWorktree } from './worktree-state.mjs'
 
 /** @param {(args: string[]) => string} git */
 export function isBootstrapped(git) {
