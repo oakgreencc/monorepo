@@ -6,7 +6,7 @@
  * App via `GRAFT_APP`).
  */
 import { spawn } from 'node:child_process'
-import { botLoginOf, graftAppOf } from './config.mjs'
+import { projectOf, settingsOf } from './config.mjs'
 import { parseMarker } from './marker.mjs'
 import { Q, QUEUE_LABELS, RUNNING } from './labels.mjs'
 import { BASE_FIELDS, baseHealthOf } from './base-health.mjs'
@@ -637,10 +637,10 @@ export function exec(cmd, args, { input, cwd, env } = {}) {
  */
 export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
   const envOf = (/** @type {string} */ slug) => {
-    const app = graftAppOf(config, slug)
+    const app = settingsOf(config, slug).graftApp
     return { ...process.env, ...(app ? { GRAFT_APP: app } : {}) }
   }
-  const cwdOf = (/** @type {string} */ slug) => config.repos.find((r) => r.slug === slug)?.path
+  const cwdOf = (/** @type {string} */ slug) => projectOf(config, slug)?.path
   const graft = (/** @type {string} */ slug, /** @type {string[]} */ args, input = undefined) =>
     run(config.graft.command, [...args, '--repo', slug], { input, cwd: cwdOf(slug), env: envOf(slug) })
   const json = async (/** @type {Promise<string>} */ p) => JSON.parse(await p)
@@ -667,14 +667,14 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
   return {
     async read(slug, { fresh = false } = {}) {
       const [owner, name] = slug.split('/')
-      const r = config.repos.find((x) => x.slug === slug)?.release
+      const repo = projectOf(config, slug)
+      const r = repo?.release
       // Whenever there is a promotion (`from` ≠ `to`), on or off: the `q:promote` issues need the comparison
       // (promotion.mjs); the release graphs check `enabled` themselves. Read every `readEveryMinutes`, else kept.
       const release = r && r.from !== r.to ? { from: r.from, to: r.to } : null
       const k = release ? kept.get(slug) : undefined
-      const due = Boolean(release && (fresh || !k || k.dirty || now() - k.at >= (r?.readEveryMinutes ?? 0) * 60_000))
+      const due = Boolean(r && release && (fresh || !k || k.dirty || now() - k.at >= r.readEveryMinutes * 60_000))
       const branches = release ?? { from: '', to: '' }
-      const repo = config.repos.find((x) => x.slug === slug)
       const health = repo?.requiredCheck ? { branch: repo.baseBranch, check: repo.requiredCheck } : null
       const vars = JSON.stringify({
         owner,
@@ -711,7 +711,7 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         issues.nodes.push(...(more?.nodes ?? []))
         info = more?.pageInfo
       }
-      const snap = normalize(data, { botLogin: botLoginOf(config, slug), release, health })
+      const snap = normalize(data, { botLogin: settingsOf(config, slug).botLogin, release, health })
       snap.rateLimit = (data?.data ?? data)?.rateLimit ?? null
       if (snap.release) snap.release.fresh = due
       const unread = unreadCloses(snap)
@@ -724,10 +724,10 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         const one = await Promise.all(unread.map((n) => ask([n]).catch(() => null)))
         return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
       })
-      return addIssues(snap, more, unread, botLoginOf(config, slug))
+      return addIssues(snap, more, unread, settingsOf(config, slug).botLogin)
     },
     async probe(slug, etags) {
-      const repo = config.repos.find((x) => x.slug === slug)
+      const repo = projectOf(config, slug)
       const r = repo?.release
       const release = r && r.from !== r.to ? r : null
       const requests = probeRequests(slug, {
@@ -951,7 +951,7 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         const one = await Promise.all(numbers.map((n) => ask([n]).catch(() => null)))
         return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
       })
-      return addIssues({ issues: new Map(), prs: [] }, data, numbers, botLoginOf(config, slug)).issues
+      return addIssues({ issues: new Map(), prs: [] }, data, numbers, settingsOf(config, slug).botLogin).issues
     },
     async addBlockedBy(slug, number, blocker) {
       // The dependencies API takes the blocker's database id, not its number.

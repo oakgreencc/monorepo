@@ -6,7 +6,7 @@
  * step that throws or times out is recorded and the tick moves on. Nothing
  * here waits on a worker.
  */
-import { botLoginOf, capsFor } from './config.mjs'
+import { projectOf, settingsOf } from './config.mjs'
 import { watchStates, watchWorkflows } from './watch.mjs'
 import { stallStates, watchStalls } from './merge-stall.mjs'
 import { stallState } from './stall.mjs'
@@ -278,8 +278,7 @@ function keepRead(deps, slug, read, { snap = true } = {}) {
 }
 
 /** What the snapshot read depends on in the config: a change reads afresh. @param {Deps} deps @param {string} slug */
-const readKey = (deps, slug) =>
-  JSON.stringify([deps.config.repos.find((r) => r.slug === slug), deps.config.intake, botLoginOf(deps.config, slug)])
+const readKey = (deps, slug) => JSON.stringify([projectOf(deps.config, slug), deps.config.intake])
 
 /**
  * An open PR whose state may change with no `updatedAt` to show it: checks running, in the merge queue, or
@@ -460,7 +459,7 @@ export async function requeue(deps, ctx, slug, issue, what) {
 async function reconcile(deps, ctx) {
   const { config, store, procs } = deps
   await eachWorker(deps, ctx, store.workers(), async (w) => {
-    const caps = capsFor(config, w.repo, w.phase)
+    const caps = settingsOf(config, w.repo).phases[/** @type {'task'} */ (w.phase)]
     if (stopOverdue({ procs, store, log: deps.log }, w, caps.wallClockMinutes, ctx.now) !== 'gone') return
     if (w.phase === 'dispatch' || w.phase === 'rescue') return
     const snap = ctx.snaps.get(w.repo)
@@ -476,7 +475,7 @@ async function reconcile(deps, ctx) {
  * @param {Deps} deps @param {Ctx} ctx @param {Worker} w @param {Snapshot} snap
  */
 export async function finish(deps, ctx, w, snap) {
-  const repo = deps.config.repos.find((r) => r.slug === w.repo)
+  const repo = projectOf(deps.config, w.repo)
   const issue = snap.issues.get(w.issue)
   const pr = prFor(snap, w)
   const done = async () => {
@@ -726,9 +725,9 @@ async function scheduleDispatch(deps, ctx) {
  */
 export async function startTask(deps, ctx, slug, issue, snap, { foreground = false } = {}) {
   const { config } = deps
-  const repo = config.repos.find((r) => r.slug === slug)
+  const repo = projectOf(config, slug)
   if (!repo) throw new Error(`${slug} is not in the config`)
-  const caps = capsFor(config, slug, 'task')
+  const caps = { ...config.phases.task, ...repo.phases.task }
   const m0 = markerOf(issue)
   if (m0.attempt > caps.maxAttempts) {
     await toHuman(deps, ctx, slug, issue, { reason: `${caps.maxAttempts} attempts spent`, outcome: 'budget' })
@@ -983,7 +982,7 @@ export function heartbeatState(deps, ctx) {
   for (const r of repos)
     if (r.counts) for (const k of /** @type {(keyof Counts)[]} */ (Object.keys(total))) total[k] += r.counts[k]
   const workers = deps.store.workers().map((w) => {
-    const caps = capsFor(config, w.repo, w.phase)
+    const caps = settingsOf(config, w.repo).phases[/** @type {'task'} */ (w.phase)]
     return {
       repo: w.repo,
       issue: w.issue,

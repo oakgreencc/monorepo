@@ -28,19 +28,27 @@ import { cambiumLayout } from './layout.mjs'
  *   the issue goes to `q:human`). `green`: cambium, once its checks are green, through `graft pr merge --auto`
  *   (so graft's merge policy still decides). `green` needs `engine: "graph"`.
  * @typedef {{
- *   slug: string, path: string, baseBranch: string, release: RepoRelease, merge: MergePolicy,
- *   requiredCheck: string | null, phases: RepoPhases, watch: Watch[], decide?: DecideConfig,
- *   app: string | null, botLogin: string | null,
- * }} Repo
- *   One `projects` entry of forest.json: `slug` is its key, `path`, `baseBranch` and `app` its shared facts, the rest
- *   its `cambium` subsection. `app` (default: the top-level `graft.app` for cambium's own graft calls,
- *   `worker.graftApp` for its workers): the GitHub App that acts for this repo. `botLogin` (default: the top-level
- *   `graft.botLogin`): that App's bot login, whose markers count.
+ *   slug: string, path: string, baseBranch: string, release: RepoRelease, requiredCheck: string | null,
+ *   watch: Watch[],
+ * } & Settings} Repo
+ *   One `projects` entry of forest.json, resolved once ({@link resolveConfig}): every field is plain, its default or
+ *   the top-level value already applied, so callers never fall back themselves. `slug` is its key, `path`,
+ *   `baseBranch` and `app` its shared facts, the rest its `cambium` subsection.
  *   `requiredCheck` (default `ci`): the check whose runs on `baseBranch` say whether the base is green (see
- *   base-health.mjs); `null` turns the red-base gate and repair off for the repo. `phases`: per-phase overrides of
- *   `wallClockMinutes` and `maxTurns` for this repo's workers ({@link capsFor}). `watch`: workflows whose latest
- *   run on a branch must be green (watch.mjs). `decide`: the hosted decide driver for this repo, over the top-level
- *   `decide` (absent: the top-level one).
+ *   base-health.mjs); `null` turns the red-base gate and repair off for the repo. `watch`: workflows whose latest
+ *   run on a branch must be green (watch.mjs).
+ * @typedef {{
+ *   merge: MergePolicy, phases: RepoCaps, decide: DecideConfig,
+ *   graftApp: string | null, workerApp: string | null, botLogin: string | null,
+ * }} Settings
+ *   What a project may set over the top-level config, resolved ({@link settingsOf}). `merge` (default: the top-level
+ *   `merge`). `phases`: each phase's `wallClockMinutes` and `maxTurns` for this repo's workers, the project's
+ *   `phases.<phase>` over the top-level one (the other caps are global: read `config.phases`). `decide`: the hosted
+ *   decide driver, the project's `decide` over the top-level one (`answerers` merge per channel). `graftApp`: the
+ *   GitHub App cambium's own graft calls act as, the project's `app` else `graft.app`; `workerApp`: the one its
+ *   workers act as, the project's `app` else `worker.graftApp`. `botLogin`: that App's bot login, whose markers
+ *   count, the project's else `graft.botLogin`.
+ * @typedef {Record<'task' | 'dispatch' | 'rescue' | 'decide', { wallClockMinutes: number, maxTurns: number }>} RepoCaps
  * @typedef {{ channel: 'github' | 'discord' | null, answerers: Record<string, string[]>, idleHours: number }} DecideConfig
  *   The hosted decide driver (decide-driver.mjs, `engine: "graph"`). `channel` (default null: off): where cambium's
  *   tick walks a person through a `q:human` + `ask:decide` + `ask:session` issue; `github` posts the rounds and the
@@ -49,7 +57,6 @@ import { cambiumLayout } from './layout.mjs'
  *   (for `discord`, Discord usernames or user ids); anyone else's is ignored and noted in the decision's marker. The
  *   channel in use needs at least one.
  *   `idleHours` (default 24): no reply for this long pauses the decision until the next one.
- * @typedef {Partial<Record<'task' | 'dispatch' | 'rescue' | 'decide', { wallClockMinutes?: number, maxTurns?: number }>>} RepoPhases
  * @typedef {{ workflow: string, branch: string, issue: boolean, agent: boolean }} Watch
  *   `workflow`: the workflow file name (`release.yml`) or its id. `branch` (default: the repo's `baseBranch`).
  *   `issue` (default true): a failing run opens one issue, closed once the workflow is green again. `agent`
@@ -180,15 +187,13 @@ function merge(base, over) {
 /** The phase caps a repo may override. */
 const REPO_PHASE_KEYS = Object.freeze(['wallClockMinutes', 'maxTurns'])
 
-/** @param {string} slug @param {any} raw @returns {RepoPhases} */
-function repoPhases(slug, raw) {
-  if (raw === undefined) return {}
+/** A project's `phases` overrides, checked. @param {string} slug @param {any} raw */
+function checkPhases(slug, raw) {
+  if (raw === undefined) return
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
     throw new Error(`config: repo ${slug} phases must be an object`)
-  /** @type {RepoPhases} */
-  const out = {}
   for (const [phase, caps] of Object.entries(raw)) {
-    if (!['task', 'dispatch', 'rescue', 'decide'].includes(phase))
+    if (!PHASES.includes(/** @type {'task'} */ (phase)))
       throw new Error(`config: repo ${slug} phases.${phase}: the phases are task, dispatch, rescue and decide`)
     for (const [k, v] of Object.entries(caps ?? {})) {
       if (!REPO_PHASE_KEYS.includes(k))
@@ -196,9 +201,7 @@ function repoPhases(slug, raw) {
       if (!(typeof v === 'number' && v > 0))
         throw new Error(`config: repo ${slug} phases.${phase}.${k} must be a number above 0, got ${JSON.stringify(v)}`)
     }
-    out[/** @type {'task'} */ (phase)] = { ...caps }
   }
-  return out
 }
 
 /** @param {string} slug @param {any} raw @param {string} baseBranch @returns {Watch[]} */
@@ -219,26 +222,47 @@ function repoWatch(slug, raw, baseBranch) {
   })
 }
 
+/** The phases a project may override caps for. */
+const PHASES = /** @type {const} */ (['task', 'dispatch', 'rescue', 'decide'])
+
 /**
- * One phase's caps for one repo's workers: the global `phases.<phase>`, under the repo's `phases.<phase>`.
- * @param {Config} config @param {string} slug @param {string} phase
- * @returns {PhaseCaps}
+ * A project's settings: its own values over the top-level ones. `r` is the raw project (absent: the top-level
+ * settings alone). `config.decide` must already be checked.
+ * @param {Config} config @param {any} [r] @returns {Settings}
  */
-export function capsFor(config, slug, phase) {
-  const base = config.phases[/** @type {'task'} */ (phase)] ?? config.phases.task
-  const over = config.repos?.find((r) => r.slug === slug)?.phases?.[/** @type {'task'} */ (phase)]
-  return over ? { ...base, ...over } : base
+function settings(config, r = {}) {
+  const over = r.phases ?? {}
+  return {
+    merge: r.merge ?? config.merge,
+    phases: /** @type {RepoCaps} */ (
+      Object.fromEntries(
+        PHASES.map((p) => {
+          const { wallClockMinutes, maxTurns } = { ...config.phases[p], ...over[p] }
+          return [p, { wallClockMinutes, maxTurns }]
+        }),
+      )
+    ),
+    decide:
+      r.decide === undefined ? config.decide : decideConfig(`repo ${r.slug} decide`, merge2(config.decide, r.decide)),
+    graftApp: r.app ?? config.graft.app,
+    workerApp: r.app ?? config.worker.graftApp,
+    botLogin: r.botLogin ?? config.graft.botLogin,
+  }
 }
 
-/** The GitHub App cambium's own graft calls act as for `slug`: the project's `app`, else `graft.app`. @param {Config} config @param {string} slug */
-export const graftAppOf = (config, slug) => config.repos?.find((r) => r.slug === slug)?.app ?? config.graft.app
+/** The configured repo `slug`, resolved; undefined when the config has none. @param {Config} config @param {string} slug */
+export const projectOf = (config, slug) => config.repos.find((r) => r.slug === slug)
 
-/** The App a worker on `slug` acts as: the project's `app`, else `worker.graftApp`. @param {Config} config @param {string} slug */
-export const workerAppOf = (config, slug) => config.repos?.find((r) => r.slug === slug)?.app ?? config.worker.graftApp
-
-/** The bot login whose markers count on `slug`: the project's, else `graft.botLogin`. @param {Config} config @param {string} slug */
-export const botLoginOf = (config, slug) =>
-  config.repos?.find((r) => r.slug === slug)?.botLogin ?? config.graft.botLogin
+/**
+ * The settings that apply to `slug`: its project's, else (a repo the config does not list, say a worker left from
+ * one removed) the top-level ones. @param {Config} config @param {string} slug @returns {Settings}
+ */
+export function settingsOf(config, slug) {
+  const repo = projectOf(config, slug)
+  if (!repo) return settings(config)
+  const { merge, phases, decide, graftApp, workerApp, botLogin } = repo
+  return { merge, phases, decide, graftApp, workerApp, botLogin }
+}
 
 /** What a project's `cambium` subsection may set. */
 export const PROJECT_CAMBIUM_KEYS = Object.freeze([
@@ -294,6 +318,9 @@ export function resolveConfig(raw = {}) {
   if (typeof config.intake.adopt !== 'boolean') throw new Error(`config: intake.adopt must be true or false`)
   if (!Array.isArray(config.intake.ignoreLabels) || config.intake.ignoreLabels.some((l) => typeof l !== 'string'))
     throw new Error(`config: intake.ignoreLabels must be a list of label names`)
+  config.decide = decideConfig('decide', config.decide)
+  if (!MERGE_POLICIES.includes(config.merge))
+    throw new Error(`config: merge must be "none" or "green", got ${JSON.stringify(config.merge)}`)
   config.repos = (config.repos ?? []).map((r) => {
     if (!r?.slug || !/^[^/\s]+\/[^/\s]+$/.test(r.slug))
       throw new Error(`config: repo slug must be owner/name, got ${r?.slug}`)
@@ -320,13 +347,10 @@ export function resolveConfig(raw = {}) {
       )
     if (release.check !== null && (typeof release.check !== 'string' || !release.check))
       throw new Error(`config: repo ${r.slug} release.check must be a check name or null`)
-    const merge = r.merge ?? config.merge
-    if (!MERGE_POLICIES.includes(merge))
-      throw new Error(`config: repo ${r.slug} merge must be "none" or "green", got ${JSON.stringify(merge)}`)
-    const phases = repoPhases(r.slug, r.phases)
+    if (r.merge !== undefined && !MERGE_POLICIES.includes(r.merge))
+      throw new Error(`config: repo ${r.slug} merge must be "none" or "green", got ${JSON.stringify(r.merge)}`)
+    checkPhases(r.slug, r.phases)
     const watch = repoWatch(r.slug, r.watch, baseBranch)
-    const decide =
-      r.decide === undefined ? undefined : decideConfig(`repo ${r.slug} decide`, merge2(config.decide, r.decide))
     for (const k of /** @type {const} */ (['app', 'botLogin']))
       if (!(r[k] == null || (typeof r[k] === 'string' && r[k])))
         throw new Error(`config: repo ${r.slug} ${k} must be a string or null`)
@@ -335,13 +359,9 @@ export function resolveConfig(raw = {}) {
       path: untilde(r.path),
       baseBranch,
       release,
-      merge,
       requiredCheck,
-      phases,
       watch,
-      ...(decide ? { decide } : {}),
-      app: r.app ?? null,
-      botLogin: r.botLogin ?? null,
+      ...settings(config, r),
     }
   })
   for (const k of /** @type {const} */ (['mergeStallMinutes', 'watchEveryMinutes']))
@@ -351,8 +371,6 @@ export function resolveConfig(raw = {}) {
     throw new Error(
       `config: fullReadEvery must be a whole number of ticks, at least 1, got ${JSON.stringify(config.fullReadEvery)}`,
     )
-  if (!MERGE_POLICIES.includes(config.merge))
-    throw new Error(`config: merge must be "none" or "green", got ${JSON.stringify(config.merge)}`)
   const wenv = config.worker.env
   if (
     !wenv ||
@@ -376,8 +394,7 @@ export function resolveConfig(raw = {}) {
     throw new Error(`config: costFlagUsd must be a number, at least 0, got ${JSON.stringify(config.costFlagUsd)}`)
   if (config.engine !== 'legacy' && config.engine !== 'graph')
     throw new Error(`config: engine must be "legacy" or "graph", got ${JSON.stringify(config.engine)}`)
-  config.decide = decideConfig('decide', config.decide)
-  const hosting = config.repos.filter((r) => (r.decide ?? config.decide).channel)
+  const hosting = config.repos.filter((r) => r.decide.channel)
   if (hosting.length && config.engine !== 'graph')
     throw new Error(`config: decide.channel (${hosting.map((r) => r.slug).join(', ')}) needs engine "graph"`)
   const merging = config.repos.filter((r) => r.merge === 'green')

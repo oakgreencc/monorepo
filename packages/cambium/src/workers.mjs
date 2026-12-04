@@ -22,7 +22,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { graftAppOf, workerAppOf } from './config.mjs'
+import { settingsOf } from './config.mjs'
 import { readConvention, topicOf } from './convention.mjs'
 import { exec as defaultExec } from './github.mjs'
 
@@ -166,7 +166,7 @@ export function processSpawner({
 }) {
   const git = (/** @type {string} */ repoPath, /** @type {string[]} */ args) => exec('git', ['-C', repoPath, ...args])
   const graftEnv = (/** @type {string} */ slug) => {
-    const app = graftAppOf(config, slug)
+    const app = settingsOf(config, slug).graftApp
     return { ...process.env, ...(app ? { GRAFT_APP: app } : {}) }
   }
   const trash = join(config.paths.home, 'trash')
@@ -347,9 +347,7 @@ export function processSpawner({
                 prepare: convention.prepare,
               },
         ),
-        ...(workerAppOf(config, repo.slug)
-          ? { GRAFT_APP: /** @type {string} */ (workerAppOf(config, repo.slug)) }
-          : {}),
+        ...(repo.workerApp ? { GRAFT_APP: repo.workerApp } : {}),
         // config.worker.env (e.g. Claude Code's own telemetry), then this start's (TRACEPARENT).
         ...config.worker.env,
         ...extraEnv,

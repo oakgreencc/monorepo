@@ -9,6 +9,7 @@
  *   and start each at `start-rescue`: those over `rescue.maxRescues` go to a human whatever the cap, the rest up to
  *   the free rescue slots, oldest issue first.
  */
+import { projectOf } from './config.mjs'
 import { advance, END } from './graph/index.mjs'
 import { rescue } from './graphs/rescue.mjs'
 import { key, MIN } from './issue-state.mjs'
@@ -64,7 +65,7 @@ async function releaseWorker(deps, s) {
   const w = deps.store.worker(s.slug, s.number)
   if (!w || w.phase !== PHASE) return
   deps.store.removeWorker(s.slug, s.number)
-  const repo = deps.config.repos.find((r) => r.slug === s.slug)
+  const repo = projectOf(deps.config, s.slug)
   if (!repo) return
   const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch, readOnly: true })
   if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: s.slug, issue: s.number })

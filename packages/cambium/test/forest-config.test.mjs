@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from '../src/cli.mjs'
-import { botLoginOf, graftAppOf, loadConfig, workerAppOf } from '../src/config.mjs'
+import { loadConfig } from '../src/config.mjs'
 import { cambiumLayout } from '../src/layout.mjs'
 
 const home = () => mkdtempSync(join(tmpdir(), 'cambium-forest-'))
@@ -62,12 +62,13 @@ test('loadConfig: two projects, each with its shared facts and cambium subsectio
     'a project with neither path nor cambium subsection is not cambium’s',
   )
   assert.deepEqual(config.repos[1].watch, [{ workflow: 'release.yml', branch: 'main', issue: true, agent: true }])
-  assert.equal(graftAppOf(config, 'acme/one'), 'one-bot')
-  assert.equal(graftAppOf(config, 'acme/two'), 'clock')
-  assert.equal(workerAppOf(config, 'acme/one'), 'one-bot')
-  assert.equal(workerAppOf(config, 'acme/two'), 'worker')
-  assert.equal(botLoginOf(config, 'acme/one'), 'one-bot[bot]')
-  assert.equal(botLoginOf(config, 'acme/two'), 'clock[bot]')
+  assert.deepEqual(
+    config.repos.map((r) => [r.graftApp, r.workerApp, r.botLogin]),
+    [
+      ['one-bot', 'one-bot', 'one-bot[bot]'],
+      ['clock', 'worker', 'clock[bot]'],
+    ],
+  )
 })
 
 test('loadConfig: a cambium subsection key cambium does not know, or a project with no path, is refused', () => {

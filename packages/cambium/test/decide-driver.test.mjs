@@ -337,7 +337,7 @@ test('github channel: replies after the cursor, in order; posts skipped once the
   /** @type {any[]} */
   const sent = []
   const deps = /** @type {any} */ ({
-    config: { graft: { botLogin: null } },
+    config: resolveConfig({ paths: { home: '/nonexistent' } }),
     github: { comment: async (/** @type {any[]} */ ...a) => void sent.push(a) },
     log: () => {},
   })
