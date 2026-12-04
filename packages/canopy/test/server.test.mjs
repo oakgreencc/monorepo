@@ -8,6 +8,8 @@ import { test } from 'node:test'
 import { main } from '../src/cli.mjs'
 import { resolveSettings } from '../src/config.mjs'
 import { cachedIssues, cachedQueues } from '../src/github.mjs'
+import { paneParts } from '../src/inbox-view.mjs'
+import { PAGE } from '../src/page.mjs'
 import { emptyColumns, group } from '../src/queues.mjs'
 import {
   briefOf,
@@ -77,19 +79,8 @@ test('GET / serves one self-contained page', async () => {
   await serve({ statePath: stateFile(heartbeat()), repos: [REPO], queues }, async (get) => {
     const res = await get('/')
     assert.equal(res.status, 200)
-    assert.match(res.type, /text\/html/)
-    assert.match(res.body, /<style>/)
-    assert.match(res.body, /<script>/)
-    assert.match(res.body, /\/api\/state/)
-    assert.match(res.body, /prefers-color-scheme:dark/)
-    assert.doesNotMatch(res.body, /<(script|link)[^>]+(src|href)=/)
-    assert.doesNotMatch(res.body, /https?:\/\/(?!github\.com)[a-z]/i)
-    const script = res.body.split('<script>')[1].split('</script>')[0]
-    assert.doesNotThrow(() => new Function(script))
-    assert.match(res.body, /id="tab-graphs" data-tab="graphs"/)
-    assert.match(res.body, /id="tab-live" data-tab="live"/)
-    assert.match(res.body, /function liveModel/)
-    assert.match(res.body, /function layoutGraph/)
+    assert.ok(res.type.startsWith('text/html'), res.type)
+    assert.equal(res.body, PAGE, 'the page is served as built; page.test.mjs checks what it holds')
   })
 })
 
@@ -253,19 +244,24 @@ test('session briefs: a q:human item with a brief carries the copy command; one 
   assert.equal(withBrief.brief.link, deeplinkOf(DEFAULT_DEEPLINK, withBrief.brief.command), 'Ghostty by default')
   assert.equal(without.brief, undefined)
   assert.equal(/** @type {any} */ (answer.columns.human[0]).brief, undefined, 'the cached answer is not touched')
+  // The reading pane shows the copy command (and its Open link) only for the item with a brief.
+  const session = paneParts(withBrief, null, undefined, null, T0).find((p) => p.kind === 'session')
+  assert.deepEqual(session, {
+    kind: 'session',
+    command: withBrief.brief.command,
+    link: withBrief.brief.link,
+    path: withBrief.brief.path,
+  })
+  assert.equal(
+    paneParts(without, null, undefined, null, T0).find((p) => p.kind === 'session'),
+    undefined,
+  )
 
   assert.equal(
     briefOf({ dir, paths: {} }, { repo: REPO, number: 4 })?.command,
     `claude "$(cat ${withBrief.brief.path})"`,
   )
   assert.equal(shellWord("it's"), `'it'\\''s'`)
-})
-
-test('the page renders the copy command only from an item with a brief', async () => {
-  const { PAGE } = await import('../src/page.mjs')
-  assert.match(PAGE, /if \(sel && sel\.brief\) parts\.push\(sessionPart\(sel\.brief\)\)/)
-  assert.match(PAGE, /'data-copy': b\.command/)
-  assert.match(PAGE, /openLink\(b\.link\)/)
 })
 
 test('deeplinkOf: {command} becomes the URL-encoded command, else it is appended; empty means none', () => {
@@ -322,13 +318,6 @@ test('resolveSettings: briefs live under the cambium home; repo paths come from 
   assert.deepEqual(s.briefs.paths, { [REPO]: '/h/src/mono' })
 })
 
-test('the health tab renders each repo: watched workflows, budget and a paused read', async () => {
-  const { PAGE } = await import('../src/page.mjs')
-  assert.match(PAGE, /body\.push\(summary\(d\), repos\(d, now\)/)
-  assert.match(PAGE, /const WATCH = \{ green: \['ok', 'green'\], red: \['err', 'red'\], unknown: \['', 'unknown'\] \}/)
-  assert.match(PAGE, /if \(r\.pausedUntil\) out\.push\(h\('div', \{ class: 'banner' \}/)
-})
-
 test('decide items: an ask:decide q:human item carries the /oakgreen:decide command; any other does not', async () => {
   const item = (/** @type {number} */ number, /** @type {string[]} */ labels, extra = {}) => ({
     repo: REPO,
@@ -357,13 +346,11 @@ test('decide items: an ask:decide q:human item carries the /oakgreen:decide comm
   assert.equal(decide.decideCommand, `cd '/src/my repo' && claude "/oakgreen:decide ${REPO}#4"`)
   assert.equal('decideCommand' in other, false, 'an item with no decision gets no command')
   assert.equal('brief' in other, false)
+  // The reading pane draws the decide part (decide.mjs decidePart) only for the item with a decide command.
+  const kinds = (/** @type {any} */ it) => paneParts(it, null, undefined, null, T0).map((p) => p.kind)
+  assert.deepEqual(kinds(decide), ['decide', 'reading'])
+  assert.deepEqual(kinds(other), ['reading'])
   assert.equal(decideCommandOf({}, { repo: REPO, number: 4 }), `claude "/oakgreen:decide ${REPO}#4"`)
   const noBriefs = await buildState({ statePath: stateFile(heartbeat()), repos: [REPO], queues, now: () => T0 })
   assert.equal(noBriefs.github.columns.human[0].decideCommand, `claude "/oakgreen:decide ${REPO}#4"`)
-})
-
-test('the page renders the decide part only from an item with a decide command', async () => {
-  const { PAGE } = await import('../src/page.mjs')
-  assert.match(PAGE, /if \(sel && sel\.decideCommand\) parts\.push\(decidePart\(sel, h, link, openLink\)\)/)
-  assert.match(PAGE, /function decidePart\(/)
 })

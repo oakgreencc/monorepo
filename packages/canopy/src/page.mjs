@@ -5,6 +5,41 @@ import { autoApproved, flameFrames, flameTree } from './flame.mjs'
 import { markdown } from './markdown.mjs'
 import { layoutGraph } from './graph-layout.mjs'
 import { liveModel } from './live.mjs'
+import * as format from './format.mjs'
+import * as healthView from './health-view.mjs'
+import * as queueView from './queue-view.mjs'
+import * as inboxView from './inbox-view.mjs'
+import * as intakeView from './intake-view.mjs'
+import * as tracesView from './traces-view.mjs'
+import * as graphsView from './graphs-view.mjs'
+
+/**
+ * The page's pure parts, inlined into its script: the tested functions by their source (`String(fn)`), and the
+ * view modules' constants as JSON. Each view module's functions use nothing but their arguments and each other.
+ */
+const VIEWS = [format, healthView, queueView, inboxView, intakeView, tracesView, graphsView]
+export const INLINED = [
+  ...[
+    inboxItems,
+    decideStatus,
+    decidePart,
+    priorityRank,
+    groupOf,
+    inboxGroups,
+    facetsOf,
+    viewOf,
+    inboxStats,
+    markdown,
+    autoApproved,
+    flameTree,
+    flameFrames,
+    layoutGraph,
+    liveModel,
+  ].map(String),
+  ...VIEWS.flatMap((m) =>
+    Object.entries(m).map(([k, v]) => (typeof v === 'function' ? String(v) : 'const ' + k + ' = ' + JSON.stringify(v))),
+  ),
+].join('\n')
 
 /** The oakgreen tree ring (docs' Ring.astro), stroked in currentColor so each placement sets its colour. */
 const RING =
@@ -468,7 +503,7 @@ a.lv-flag{cursor:pointer;outline:none}a.lv-flag:hover rect{fill:var(--label)}a.l
 `
 
 const JS = `
-${[inboxItems, decideStatus, decidePart, priorityRank, groupOf, inboxGroups, facetsOf, viewOf, inboxStats, markdown, autoApproved, flameTree, flameFrames, layoutGraph, liveModel].map(String).join('\n')}
+${INLINED}
 const $ = (id) => document.getElementById(id)
 const RING = '${RING}'
 function h(tag, attrs, ...kids) {
@@ -479,104 +514,54 @@ function h(tag, attrs, ...kids) {
 }
 const ring = (cls) => { const el = h('span', { class: cls, 'aria-hidden': 'true' }); el.innerHTML = RING; return el }
 const link = (url, text) => (/^https:\\/\\//.test(url || '') ? h('a', { href: url, target: '_blank', rel: 'noopener' }, text) : h('span', {}, text))
-function dur(ms) {
-  if (ms == null || !isFinite(ms)) return '–'
-  if (Math.abs(ms) < 1000) return Math.round(Math.abs(ms)) + 'ms'
-  const s = Math.round(Math.abs(ms) / 1000)
-  if (s < 90) return s + 's'
-  const m = Math.round(s / 60)
-  if (m < 90) return m + 'm'
-  const hr = Math.floor(m / 60)
-  return hr < 48 ? hr + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : '') : Math.round(hr / 24) + 'd'
-}
-const ago = (iso, now) => (!iso ? '–' : now - Date.parse(iso) < 1000 ? 'just now' : dur(now - Date.parse(iso)) + ' ago')
 const section = (title, n, ...kids) => h('section', {}, h('h2', {}, title, n == null ? null : h('span', { class: 'n' }, n)), ...kids)
-const MODE = { running: 'ok', draining: 'warn', paused: 'warn' }
-const CHECK = { SUCCESS: ['ok', 'checks pass'], FAILURE: ['err', 'checks fail'], ERROR: ['err', 'checks errored'], PENDING: ['warn', 'checks running'], EXPECTED: ['warn', 'checks expected'] }
-const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 let traceIdx = {}
 let costFlagUsd = null
 const traceLink = (repo, issue) => {
   const id = repo && issue ? traceIdx[repo + '#' + issue] : null
   return id ? h('a', { href: '#traces/' + id, title: 'Open the newest trace for this issue' }, 'trace') : null
 }
+// A link part of a model: { url, text } drawn as a link; plain text as itself.
+const part = (x) => (x && typeof x === 'object' ? link(x.url, x.text) : x)
 
 function header(s, now) {
-  const hb = s.heartbeat, d = hb.data
+  const m = headerOf(s, now), c = m.cambium
   const kids = [h('h1', {}, ring('mark'), 'canopy')]
-  if (d) {
-    kids.push(h('span', { class: 'pill ' + (MODE[d.mode] || '') }, d.mode))
-    kids.push(h('span', { class: 'muted' }, d.host || '?', d.pid ? ' · pid ' + d.pid : ''))
-    kids.push(h('span', { class: hb.stale ? 'warn' : 'muted' }, 'tick ', d.tick.n ?? '–', ' · ', ago(d.tick.finishedAt, now), d.tick.durationMs != null ? ' · took ' + dur(d.tick.durationMs) : ''))
-    if (d.tick.nextAt && !hb.stale) {
-      const left = Date.parse(d.tick.nextAt) - now
-      kids.push(h('span', { class: 'faint' }, left > 0 ? 'next in ' + dur(left) : 'next tick due now'))
-    }
+  if (c) {
+    kids.push(h('span', { class: 'pill ' + c.tone }, c.mode))
+    kids.push(h('span', { class: 'muted' }, c.host))
+    kids.push(h('span', { class: c.stale ? 'warn' : 'muted' }, c.tick))
+    if (c.next) kids.push(h('span', { class: 'faint' }, c.next))
   }
-  const gh = s.github
-  const fromCambium = gh.source === 'cambium'
-  kids.push(h('span', { class: 'faint', style: 'margin-left:auto', title: fromCambium ? "Queues from cambium's queue view, written every tick" : s.cacheMs ? 'Each repo is re-read from GitHub at most every ' + dur(s.cacheMs) : null },
-    gh.fetchedAt ? (fromCambium ? 'queues read by cambium ' : 'GitHub read ') + ago(gh.fetchedAt, now) : 'GitHub not read yet'))
+  kids.push(h('span', { class: 'faint', style: 'margin-left:auto', title: m.readTitle }, m.read))
   return h('header', {}, kids)
 }
 
-const HB_TITLE = { missing: 'No heartbeat yet', unreadable: "Can't read the heartbeat", 'unknown-version': 'Heartbeat version mismatch' }
-
-function banners(s, now) {
-  const out = []
-  const hb = s.heartbeat
-  if (hb.status !== 'ok') out.push(h('div', { class: 'banner err' }, h('b', {}, (HB_TITLE[hb.status] || 'Heartbeat ' + hb.status) + ': '), hb.message))
-  else if (hb.stale) out.push(h('div', { class: 'banner warn' }, h('b', {}, 'cambium may have stopped: '), hb.message))
-  if (s.github.fallback) out.push(h('div', { class: 'banner warn', 'data-fallback': '' }, h('b', {}, 'Queues read from GitHub: '), s.github.fallback))
-  for (const r of s.github.repos) if (!r.ok) out.push(h('div', { class: 'banner err' }, h('b', {}, 'GitHub read failed for ' + r.slug + ': '), r.error,
-    r.fetchedAt ? '. Showing what it returned ' + ago(r.fetchedAt, now) + '.' : ". Its issues and PRs aren't shown."))
-  for (const r of (hb.data && hb.data.repos) || []) {
-    if (r.pausedUntil) out.push(h('div', { class: 'banner' }, h('b', {}, 'Reads paused for ' + r.slug + ': '), 'the GraphQL budget is spent, so cambium waits for it to reset ' + until(r.pausedUntil, now) + '. Nothing is failing.'))
-    else if (!r.ok) out.push(h('div', { class: 'banner warn' }, h('b', {}, 'cambium could not read ' + r.slug + ': '), r.error || 'no reason given'))
-    for (const w of r.watch) if (w.state === 'red') out.push(h('div', { class: 'banner err' }, h('b', {}, w.workflow + ' is red' + (w.branch ? ' on ' + w.branch : '') + ' in ' + r.slug + ': '),
-      w.run && w.run.url ? link(w.run.url, 'the newest run') : 'the newest run', ' concluded ' + ((w.run && w.run.conclusion) || 'failing'),
-      w.issue ? [' · ', link('https://github.com/' + r.slug + '/issues/' + w.issue, 'watch issue #' + w.issue)] : null))
-  }
-  for (const n of s.notes || []) out.push(h('div', { class: 'banner' }, n))
-  return out
-}
+const banners = (s, now) => bannersOf(s, now).map((b) =>
+  h('div', { class: 'banner' + (b.tone ? ' ' + b.tone : ''), 'data-fallback': b.fallback ? '' : null }, b.lead ? h('b', {}, b.lead) : null, b.parts.map(part)))
 
 function summary(d) {
-  const c = d.counts, caps = d.caps
-  const stat = (label, v, extra) => h('span', { class: 'stat' }, h('b', {}, v ?? '–'), h('span', { class: 'muted' }, label), extra ? h('span', { class: 'faint' }, ' ' + extra) : null)
-  const live = d.workers.filter((w) => w.alive && w.phase === 'task').length
-  const stats = h('div', { class: 'stats' },
-    stat('intake', c.intake), stat('task', c.task), stat('running', c.running), stat('human', c.human),
-    stat('promote', c.promote), stat('review', c.review), stat('workers', c.workers, caps.task != null ? '(' + live + ' of ' + caps.task + ' task slots in use' + (caps.dispatch ? ', dispatch cap ' + caps.dispatch : '') + ')' : null))
-  const steps = h('div', { class: 'steps' }, d.steps.length ? d.steps.map((st) =>
-    h('span', { class: 'pill ' + (st.ok ? 'ok' : 'err'), title: st.error || '' }, st.name, ' ', h('span', { class: 'faint' }, st.ms != null ? dur(st.ms) : ''))) : h('span', { class: 'empty' }, 'no steps recorded for this tick'))
-  const errs = d.steps.filter((st) => !st.ok && st.error).map((st) => h('div', { class: 'err mono' }, st.name + ': ' + st.error))
+  const m = summaryOf(d)
+  const stats = h('div', { class: 'stats' }, m.stats.map((x) =>
+    h('span', { class: 'stat' }, h('b', {}, x.v), h('span', { class: 'muted' }, x.label), x.extra ? h('span', { class: 'faint' }, ' ' + x.extra) : null)))
+  const steps = h('div', { class: 'steps' }, m.steps.length ? m.steps.map((st) =>
+    h('span', { class: 'pill ' + st.tone, title: st.title }, st.name, ' ', h('span', { class: 'faint' }, st.took))) : h('span', { class: 'empty' }, 'no steps recorded for this tick'))
+  const errs = m.errors.map((e) => h('div', { class: 'err mono' }, e))
   return section('Last tick', null, steps, errs, stats)
 }
 
-// Past or future: "in 12m" for a reset still to come, "5m ago" for one already due.
-const until = (iso, now) => { const ms = Date.parse(iso) - now; return !isFinite(ms) ? 'at an unknown time' : ms > 0 ? 'in ' + dur(ms) + ' (' + new Date(iso).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' }) + ')' : dur(-ms) + ' ago' }
-const WATCH = { green: ['ok', 'green'], red: ['err', 'red'], unknown: ['', 'unknown'] }
-
 // Each repo cambium reads: whether its last read worked, the GraphQL budget left, and its watched workflows.
 function repos(d, now) {
-  const rows = d.repos.map((r) => {
-    const read = r.pausedUntil ? h('span', { class: 'pill warn', title: r.error || '' }, 'paused')
-      : r.ok ? h('span', { class: 'pill ok' }, 'read') : h('span', { class: 'pill err', title: r.error || '' }, 'read failed')
-    const rl = r.rateLimit
-    const budget = r.pausedUntil ? h('span', {}, 'spent · resets ' + until(r.pausedUntil, now))
-      : rl ? h('span', { title: rl.cost != null ? 'Each read costs ' + rl.cost : null }, rl.remaining.toLocaleString() + ' left', rl.resetAt ? h('span', { class: 'faint' }, ' · resets ' + until(rl.resetAt, now)) : null)
-      : h('span', { class: 'faint' }, 'not reported')
-    const watch = r.watch.length ? h('ul', { class: 'watch' }, r.watch.map((w) => {
-      const [tone, word] = WATCH[w.state] || WATCH.unknown
-      const name = w.workflow + (w.branch ? ' @ ' + w.branch : '')
-      return h('li', {}, h('span', { class: 'pill ' + tone, title: w.run && w.run.conclusion ? 'newest run: ' + w.run.conclusion : 'no completed run read yet' }, word), ' ',
-        w.run && w.run.url ? link(w.run.url, name) : h('span', {}, name),
-        w.issue ? [' · ', link('https://github.com/' + r.slug + '/issues/' + w.issue, '#' + w.issue)] : null,
-        w.checkedAt ? h('span', { class: 'faint' }, ' · checked ' + ago(w.checkedAt, now)) : null,
-        w.error ? h('span', { class: 'warn', title: w.error }, ' · ' + w.error) : null)
-    })) : h('span', { class: 'faint' }, 'none')
-    return h('tr', {}, h('td', {}, link('https://github.com/' + r.slug, r.slug)), h('td', {}, read), h('td', {}, budget), h('td', {}, watch))
+  const rows = repoRows(d, now).map((r) => {
+    const b = r.budget
+    const watch = r.watch.length ? h('ul', { class: 'watch' }, r.watch.map((w) =>
+      h('li', {}, h('span', { class: 'pill ' + w.tone, title: w.title }, w.word), ' ',
+        w.url ? link(w.url, w.name) : h('span', {}, w.name),
+        w.issue ? [' · ', link(w.issue.url, w.issue.text)] : null,
+        w.checked ? h('span', { class: 'faint' }, w.checked) : null,
+        w.error ? h('span', { class: 'warn', title: w.error }, ' · ' + w.error) : null))) : h('span', { class: 'faint' }, 'none')
+    return h('tr', {}, h('td', {}, link(r.url, r.slug)), h('td', {}, h('span', { class: 'pill ' + r.read.tone, title: r.read.title }, r.read.word)),
+      h('td', {}, h('span', { class: b.faint ? 'faint' : null, title: b.title }, b.text, b.reset ? h('span', { class: 'faint' }, b.reset) : null)), h('td', {}, watch))
   })
   if (!rows.length) return section('Repositories', 0, h('div', { class: 'empty' }, 'cambium lists no repositories'))
   return section('Repositories', rows.length, h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Repositories table' }, h('table', {},
@@ -597,42 +582,29 @@ function item(i, multi, now) {
 }
 
 // A parked intake issue: why it waits (the defer reason and when it is due, or its open blockers).
-const due = (until, now) => { const t = Date.parse(until || ''); return !isFinite(t) ? null : t <= now ? 'due now' : 'due in ' + dur(t - now) }
 function waitItem(i, multi, now) {
-  const w = i.wait || { kind: 'deferred', reason: null, until: null, blockers: [] }
-  const when = w.kind === 'deferred' ? due(w.until, now) : null
+  const w = waitOf(i, now)
   return h('li', {},
     link(i.url, h('span', { class: 't', title: i.title }, h('span', { class: 'faint' }, '#' + i.number + ' '), i.title)),
     h('div', { class: 'meta' },
       h('span', { class: 'pill' }, w.kind),
-      w.kind === 'blocked'
+      w.blocked
         ? h('span', {}, 'by', w.blockers.length ? w.blockers.map((b) => [' ', link(b.url, h('span', { title: b.title }, '#' + b.number))]) : h('span', { class: 'faint' }, ' (blockers closed; triage next tick)'))
-        : when ? h('span', { title: w.until }, when) : null,
+        : w.when ? h('span', { title: w.until }, w.when) : null,
       multi ? h('span', {}, i.repo) : null,
       prio(i.priority),
       costChip(i.cost),
       traceLink(i.repo, i.number)),
-    w.reason ? h('div', { class: 'why-wait', title: w.reason }, w.reason.length > 200 ? w.reason.slice(0, 200) + '…' : w.reason) : null)
+    w.reason ? h('div', { class: 'why-wait', title: w.reasonFull }, w.reason) : null)
 }
 
-const isMulti = (gh) => new Set(gh.repos.map((r) => r.slug)).size > 1
 const list = (xs, render, multi, now) => xs.length ? h('ul', {}, xs.map((x) => render(x, multi, now))) : h('div', { class: 'empty' }, 'empty')
 
-
-const strandedOf = (gh) => gh.stranded || []
-const flaggedOf = (gh) => gh.flagged || []
-const needsYou = (gh) => gh.columns.human.length + strandedOf(gh).length + flaggedOf(gh).length
-
 function inbox(s, now) {
-  const gh = s.github, xs = [...gh.columns.human, ...flaggedOf(gh)], st = strandedOf(gh), multi = isMulti(gh)
-  const failed = gh.repos.filter((r) => !r.ok).map((r) => r.slug)
-  const calm = (title, ...rest) => h('section', { class: 'calm' }, ring('wm'), h('p', {}, h('b', {}, title)), h('p', { class: 'muted' }, ...rest))
-  if (!xs.length && !st.length && !gh.repos.length) return [calm('No repositories to read.', "Pass --repo owner/name to canopy, or list repos in cambium's config.")]
-  if (!xs.length && !st.length && failed.length) return [calm('The inbox may be incomplete.', 'GitHub read failed for ' + failed.join(', ') + '; see the error above.')]
-  if (!xs.length && !st.length) return [calm('Nothing needs you.',
-    plural(inFlight(gh), 'issue', 'issues') + ' queued · ' + plural(gh.prs.length, 'agent PR', 'agent PRs') + ' open · ',
-    h('button', { class: 'linkish', type: 'button', 'data-go': 'queue' }, 'see the queue'))]
-  return [inboxSplit(gh, multi, now)]
+  const gh = s.github, calm = inboxCalm(gh)
+  if (calm) return [h('section', { class: 'calm' }, ring('wm'), h('p', {}, h('b', {}, calm.title)), h('p', { class: 'muted' }, calm.text,
+    calm.queue ? h('button', { class: 'linkish', type: 'button', 'data-go': 'queue' }, 'see the queue') : null))]
+  return [inboxSplit(gh, isMulti(gh), now)]
 }
 
 // Inbox reading pane. The list is the inbox model (inbox.mjs); the pane reads one issue through /api/issue,
@@ -715,13 +687,9 @@ const selectedUrl = () => {
 
 const PRIO = { critical: 'prio-critical', high: 'prio-high' }
 const prio = (p) => (p ? h('span', { class: PRIO[p] || null }, 'priority:' + p) : null)
-const whyOf = (it) => (it.kind === 'stranded' ? h('span', { class: 'why' }, 'PR closed') : it.kind === 'cost' ? h('span', { class: 'why' }, 'session candidate') : it.why ? h('span', { class: 'why' }, 'why:' + it.why) : h('span', { class: 'faint' }, 'no why: label'))
-const tagText = (t) => (t.id === 'kind:human' ? 'q:human' : t.id === 'kind:stranded' ? 'stranded' : t.id === 'kind:cost' ? 'session candidate' : t.id === 'flag:cost' ? 'over budget' : t.id.startsWith('label:') || t.id.startsWith('repo:') ? t.value : t.id)
+const why = (it) => { const [cls, text] = whyOf(it); return h('span', { class: cls }, text) }
 // A decision's lens (product | technical), shown next to its why:.
-const lensOf = (it) => (it.decide && it.decide.lens ? h('span', { class: 'muted', title: 'What kind of decision: the lens /oakgreen:decide frames it with' }, 'lens:' + it.decide.lens) : null)
-const FACET_NAME = { kind: 'Kind', flag: 'Flag', why: 'Reason', lens: 'Lens', priority: 'Priority', repo: 'Repo', label: 'Label' }
-const TAG_TITLE = { 'kind:human': 'In the Human Queue (q:human)', 'kind:stranded': 'Agent PR closed unmerged; no queue label',
-  'kind:cost': "Here only because its task spend is over cambium's costFlagUsd with no merged PR", 'flag:cost': "Task spend over cambium's costFlagUsd with no merged PR" }
+const lens = (it) => { const t = lensOf(it); return t ? h('span', { class: 'muted', title: 'What kind of decision: the lens /oakgreen:decide frames it with' }, t) : null }
 
 function inboxSplit(gh, multi, now) {
   const all = inboxItems(gh)
@@ -729,13 +697,10 @@ function inboxSplit(gh, multi, now) {
   const groups = inboxGroups(viewOf(all, { sort: ibSort, tags: ibTags }))
   const shown = groups.flatMap((g) => g.items)
   ibShown = shown
-  // Keep the selection while it is in the list; an issue that has left the inbox stays open (marked as gone)
-  // if it was already read, rather than jumping away while someone is reading it.
-  let sel = shown.find((x) => x.key === ibSel) || null, gone = null
-  if (!sel && ibSel && !all.some((x) => x.key === ibSel) && details.get(ibSel) && details.get(ibSel).data) gone = details.get(ibSel).data
-  if (!sel && !gone) {
-    sel = shown[0] || null
-    ibSel = sel ? sel.key : null
+  const pick = pickSelected(all, shown, ibSel, !!(details.get(ibSel) && details.get(ibSel).data))
+  const sel = pick.sel, gone = pick.gone ? details.get(ibSel).data : null
+  if (pick.moved) {
+    ibSel = pick.key
     if (tab === 'inbox') history.replaceState(null, '', ibSel ? ibHash(ibSel) : '#inbox')
   }
 
@@ -745,13 +710,9 @@ function inboxSplit(gh, multi, now) {
       'aria-expanded': String(ibMenu === id), 'aria-controls': ibMenu === id ? 'menu-' + id : null,
       'aria-label': id === 'sort' ? 'Sort: ' + summary.textContent : null, title: id === 'sort' ? 'Sort order' : null }, id === 'sort' ? null : label, summary),
     ibMenu === id ? h('div', { class: 'menu', id: 'menu-' + id, role: 'group', 'aria-label': label }, opts) : null)
-  const filters = facets.map((f) => {
-    const on = f.tags.filter((t) => t.on)
-    const summary = on.length === 1 ? h('b', {}, f.facet === 'kind' ? tagText(on[0]) : on[0].value) : on.length ? h('b', {}, on.length) : null
-    return menu(f.facet, FACET_NAME[f.facet] || f.facet, summary, on.length > 0, f.tags.map((t) =>
-      h('button', { type: 'button', class: 'opt', 'data-tag': t.id, 'data-fk': 'tag:' + t.id, 'aria-pressed': String(t.on), title: TAG_TITLE[t.id] || null },
-        h('span', { class: 'bx', 'aria-hidden': 'true' }), h('span', { class: 'lb' }, tagText(t)), h('span', { class: 'n' }, t.n))))
-  })
+  const filters = filterMenus(facets).map((f) => menu(f.facet, f.name, f.summary == null ? null : h('b', {}, f.summary), f.on > 0, f.opts.map((t) =>
+    h('button', { type: 'button', class: 'opt', 'data-tag': t.id, 'data-fk': 'tag:' + t.id, 'aria-pressed': String(t.on), title: t.title },
+      h('span', { class: 'bx', 'aria-hidden': 'true' }), h('span', { class: 'lb' }, t.text), h('span', { class: 'n' }, t.n)))))
   const sortLabel = (SORTS.find(([k]) => k === ibSort) || SORTS[0])[1]
   const tools = h('div', { class: 'ib-tools', role: 'toolbar', 'aria-label': 'Filter and sort the inbox' },
     filters.length ? filters : h('span', { class: 'faint' }, 'Nothing to filter by'),
@@ -759,10 +720,9 @@ function inboxSplit(gh, multi, now) {
     menu('sort', 'Sort', h('b', {}, sortLabel), false, SORTS.map(([k, label]) =>
       h('button', { type: 'button', class: 'opt radio', 'data-sort': k, 'data-fk': 'sort:' + k, 'aria-pressed': String(ibSort === k) },
         h('span', { class: 'bx', 'aria-hidden': 'true' }), h('span', { class: 'lb' }, label), h('span')))))
-  const chosen = [...ibTags].map((id) => facets.flatMap((f) => f.tags).find((t) => t.id === id) || { id, value: id.slice(id.indexOf(':') + 1) })
   const active = ibTags.size ? h('div', { class: 'ib-active' },
-    chosen.map((t) => h('button', { type: 'button', class: 'chip', 'data-tag': t.id, 'data-fk': 'chip:' + t.id, 'aria-label': 'Remove filter ' + tagText(t) },
-      tagText(t), h('span', { class: 'x', 'aria-hidden': 'true' }))),
+    chosenTags([...ibTags], facets).map((t) => h('button', { type: 'button', class: 'chip', 'data-tag': t.id, 'data-fk': 'chip:' + t.id, 'aria-label': 'Remove filter ' + t.text },
+      t.text, h('span', { class: 'x', 'aria-hidden': 'true' }))),
     h('span', { class: 'ib-count', 'aria-live': 'polite' }, shown.length + ' of ' + all.length + ' · ',
       h('button', { class: 'linkish', type: 'button', 'data-clear': '', 'data-fk': 'clear' }, 'Clear'))) : null
 
@@ -770,7 +730,7 @@ function inboxSplit(gh, multi, now) {
   const row = (it) => h('li', { class: 'row', role: 'option', 'data-key': it.key, 'data-fk': 'row:' + it.key,
       'aria-selected': String(it.key === ibSel), tabindex: it.key === focusable ? 0 : -1 },
     h('span', { class: 'row-t', title: it.title }, h('span', { class: 'faint' }, '#' + it.number + ' '), it.title),
-    h('span', { class: 'meta' }, whyOf(it), lensOf(it), prio(it.priority), costChip(it.cost), multi ? h('span', {}, it.repo.split('/')[1]) : null,
+    h('span', { class: 'meta' }, why(it), lens(it), prio(it.priority), costChip(it.cost), multi ? h('span', {}, it.repo.split('/')[1]) : null,
       h('span', { class: 'faint age', title: it.at || '' }, ago(it.at, now))))
   const rows = groups.flatMap((g) => [
     h('li', { class: 'ib-group', role: 'presentation', title: g.hint }, h('span', {}, g.label), h('span', { class: 'n' }, g.items.length)),
@@ -788,12 +748,11 @@ function inboxSplit(gh, multi, now) {
       d.data && [ago(d.data.createdAt, now), d.data.status && ago(d.data.status.updatedAt, now), d.data.comments.map((c) => ago(c.createdAt, now))]]])
   const old = $('ib-pane')
   const pane = sel || gone ? (old && old.dataset.sig === sig ? null : issuePane(sel, gone, d, multi, now, sig)) : h('section', { class: 'ib-pane calm', id: 'ib-pane' }, ring('wm'), h('p', { class: 'muted' }, 'Pick an item to read it here.'))
-  const stats = inboxFigures(inboxStats(all, now), multi, now)
+  const stats = inboxFigs(inboxStats(all, now), multi, now)
   return { ib: h('div', { class: 'ib' + (ibOpen ? ' open' : ''), id: 'ib' }, stats, side, pane), stats, side, pane }
 }
 
 // Figures. A stacked bar is a part-to-whole; its key below names every part with its count.
-const pct = (n, total) => Math.round((n / Math.max(1, total)) * 100) + '%'
 function stack(parts, colorOf, total, what) {
   if (!total) return h('div', { class: 'stack none', role: 'img', 'aria-label': what + ': none' })
   return h('div', { class: 'stack', role: 'img', 'aria-label': what + ': ' + parts.map((p) => p.label + ' ' + p.n).join(', ') },
@@ -801,25 +760,22 @@ function stack(parts, colorOf, total, what) {
 }
 const key = (parts, colorOf) => h('div', { class: 'key', 'aria-hidden': 'true' },
   parts.map((p, i) => h('span', {}, h('i', { style: '--c:' + colorOf(p, i) }), p.label, h('b', {}, p.n))))
-const WARN_STEPS = ['var(--warn)', 'color-mix(in srgb,var(--warn) 58%,var(--panel))', 'color-mix(in srgb,var(--warn) 30%,var(--panel))']
-const reasonColor = (p, i) => (p.key === 'why:~stranded' ? 'var(--err)' : p.key === 'why:~none' ? 'var(--bar)' : WARN_STEPS[Math.min(i, 2)])
-const PRIO_COLOR = { critical: 'var(--err)', high: 'var(--warn)', medium: WARN_STEPS[1] }
-const prioColor = (p) => (p.key === 'priority:~none' ? 'var(--bar)' : PRIO_COLOR[p.label] || WARN_STEPS[2])
+const colorOf = (p) => p.c
 
-function inboxFigures(st, multi, now) {
-  const max = Math.max(1, ...st.opened.map((p) => p.n))
+function inboxFigs(st, multi, now) {
+  const m = inboxFigures(st, multi, now)
   return h('section', { class: 'figs', 'aria-label': 'Inbox at a glance' },
     h('div', { class: 'fig fig-total' }, h('h3', {}, 'Needs you'),
-      h('div', { class: 'big' + (st.total ? ' attn' : '') }, st.total),
-      st.oldest ? h('div', { class: 'fig-sub', title: 'Oldest issue in the inbox was opened ' + st.oldest }, 'oldest opened ' + ago(st.oldest, now)) : null,
-      multi ? h('div', { class: 'fig-sub' }, st.repos.map((r, i) => [i ? ' · ' : '', h('b', {}, r.n), ' ' + r.label.split('/')[0]])) : null),
-    h('div', { class: 'fig' }, h('h3', {}, 'Reason'), stack(st.reasons, reasonColor, st.total, 'Reasons'), key(st.reasons, reasonColor)),
-    h('div', { class: 'fig' }, h('h3', {}, 'Priority'), stack(st.priorities, prioColor, st.total, 'Priorities'), key(st.priorities, prioColor)),
+      h('div', { class: 'big' + (m.total ? ' attn' : '') }, m.total),
+      m.oldest ? h('div', { class: 'fig-sub', title: m.oldest.title }, m.oldest.text) : null,
+      m.repos ? h('div', { class: 'fig-sub' }, m.repos.map((r, i) => [i ? ' · ' : '', h('b', {}, r.n), r.owner])) : null),
+    h('div', { class: 'fig' }, h('h3', {}, 'Reason'), stack(m.reasons, colorOf, m.total, 'Reasons'), key(m.reasons, colorOf)),
+    h('div', { class: 'fig' }, h('h3', {}, 'Priority'), stack(m.priorities, colorOf, m.total, 'Priorities'), key(m.priorities, colorOf)),
     h('div', { class: 'fig' }, h('h3', { title: "By when the issue was opened: GitHub doesn't say when it entered the inbox" }, 'Opened', h('span', {}, 'issue age')),
-      h('div', { class: 'hist', role: 'img', 'aria-label': 'Issue age: ' + st.opened.map((p) => p.label + ' ' + p.n).join(', ') },
-        st.opened.map((p) => h('div', { class: 'hcol', title: p.label + ': ' + p.n + ' of ' + st.total },
+      h('div', { class: 'hist', role: 'img', 'aria-label': m.openedLabel },
+        m.opened.map((p) => h('div', { class: 'hcol', title: p.title },
           h('b', { class: p.n ? null : 'zero' }, p.n),
-          h('span', { class: 'hb' }, p.n ? h('i', { style: 'height:' + Math.max(3, Math.round((p.n / max) * 30)) + 'px' }) : null),
+          h('span', { class: 'hb' }, p.px ? h('i', { style: 'height:' + p.px + 'px' }) : null),
           h('span', {}, p.label))))))
 }
 
@@ -827,7 +783,7 @@ function inboxFigures(st, multi, now) {
 const openLink = (url) => (url ? h('a', { class: 'btn', href: url, title: 'Open a terminal running the command' }, 'Open') : null)
 
 // A q:human item cambium wrote a session brief for (cambium briefs.mjs): the command that starts claude in the repo
-// with it. Only items with a brief get one.
+// with it. Only items with a brief get one (inbox-view.mjs paneParts).
 const sessionPart = (b) => h('div', { class: 'part session' },
   h('h3', {}, 'Interactive session', h('span', {}, 'cambium wrote a brief')),
   h('p', { class: 'muted' }, 'Starts claude in the repo, seeded with the issue, its history, the last failure and the approaches already rejected.'),
@@ -844,134 +800,87 @@ function issuePane(sel, gone, d, multi, now, sig) {
     h('div', { class: 'cmt-head' }, h('b', {}, c.author || 'ghost'), link(c.url, h('span', { title: c.createdAt || '' }, ago(c.createdAt, now))), extra), md(c.body))
   const edited = (c) => (c.updatedAt && c.updatedAt !== c.createdAt ? h('span', { class: 'faint', title: c.updatedAt }, 'edited ' + ago(c.updatedAt, now)) : null)
 
+  const m = paneHead(sel, data, now)
   const head = h('div', { class: 'pane-head' },
     h('button', { class: 'linkish back', type: 'button', 'data-back': '', 'data-fk': 'back' }, 'Back to the inbox'),
     h('h2', { class: 'pane-title', id: 'pane-title' }, h('span', { class: 'faint' }, '#' + base.number + ' '), base.title),
     h('div', { class: 'meta' },
-      sel ? whyOf(sel) : h('span', { class: 'why' }, 'left the inbox'), sel ? lensOf(sel) : null, prio(sel ? sel.priority : null), costChip(sel && sel.cost),
+      h('span', { class: m.why[0] }, m.why[1]), m.lens ? lens(sel) : null, prio(sel ? sel.priority : null), costChip(sel && sel.cost),
       multi ? h('span', {}, repo) : null,
-      data && data.author ? h('span', {}, 'opened by ', h('b', {}, data.author), ' ', h('span', { class: 'faint', title: data.createdAt || '' }, ago(data.createdAt, now))) : null,
-      sel ? h('span', { class: 'faint', title: sel.at || '' }, (sel.kind === 'stranded' ? 'PR closed ' : 'updated ') + ago(sel.at, now)) : null),
+      m.opened ? h('span', {}, 'opened by ', h('b', {}, m.opened.author), ' ', h('span', { class: 'faint', title: m.opened.at }, m.opened.ago)) : null,
+      m.moved ? h('span', { class: 'faint', title: m.moved.at }, m.moved.text) : null),
     h('div', { class: 'actions' },
       /^https:\\/\\//.test(url || '') ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, 'Open on GitHub') : null,
-      sel && sel.pr ? h('span', { class: 'muted' }, 'closed PR ', link(sel.pr.url, '#' + sel.pr.number), ' ', h('span', { class: 'faint mono' }, sel.pr.branch)) : null,
+      m.pr ? h('span', { class: 'muted' }, 'closed PR ', link(m.pr.url, m.pr.text), ' ', h('span', { class: 'faint mono' }, m.pr.branch)) : null,
       traceLink(repo, base.number)))
 
-  const parts = []
-  if (gone) parts.push(h('div', { class: 'banner warn part' }, h('b', {}, 'No longer in the inbox. '), "It has left q:human (or is no longer stranded). Showing it as last read; it won't refresh here."))
-  // A decision (ask:decide): the /oakgreen:decide command and how far it has got (decide.mjs). Above any brief.
-  if (sel && sel.decideCommand) parts.push(decidePart(sel, h, link, openLink))
-  if (sel && sel.brief) parts.push(sessionPart(sel.brief))
-  if (sel && sel.cost && sel.cost.flagged) parts.push(h('div', { class: 'banner warn part' }, h('b', {}, 'Session candidate: '),
-    'task workers have spent ' + usd(sel.cost.task) + ' on this issue' + (costFlagUsd != null ? ', over the ' + usd(costFlagUsd) + ' threshold,' : '') + ' with no merged PR. More attempts may not get it there; consider working it in a session.'))
-  if (sel && sel.kind === 'stranded') parts.push(h('div', { class: 'banner warn part' }, h('b', {}, 'Stranded: '),
-    'agent PR #' + sel.pr.number + ' closed unmerged ' + ago(sel.pr.closedAt, now) + ' and no open agent PR replaces it. With no queue label, cambium will not pick this issue up again. Add a queue label to send it back, or close it.'))
-  if (d && d.error) parts.push(h('div', { class: 'banner err part' }, h('b', {}, data ? "Couldn't refresh this issue: " : "Couldn't read this issue from GitHub: "), d.error,
-    data ? '. Showing what canopy read ' + ago(d.fetchedAt, now) + '. ' : '. ', h('button', { class: 'linkish', type: 'button', 'data-retry': '', 'data-fk': 'retry' }, 'Try again')))
-  else if (d && d.stale) parts.push(h('div', { class: 'banner warn part' }, h('b', {}, 'GitHub refresh failed: '), d.stale, '. Showing what it returned ' + ago(d.fetchedAt, now) + '.'))
-  if (!data) {
-    if (!d || d.loading || !d.error) parts.push(h('p', { class: 'faint part' }, 'Reading #' + base.number + ' from GitHub…'))
-  } else {
+  const PART = {
+    gone: () => h('div', { class: 'banner warn part' }, h('b', {}, 'No longer in the inbox. '), "It has left q:human (or is no longer stranded). Showing it as last read; it won't refresh here."),
+    // A decision (ask:decide): the /oakgreen:decide command and how far it has got (decide.mjs). Above any brief.
+    decide: () => decidePart(sel, h, link, openLink),
+    session: (p) => sessionPart(p),
+    cost: (p) => h('div', { class: 'banner warn part' }, h('b', {}, 'Session candidate: '), p.text),
+    stranded: (p) => h('div', { class: 'banner warn part' }, h('b', {}, 'Stranded: '), p.text),
+    error: (p) => h('div', { class: 'banner err part' }, h('b', {}, p.lead), p.error, p.shown, h('button', { class: 'linkish', type: 'button', 'data-retry': '', 'data-fk': 'retry' }, 'Try again')),
+    stale: (p) => h('div', { class: 'banner warn part' }, h('b', {}, 'GitHub refresh failed: '), p.error, p.shown),
+    reading: (p) => h('p', { class: 'faint part' }, p.text),
     // Collapsed to start: the status log is long and the description is what a reader comes for. render() keeps it open across polls.
-    if (data.status) parts.push(h('details', { class: 'part' }, h('summary', {}, h('h3', {}, 'cambium status', edited(data.status) || h('span', { title: data.status.createdAt || '' }, ago(data.status.createdAt, now)))),
-      h('div', { class: 'status' }, md(data.status.body))))
-    parts.push(h('div', { class: 'part' }, h('h3', {}, 'Description'), data.body.trim() ? md(data.body) : h('p', { class: 'faint' }, 'No description.')))
-    const n = data.comments.length
-    parts.push(h('div', { class: 'part' }, h('h3', {}, 'Comments', h('span', {}, n ? (data.earlier ? 'latest ' + n + ' of ' + (n + data.earlier) : String(n)) : 'none')),
-      data.earlier ? h('p', { class: 'faint' }, link(url, plural(data.earlier, 'earlier comment', 'earlier comments') + ' on GitHub')) : null,
-      data.comments.map((c) => comment(c, edited(c)))))
+    status: () => h('details', { class: 'part' }, h('summary', {}, h('h3', {}, 'cambium status', edited(data.status) || h('span', { title: data.status.createdAt || '' }, ago(data.status.createdAt, now)))),
+      h('div', { class: 'status' }, md(data.status.body))),
+    description: (p) => h('div', { class: 'part' }, h('h3', {}, 'Description'), p.empty ? h('p', { class: 'faint' }, 'No description.') : md(data.body)),
+    comments: (p) => h('div', { class: 'part' }, h('h3', {}, 'Comments', h('span', {}, p.count)),
+      p.earlier ? h('p', { class: 'faint' }, link(url, p.earlier)) : null,
+      data.comments.map((c) => comment(c, edited(c)))),
   }
+  const parts = paneParts(sel, gone, d, costFlagUsd, now).map((p) => PART[p.kind](p))
   return h('section', { class: 'ib-pane', id: 'ib-pane', tabindex: -1, 'aria-labelledby': 'pane-title', 'data-sig': sig, 'data-key': base.repo + '#' + base.number }, head, parts)
 }
 
 // Queue tab. The top row is work cambium has in hand (triage, task workers, agent PRs) with how far each has got;
 // the row under it is the three queues waiting on it. Both rows share one grid so Triage sits over Intake,
 // Running over Task and PRs over Promote: each piece of live work is above the queue it came from.
-const LANES = [['intake', 'Intake', 'q:intake'], ['task', 'Task', 'q:task'], ['running', 'Running', 'running'], ['promote', 'Promote', 'q:promote']]
-const inFlight = (gh) => LANES.reduce((n, [k]) => n + gh.columns[k].length, 0) + waitingOf(gh).length
-const waitingOf = (gh) => gh.columns.waiting || []
-const issueKey = (repo, n) => repo + '#' + n
 let traceProg = {}
 const SHEEN_MS = 2400
 const sheenPhase = () => 'animation-delay:-' + (Date.now() % SHEEN_MS) + 'ms'
 
-function activeWork(s) {
-  const gh = s.github, d = s.heartbeat.data
-  const workers = new Map((d ? d.workers : []).map((w) => [issueKey(w.repo, w.issue), w]))
-  const triage = [], running = []
-  for (const i of gh.columns.running) (i.labels.includes('q:intake') ? triage : running).push(i)
-  // A worker this host runs whose issue GitHub doesn't show as running (yet, or any more) still shows: truth over comfort.
-  const listed = new Set(gh.columns.running.map((i) => issueKey(i.repo, i.number)))
-  for (const w of workers.values()) {
-    if (listed.has(issueKey(w.repo, w.issue))) continue
-    const orphan = { repo: w.repo, number: w.issue, title: 'not labelled running on GitHub', url: 'https://github.com/' + w.repo + '/issues/' + w.issue, labels: [], orphan: true }
-    ;(w.phase === 'dispatch' ? triage : running).push(orphan)
-  }
-  return { triage, running, workers, caps: (d && d.caps) || {} }
-}
-
-function trail(p) {
-  if (!p || !p.trail || !p.trail.length) return null
-  const last = p.trail.length - 1
-  return h('div', { class: 'trail mono', title: (p.graph ? p.graph + ' graph: ' : '') + p.trail.join(' › ') },
-    p.trail.map((n, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true' }, '›') : null, i === last ? h('b', {}, n) : h('span', { class: 'faint' }, n)]))
+function trail(m) {
+  if (!m || !m.trail) return null
+  const last = m.trail.length - 1
+  return h('div', { class: 'trail mono', title: m.trailTitle },
+    m.trail.map((n, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true' }, '›') : null, i === last ? h('b', {}, n) : h('span', { class: 'faint' }, n)]))
 }
 
 function clock(w, ageMs) {
   if (!w) return h('div', { class: 'prog faint' }, 'no worker on this host')
-  const elapsed = (w.elapsedMs || 0) + (w.alive && ageMs ? ageMs : 0)
-  const frac = w.wallClockMs ? Math.min(1, elapsed / w.wallClockMs) : 0
-  const tone = frac >= 1 ? 'err' : frac > 0.8 ? 'warn' : ''
-  return h('div', { class: 'prog', title: 'Wall clock: ' + dur(elapsed) + ' of the ' + dur(w.wallClockMs) + ' a worker may run' },
-    h('span', { class: 'bar', role: 'meter', 'aria-label': 'wall clock used', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(frac * 100) },
-      h('i', { class: tone || (w.alive ? 'moving' : null), style: 'width:' + Math.round(frac * 100) + '%;' + sheenPhase() })),
-    h('span', { class: tone || null }, dur(elapsed)), h('span', { class: 'faint' }, '/ ' + dur(w.wallClockMs)),
+  const c = wallClock(w, ageMs)
+  return h('div', { class: 'prog', title: 'Wall clock: ' + dur(c.elapsed) + ' of the ' + dur(w.wallClockMs) + ' a worker may run' },
+    h('span', { class: 'bar', role: 'meter', 'aria-label': 'wall clock used', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': c.pct },
+      h('i', { class: c.tone || (w.alive ? 'moving' : null), style: 'width:' + c.pct + '%;' + sheenPhase() })),
+    h('span', { class: c.tone || null }, dur(c.elapsed)), h('span', { class: 'faint' }, '/ ' + dur(w.wallClockMs)),
     h('span', { class: 'muted' }, 'attempt ' + (w.attempt ?? '–')))
 }
 
 function workCard(i, multi, now, w, ageMs) {
-  const p = traceProg[issueKey(i.repo, i.number)]
+  const p = progressOf(traceProg[issueKey(i.repo, i.number)], now)
   return h('li', { class: 'work' },
     link(i.url, h('span', { class: 't', title: i.title }, h('span', { class: 'faint' }, '#' + i.number + ' '), i.orphan ? h('span', { class: 'warn' }, i.title) : i.title)),
     trail(p) || h('div', { class: 'trail faint' }, 'no trace for this run yet'),
     clock(w, ageMs),
     w && w.killedReason ? h('div', { class: 'err' }, 'killed: ' + w.killedReason) : w && !w.alive ? h('div', { class: 'err' }, 'worker exited; cambium reconciles it next tick') : null,
     h('div', { class: 'meta' },
-      p && p.errors ? h('span', { class: 'err' }, plural(p.errors, 'failed span', 'failed spans')) : null,
-      i.cost ? costChip(i.cost) : p && p.costUsd != null ? h('span', { title: 'This run so far, from its trace' }, usd(p.costUsd)) : null,
-      p ? h('span', { class: 'faint', title: new Date(p.end).toISOString() }, 'active ' + ago(new Date(p.end).toISOString(), now)) : null,
+      p && p.errors ? h('span', { class: 'err' }, p.errors) : null,
+      i.cost ? costChip(i.cost) : p && p.cost ? h('span', { title: 'This run so far, from its trace' }, p.cost) : null,
+      p ? h('span', { class: 'faint', title: p.activeTitle }, p.active) : null,
       prio(i.priority),
       multi ? h('span', {}, i.repo) : null,
       traceLink(i.repo, i.number)))
 }
 
-// Where an agent PR is on its way in: checks, auto-merge, the merge queue, merged. A merged PR leaves this list,
-// so the last stage only ever shows as next.
-const RED = { FAILURE: 1, ERROR: 1 }
-function stages(p) {
-  const passed = p.checks === 'SUCCESS'
-  const reported = p.checks || (p.tally && p.tally.passed + p.tally.failed + p.tally.pending)
-  const checks = RED[p.checks] ? 'fail' : passed ? 'done' : reported || !p.draft ? 'now' : 'todo'
-  const auto = p.inMergeQueue || p.autoMerge ? 'done' : p.mergeState === 'DIRTY' ? 'fail' : passed ? 'now' : 'todo'
-  const pos = p.inMergeQueue && p.queue && p.queue.position != null ? ' #' + p.queue.position : ''
-  return [['checks', checks], ['auto-merge', auto], ['queue' + pos, p.inMergeQueue ? 'now' : 'todo'], ['merged', 'todo']]
-}
 const STAGE_WORD = { done: 'done', now: 'in progress', fail: 'stuck', todo: 'not yet' }
-const MERGE_STATE = { DIRTY: ['err', 'merge conflicts'], BEHIND: ['warn', 'behind base'] }
-
-function tallyText(p) {
-  const t = p.tally, total = t ? t.passed + t.failed + t.pending : 0
-  if (!total) { const [cls, word] = CHECK[p.checks] || ['faint', 'no checks reported']; return h('span', { class: cls }, word) }
-  // Nothing finished yet: "0 of 2 checks pass" reads as failure, so say what is happening.
-  if (!t.passed && !t.failed) return h('span', { class: 'muted' }, plural(t.pending, 'check', 'checks') + ' running')
-  return [h('span', { class: t.failed ? null : t.pending ? null : 'ok' }, t.passed + ' of ' + total + ' checks pass'),
-    t.pending ? h('span', { class: 'muted' }, t.pending + ' running') : null,
-    t.failed ? h('span', { class: 'err' }, t.failed + ' failing') : null]
-}
 
 function prCard(p, multi, now) {
   const issue = p.closes[0], prog = issue ? traceProg[issueKey(p.repo, issue)] : null
-  const [msCls, msWord] = MERGE_STATE[p.mergeState] || []
+  const ms = mergeStateOf(p)
   return h('li', { class: 'work' + (p.draft ? ' draft' : '') },
     h('div', { class: 'work-head' },
       link(p.url, h('span', { class: 't', title: p.title }, h('span', { class: 'faint' }, '#' + p.number + ' '), p.title)),
@@ -980,8 +889,8 @@ function prCard(p, multi, now) {
       stages(p).map(([label, state]) => h('li', { class: 'stg ' + state, title: label + ': ' + STAGE_WORD[state] }, h('i', { style: state === 'now' ? sheenPhase() : null }), h('span', {}, label)))),
     h('div', { class: 'meta' },
       p.draft ? h('span', { class: 'pill' }, 'draft') : null,
-      tallyText(p),
-      msWord ? h('span', { class: msCls }, msWord) : null,
+      tallyOf(p).map(([cls, text]) => h('span', { class: cls }, text)),
+      ms ? h('span', { class: ms[0] }, ms[1]) : null,
       prog && prog.node ? h('span', { class: 'muted', title: 'Last node cambium recorded' + (prog.graph ? ' in the ' + prog.graph + ' graph' : '') }, 'cambium at ', h('span', { class: 'mono' }, prog.node)) : null),
     h('div', { class: 'meta' },
       p.additions != null ? [h('span', { class: 'ok' }, '+' + p.additions), h('span', { class: 'err' }, '−' + p.deletions)] : null,
@@ -992,76 +901,47 @@ function prCard(p, multi, now) {
       issue ? traceLink(p.repo, issue) : null))
 }
 
-// Queue figures. Every issue in the loop by where it sits now, q:human included, since that is often where
-// work piles up; then what the loop did over the last day, from the traces: where each active issue ended up.
-const STAGES = [['intake', 'Intake', 'var(--flow-1)'], ['waiting', 'Deferred / Blocked', 'var(--bar)'], ['task', 'Task', 'var(--flow-2)'], ['running', 'Running', 'var(--flow-3)'],
-  ['human', 'Human', 'var(--warn)'], ['promote', 'Promote', 'var(--flow-4)']]
-const oldestOpened = (xs) => xs.reduce((m, i) => { const t = Date.parse(i.createdAt || ''); return isFinite(t) && (m == null || t < m) ? t : m }, null)
-const DAY_SHOWN = 5
-
-function queueFigures(s, a, liveTask, now) {
-  const gh = s.github
-  const cells = STAGES.map(([k, label, c]) => {
-    const xs = k === 'running' ? [...a.triage, ...a.running] : gh.columns[k] || []
-    const old = oldestOpened(xs)
-    const sub = k === 'running' && a.caps.task ? liveTask + ' of ' + a.caps.task + ' slots' : old != null ? 'oldest ' + dur(now - old) : '–'
-    return { k, label, c, n: xs.length, sub, title: old != null ? 'Oldest issue here was opened ' + new Date(old).toISOString() : null }
-  })
-  const total = cells.reduce((n, x) => n + x.n, 0)
-  const parts = cells.filter((x) => x.n).map((x) => ({ label: x.label, n: x.n, c: x.c }))
+// Queue figures (queue-view.mjs queueFigures): every issue in the loop by where it sits now, then what the loop did
+// over the last day, then cost.
+function queueFigs(s, a, liveTask, now) {
+  const m = queueFigures(s, a, liveTask, now)
   const flow = h('div', { class: 'fig fig-flow' },
-    h('h3', {}, 'In the loop', h('span', {}, plural(total, 'issue', 'issues'))),
-    stack(parts, (p) => p.c, total, 'Issues by stage'),
-    h('div', { class: 'stage-cells' }, cells.map((x) => {
+    h('h3', {}, 'In the loop', h('span', {}, m.totalText)),
+    stack(m.parts, colorOf, m.total, 'Issues by stage'),
+    h('div', { class: 'stage-cells' }, m.cells.map((x) => {
       const kids = [h('span', { class: 'nm' }, h('i', { style: '--c:' + x.c }), x.label), h('b', { class: x.n ? null : 'zero' }, x.n), h('span', { class: 'sub', title: x.title }, x.sub)]
       return x.k === 'human'
         ? h('button', { type: 'button', class: 'stage-cell go', 'data-go': 'inbox', title: 'Open the Inbox' }, kids)
         : h('div', { class: 'stage-cell' }, kids)
     })))
-  const tr = s.traces, r = tr && tr.status === 'ok' ? tr.recent : null
-  let day
-  if (!r) day = h('div', { class: 'fig fig-day' }, h('h3', {}, 'Last 24 hours'),
-    h('p', { class: 'fig-sub', style: 'margin:0' }, !tr ? 'Tracing is off, so there is no throughput to show.'
-      : tr.status !== 'ok' ? tr.message : 'This canopy server sends no throughput figures; restart it to pick up the new version.'))
-  else {
-    const top = r.byNode.slice(0, DAY_SHOWN), rest = r.byNode.slice(DAY_SHOWN).reduce((n, x) => n + x.n, 0)
-    const max = Math.max(1, ...top.map((x) => x.n))
-    const name = (node) => (node == null ? h('span', { class: 'faint' }, 'no cambium step') : h('span', { class: 'mono' }, node))
-    day = h('div', { class: 'fig fig-day' },
-      h('h3', { title: 'Traces with a span in the last ' + dur(r.sinceMs) + ', by the last cambium node each reached' }, 'Last 24 hours',
-        h('span', {}, plural(r.runs, 'issue', 'issues') + ' active · where each ended up')),
-      r.runs ? h('ul', { class: 'ranked' }, top.map((x) => h('li', { title: (x.node || 'no cambium step') + ': ' + x.n + ' of ' + r.runs },
-        h('span', { class: 'nm' }, name(x.node)), h('span', { class: 'tr' }, h('i', { style: 'width:' + Math.round((x.n / max) * 100) + '%' })), h('b', {}, x.n))),
-        rest ? h('li', {}, h('span', { class: 'nm faint' }, 'other steps'), h('span'), h('b', { class: 'faint' }, rest)) : null)
+  const r = m.day
+  const day = r.note != null ? h('div', { class: 'fig fig-day' }, h('h3', {}, 'Last 24 hours'), h('p', { class: 'fig-sub', style: 'margin:0' }, r.note))
+    : h('div', { class: 'fig fig-day' },
+      h('h3', { title: r.title }, 'Last 24 hours', h('span', {}, r.sub)),
+      r.runs ? h('ul', { class: 'ranked' }, r.rows.map((x) => h('li', { title: x.title },
+        h('span', { class: 'nm' }, x.node == null ? h('span', { class: 'faint' }, 'no cambium step') : h('span', { class: 'mono' }, x.node)),
+        h('span', { class: 'tr' }, h('i', { style: 'width:' + x.width })), h('b', {}, x.n))),
+        r.rest ? h('li', {}, h('span', { class: 'nm faint' }, 'other steps'), h('span'), h('b', { class: 'faint' }, r.rest)) : null)
         : h('p', { class: 'fig-sub', style: 'margin:0' }, 'No traced activity in the last day.'),
       h('div', { class: 'day-foot' },
-        r.costUsd != null ? h('span', {}, h('b', { style: 'color:var(--text)' }, usd(r.costUsd)), ' spent') : null,
-        r.errored ? h('button', { type: 'button', class: 'linkish', 'data-go': 'traces' }, h('span', { class: 'err' }, plural(r.errored, 'run', 'runs') + ' with a failed span')) : h('span', { class: 'faint' }, 'no failed spans')))
-  }
-  return h('section', { class: 'figs', 'aria-label': 'Queue at a glance' }, flow, day, costFigure(s.cost))
+        r.cost ? h('span', {}, h('b', { style: 'color:var(--text)' }, r.cost), ' spent') : null,
+        r.errored ? h('button', { type: 'button', class: 'linkish', 'data-go': 'traces' }, h('span', { class: 'err' }, r.errored)) : h('span', { class: 'faint' }, 'no failed spans')))
+  return h('section', { class: 'figs', 'aria-label': 'Queue at a glance' }, flow, day, costFig(s.cost))
 }
 
-// Spend per day by phase, from cambium's per-repo daily ledger: one stacked column per UTC day, today last.
-function costFigure(cost) {
-  const days = (cost && cost.days) || []
-  if (!days.length) return h('div', { class: 'fig fig-cost' }, h('h3', {}, 'Cost'),
-    h('p', { class: 'fig-sub', style: 'margin:0' }, cost ? 'cambium reports no cost yet.' : 'This canopy server sends no cost figures; restart it to pick up the new version.'))
-  const max = Math.max(0.01, ...days.map((d) => d.total))
-  const sum = (k) => days.reduce((n, d) => n + (d[k] || 0), 0)
-  const total = sum('total')
-  const parts = COST_PHASES.map(([k, label, c]) => ({ label, n: usd(sum(k)), c }))
-  const dayName = (day) => new Date(day + 'T00:00:00Z').toLocaleDateString([], { weekday: 'short', timeZone: 'UTC' })
-  const H = 30
+// Spend per day by phase (queue-view.mjs costFigure): one stacked column per UTC day, today last.
+function costFig(cost) {
+  const m = costFigure(cost, costFlagUsd)
+  if (m.note != null) return h('div', { class: 'fig fig-cost' }, h('h3', {}, 'Cost'), h('p', { class: 'fig-sub', style: 'margin:0' }, m.note))
   return h('div', { class: 'fig fig-cost' },
-    h('h3', { title: 'What workers cost per UTC day, by phase, summed over every repo' }, 'Cost', h('span', {}, 'last ' + days.length + ' days by phase · ' + usd(total))),
-    h('div', { class: 'cost-hist', role: 'img', 'aria-label': 'Cost per day: ' + days.map((d) => d.day + ' ' + usd(d.total)).join(', ') },
-      days.map((d) => h('div', { class: 'hcol', title: d.day + ': ' + usd(d.total) + (d.total ? ' (' + COST_PHASES.filter(([k]) => d[k]).map(([k, label]) => label.toLowerCase() + ' ' + usd(d[k])).join(', ') + ')' : '') },
-        h('b', { class: d.total ? null : 'zero' }, d.total ? usd(d.total) : '–'),
-        h('span', { class: 'hb stk' }, d.total ? COST_PHASES.slice().reverse().filter(([k]) => d[k]).map(([k, , c]) =>
-          h('i', { style: '--c:' + c + ';height:' + Math.max(2, Math.round((d[k] / max) * H)) + 'px' })) : null),
-        h('span', {}, dayName(d.day))))),
-    key(parts, (p) => p.c),
-    costFlagUsd ? h('div', { class: 'fig-sub' }, 'Task spend over ' + usd(costFlagUsd) + ' without a merged PR is flagged in the Inbox.') : null)
+    h('h3', { title: 'What workers cost per UTC day, by phase, summed over every repo' }, 'Cost', h('span', {}, m.sub)),
+    h('div', { class: 'cost-hist', role: 'img', 'aria-label': m.label },
+      m.days.map((d) => h('div', { class: 'hcol', title: d.title },
+        h('b', { class: d.total ? null : 'zero' }, d.total || '–'),
+        h('span', { class: 'hb stk' }, d.total ? d.segs.map((x) => h('i', { style: '--c:' + x.c + ';height:' + x.px + 'px' })) : null),
+        h('span', {}, d.name)))),
+    key(m.parts, colorOf),
+    m.flag ? h('div', { class: 'fig-sub' }, m.flag) : null)
 }
 
 const slots = (n, cap) => (cap ? h('span', { class: 'lane-label' }, n + ' of ' + cap + ' slots') : null)
@@ -1072,10 +952,10 @@ function queues(s, now) {
   traceProg = (s.traces && s.traces.progress) || {}
   const a = activeWork(s)
   const workerOf = (i) => a.workers.get(issueKey(i.repo, i.number))
-  const live = (xs, phase) => xs.filter((i) => { const w = workerOf(i); return w && w.alive && w.phase === phase }).length
+  const live = (xs, phase) => liveIn(xs, a.workers, phase)
   const cards = (xs, empty) => (xs.length ? h('ul', {}, xs.map((i) => workCard(i, multi, now, workerOf(i), ageMs))) : h('div', { class: 'empty' }, empty))
   const waiting = gh.columns.task.length
-  const green = gh.prs.filter((p) => p.checks === 'SUCCESS').length, red = gh.prs.filter((p) => RED[p.checks]).length
+  const { green, red } = prTally(gh.prs)
   const prSum = [green ? h('span', { class: 'ok' }, green + ' green') : null, red ? h('span', { class: 'err' }, red + ' failing') : null]
   const active = h('section', { class: 'grid active' + (a.triage.length ? ' has-triage' : ''), 'aria-label': 'Work in progress' },
     a.triage.length ? h('div', { class: 'col l-triage' }, heading('Triage', a.triage.length, slots(live(a.triage, 'dispatch'), a.caps.dispatch)), cards(a.triage)) : null,
@@ -1090,173 +970,107 @@ function queues(s, now) {
     k === 'intake' && parked.length ? [h('h3', { class: 'sub' }, 'Deferred / Blocked', h('span', { class: 'n' }, parked.length), h('span', { class: 'lane-label mono' }, 'wait:*')),
       list(parked, waitItem, multi, now)] : null)
   const queued = h('section', { class: 'grid lanes', 'aria-label': 'Queues' }, LANES.filter(([k]) => k !== 'running').map(lane))
-  return [queueFigures(s, a, live(a.running, 'task'), now), active, queued]
+  return [queueFigs(s, a, live(a.running, 'task'), now), active, queued]
 }
 
 // Intake tab. mycelium's status file names every source, configured or not; its mycelium.intake spans say what each
 // filed. Each configured source is a row with its state, cadence, last pass and filings; the others list what they lack.
-const SOURCE_LABEL = { discord: 'Discord', asc: 'App Store reviews', testflight: 'TestFlight feedback', play: 'Google Play reviews', vitals: 'Android vitals', 'device-logs': 'In-app bug reports' }
-const SOURCE_READS = { discord: 'channel messages and forum posts', asc: 'customer reviews', testflight: 'tester feedback and crashes', play: 'reviews from the last week', vitals: 'crash and ANR clusters', 'device-logs': 'reports sent from the app' }
-const SOURCE_STATE = { ok: ['ok', 'polling'], waiting: ['', 'first pass due'], failing: ['err', 'failing'], overdue: ['warn', 'overdue'], stopped: ['', 'stopped'] }
-const srcName = (n) => h('span', { class: 'src-name' }, h('b', {}, SOURCE_LABEL[n] || n), h('span', { class: 'mono faint' }, n))
-const srcTrouble = (src) => src.state === 'failing' || src.state === 'overdue'
-const filedText = (c) => {
-  const bits = [c.created ? c.created + ' opened' : null, c.commented ? plural(c.commented, 'comment', 'comments') : null].filter(Boolean)
-  return bits.length ? bits.join(', ') : 'nothing new'
-}
-
-// The Intake tab's badge: configured sources, amber when one is failing or late, or mycelium is not running.
-function intakeBadge(s) {
-  const it = s.intake
-  if (!it) return ['–', false, 'This canopy server reads no mycelium status; restart it to pick up the new version.']
-  if (it.status !== 'ok') return ['–', it.status !== 'missing', it.message]
-  const on = it.data.sources.filter((x) => x.configured), bad = on.filter(srcTrouble)
-  const why = plural(on.length, 'source', 'sources') + ' configured' + (bad.length ? ', ' + bad.map((x) => x.name + ' ' + x.state).join(', ') : '') + (it.running ? '' : '; mycelium is not running')
-  return [on.length, bad.length > 0 || !it.running, why]
-}
+const srcName = (n) => h('span', { class: 'src-name' }, h('b', {}, sourceLabel(n)), h('span', { class: 'mono faint' }, n))
 
 function intakeTab(s, now) {
-  const it = s.intake
-  if (!it) return [calmBox('No intake view yet.', 'This canopy server predates the Intake tab; restart it to pick up the new version.')]
-  if (it.status === 'missing') return [calmBox('mycelium is not reporting here.', it.message)]
-  if (it.status !== 'ok') return [h('div', { class: 'banner err' }, h('b', {}, it.status === 'unknown-version' ? 'mycelium status version mismatch: ' : "Can't read mycelium's status: "), it.message)]
-  const d = it.data, act = it.activity
-  const on = d.sources.filter((x) => x.configured), off = d.sources.filter((x) => !x.configured)
+  const block = intakeBlock(s)
+  if (block && block.calm) return [calmBox(...block.calm)]
+  if (block) return [h('div', { class: 'banner err' }, h('b', {}, block.error[0]), block.error[1])]
+  const it = s.intake, d = it.data
   const out = []
   if (it.message) out.push(h('div', { class: 'banner warn' }, h('b', {}, d.stoppedAt ? 'mycelium is stopped: ' : 'mycelium may have stopped: '), it.message))
-  out.push(intakeFigures(s, d, act, on, now), sourcesSection(act, on, off, now), filingsSection(d, act, now, s.traces))
+  out.push(intakeFigs(s, now), sourcesSection(s, now), filingsSection(s, now))
   return out
 }
 
-function intakeFigures(s, d, act, on, now) {
-  const bad = on.filter(srcTrouble)
+function intakeFigs(s, now) {
+  const m = intakeFigures(s, now), src = m.sources, r = m.day
   const total = h('div', { class: 'fig fig-total' },
     h('h3', {}, 'Sources'),
-    h('div', { class: 'big' + (bad.length ? ' attn' : '') }, on.length),
-    h('div', { class: 'fig-sub' }, 'of ' + d.sources.length + ' configured'),
-    bad.length ? h('div', { class: 'fig-sub warn' }, plural(bad.length, 'needs', 'need') + ' a look') : null,
-    h('div', { class: 'fig-sub faint', title: d.startedAt ? 'Started ' + d.startedAt : null },
-      d.stoppedAt ? 'stopped ' + ago(d.stoppedAt, now) : 'up ' + (d.startedAt ? dur(now - Date.parse(d.startedAt)) : '–'), d.pid ? ' · pid ' + d.pid : ''))
-  let day
-  if (!act) day = h('div', { class: 'fig fig-day' }, h('h3', {}, 'Filed, last 24 hours'),
-    h('p', { class: 'fig-sub', style: 'margin:0' }, s.traces && s.traces.status !== 'ok' ? s.traces.message : 'Tracing is off, so there are no filings to count. mycelium records each one when OTEL_EXPORTER_OTLP_ENDPOINT is set.'))
-  else {
-    const rows = [...new Set(on.map((x) => x.name))].map((name) => ({ name, c: (act.bySource[name] || {}).day || { created: 0, commented: 0, failed: 0 } }))
-    const sum = (k) => rows.reduce((n, r) => n + r.c[k], 0)
-    const max = Math.max(1, ...rows.map((r) => r.c.created + r.c.commented))
-    day = h('div', { class: 'fig fig-day' },
-      h('h3', { title: 'mycelium.intake spans that ended in the last 24 hours' }, 'Filed, last 24 hours', h('span', {}, plural(sum('created'), 'issue', 'issues') + ' opened · ' + plural(sum('commented'), 'comment', 'comments'))),
-      rows.length ? h('ul', { class: 'ranked bark' }, rows.map((r) => {
-        const n = r.c.created + r.c.commented
-        return h('li', { title: (SOURCE_LABEL[r.name] || r.name) + ': ' + filedText(r.c) + (r.c.failed ? ', ' + r.c.failed + ' failed' : '') },
-          h('span', { class: 'nm' }, SOURCE_LABEL[r.name] || r.name), h('span', { class: 'tr' }, n ? h('i', { style: 'width:' + Math.round((n / max) * 100) + '%' }) : null), h('b', { class: n ? null : 'faint' }, n))
-      })) : h('p', { class: 'fig-sub', style: 'margin:0' }, 'No source is configured.'),
-      sum('failed') ? h('div', { class: 'day-foot' }, h('span', { class: 'err' }, plural(sum('failed'), 'filing', 'filings') + ' failed')) : null)
-  }
-  const waiting = s.github.columns.intake.length
+    h('div', { class: 'big' + (src.bad ? ' attn' : '') }, src.n),
+    h('div', { class: 'fig-sub' }, src.of),
+    src.bad ? h('div', { class: 'fig-sub warn' }, src.bad) : null,
+    h('div', { class: 'fig-sub faint', title: src.upTitle }, src.up))
+  const day = r.note != null ? h('div', { class: 'fig fig-day' }, h('h3', {}, 'Filed, last 24 hours'), h('p', { class: 'fig-sub', style: 'margin:0' }, r.note))
+    : h('div', { class: 'fig fig-day' },
+      h('h3', { title: 'mycelium.intake spans that ended in the last 24 hours' }, 'Filed, last 24 hours', h('span', {}, r.sub)),
+      r.rows.length ? h('ul', { class: 'ranked bark' }, r.rows.map((x) => h('li', { title: x.title },
+        h('span', { class: 'nm' }, x.label), h('span', { class: 'tr' }, x.width ? h('i', { style: 'width:' + x.width }) : null), h('b', { class: x.n ? null : 'faint' }, x.n))))
+        : h('p', { class: 'fig-sub', style: 'margin:0' }, 'No source is configured.'),
+      r.failed ? h('div', { class: 'day-foot' }, h('span', { class: 'err' }, r.failed)) : null)
+  const t = m.into
   const into = h('div', { class: 'fig fig-into' },
     h('h3', {}, 'Files into'),
-    d.repos.length ? h('p', { class: 'into-repo' }, d.repos.map((r, i) => [i ? ' · ' : '', link('https://github.com/' + r + '/issues?q=is%3Aopen+label%3Aq%3Aintake', r)])) : h('p', { class: 'warn' }, 'no project has a mycelium subsection in forest.json'),
+    t.repos.length ? h('p', { class: 'into-repo' }, t.repos.map((r, i) => [i ? ' · ' : '', link(r.url, r.name)])) : h('p', { class: 'warn' }, 'no project has a mycelium subsection in forest.json'),
     h('p', { class: 'fig-sub' }, 'as ', h('span', { class: 'mono' }, 'q:intake'), ' · ',
-      h('button', { type: 'button', class: 'linkish', 'data-go': 'queue' }, plural(waiting, 'issue', 'issues') + ' awaiting triage')),
-    h('p', { class: 'fig-sub' }, d.notify
-      ? ['answers reporters on ', d.notify.channels.map((c) => SOURCE_LABEL[c] || c).join(', '), d.notify.last && !d.notify.last.ok ? h('span', { class: 'err', title: d.notify.last.error || '' }, ' · last reply pass failed') : null]
+      h('button', { type: 'button', class: 'linkish', 'data-go': 'queue' }, t.waiting)),
+    h('p', { class: 'fig-sub' }, t.notify
+      ? ['answers reporters on ', t.notify.channels, t.notify.failed != null ? h('span', { class: 'err', title: t.notify.failed }, ' · last reply pass failed') : null]
       : h('span', { class: 'faint' }, 'replies to reporters off')))
   return h('section', { class: 'figs', 'aria-label': 'Intake at a glance' }, total, day, into)
 }
 
-function sourcesSection(act, on, off, now) {
-  const multi = new Set(on.concat(off).map((x) => x.project)).size > 1
-  const filed = (name, w) => {
-    if (!act) return h('span', { class: 'faint' }, '–')
-    const c = (act.bySource[name] || {})[w]
-    if (!c) return h('span', { class: 'faint' }, '0')
-    const n = c.created + c.commented
-    return h('span', { title: filedText(c) + (c.failed ? ', ' + c.failed + ' failed' : '') }, h('span', { class: n ? null : 'faint' }, n), c.failed ? h('span', { class: 'err' }, ' · ' + c.failed + ' failed') : null)
-  }
-  const rows = on.map((x) => {
-    const [tone, word] = SOURCE_STATE[x.state] || ['', x.state]
-    const l = x.last, next = x.nextAt ? Date.parse(x.nextAt) - now : null
+function sourcesSection(s, now) {
+  const m = sourceRows(s, now)
+  const filed = (c) => c.n == null ? h('span', { class: 'faint' }, '–') : c.none ? h('span', { class: 'faint' }, '0')
+    : h('span', { title: c.title }, h('span', { class: c.n ? null : 'faint' }, c.n), c.failed ? h('span', { class: 'err' }, c.failed) : null)
+  const rows = m.rows.map((x) => {
+    const l = x.last
     const lastCell = !l ? h('span', { class: 'faint' }, 'not yet')
-      : [h('span', { title: l.at }, ago(l.at, now)), ' · ', l.ok ? h('span', { class: 'muted', title: l.skipped ? l.skipped + ' skipped' : null }, filedText(l)) : h('span', { class: 'err' }, 'failed'), l.ms != null ? h('span', { class: 'faint' }, ' · took ' + dur(l.ms)) : null]
-    const nextCell = x.state === 'stopped' || next == null ? h('span', { class: 'faint' }, '–')
-      : x.state === 'overdue' ? h('span', { class: 'warn', title: x.nextAt }, 'late by ' + dur(-next))
-      : h('span', { title: x.nextAt }, next > 0 ? 'in ' + dur(next) : 'due now')
+      : [h('span', { title: l.at }, l.ago), ' · ', l.ok ? h('span', { class: 'muted', title: l.skipped }, l.filed) : h('span', { class: 'err' }, 'failed'), l.took ? h('span', { class: 'faint' }, l.took) : null]
+    const nextCell = !x.next ? h('span', { class: 'faint' }, '–') : h('span', { class: x.next.tone, title: x.next.at }, x.next.text)
     // data-k labels each cell when the row stacks on a phone, where the header row is hidden.
     return [h('tr', { class: 'src-row' },
-      h('td', { class: 'c-name' }, h('span', { class: 'dot ' + tone }), srcName(x.name), multi && x.project ? h('span', { class: 'faint' }, ' · ' + x.project) : null),
-      h('td', { class: 'c-reads wrap' }, x.target ? [x.target, h('span', { class: 'faint' }, ' · ')] : null, h('span', { class: 'muted' }, SOURCE_READS[x.name] || '')),
-      h('td', { class: 'c-state' }, h('span', { class: 'pill ' + tone }, word)),
-      h('td', { 'data-k': 'every' }, x.intervalMs ? dur(x.intervalMs) : '–'),
+      h('td', { class: 'c-name' }, h('span', { class: 'dot ' + x.tone }), srcName(x.name), x.project ? h('span', { class: 'faint' }, ' · ' + x.project) : null),
+      h('td', { class: 'c-reads wrap' }, x.target ? [x.target, h('span', { class: 'faint' }, ' · ')] : null, h('span', { class: 'muted' }, x.reads)),
+      h('td', { class: 'c-state' }, h('span', { class: 'pill ' + x.tone }, x.word)),
+      h('td', { 'data-k': 'every' }, x.every),
       h('td', { class: 'c-last wrap', 'data-k': 'last pass' }, lastCell),
       h('td', { 'data-k': 'next' }, nextCell),
-      h('td', { 'data-k': 'filed 24h' }, filed(x.name, 'day')),
-      h('td', { 'data-k': '7d' }, filed(x.name, 'week'))),
-      l && l.error ? h('tr', { class: 'src-err' }, h('td', { colspan: 8, class: 'mono err' }, l.error)) : null]
+      h('td', { 'data-k': 'filed 24h' }, filed(x.day)),
+      h('td', { 'data-k': '7d' }, filed(x.week))),
+      x.error ? h('tr', { class: 'src-err' }, h('td', { colspan: 8, class: 'mono err' }, x.error)) : null]
   })
-  const table = on.length ? h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Configured sources' }, h('table', { class: 'stack-sm' },
+  const table = rows.length ? h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Configured sources' }, h('table', { class: 'stack-sm' },
     h('thead', {}, h('tr', {}, ['source', 'reads', 'state', 'every', 'last pass', 'next', '24h', '7d'].map((t) => h('th', {}, t)))),
     h('tbody', {}, rows))) : h('div', { class: 'empty' }, 'No source is configured. mycelium reads its settings from ~/.oakgreen/forest.json and ~/.oakgreen/env; see its README, Configuration.')
   return h('section', { 'aria-label': 'Sources' },
-    h('h2', {}, 'Configured', h('span', { class: 'n' }, on.length)),
+    h('h2', {}, 'Configured', h('span', { class: 'n' }, rows.length)),
     table,
-    off.length ? [h('h3', { class: 'subhead' }, 'Not configured', h('span', { class: 'n' }, off.length)),
-      h('ul', { class: 'off-list' }, off.map((x) => h('li', {}, srcName(x.name), multi && x.project ? h('span', { class: 'faint' }, ' · ' + x.project + ' ') : null, h('span', { class: 'mono' }, (x.needs || 'not configured').replace('not configured; set ', 'needs ')))))] : null)
+    m.off.length ? [h('h3', { class: 'subhead' }, 'Not configured', h('span', { class: 'n' }, m.off.length)),
+      h('ul', { class: 'off-list' }, m.off.map((x) => h('li', {}, srcName(x.name), x.project ? h('span', { class: 'faint' }, ' · ' + x.project + ' ') : null, h('span', { class: 'mono' }, x.needs))))] : null)
 }
 
-function filingsSection(d, act, now, tr) {
-  const head = h('h2', {}, 'Recent filings', act && act.recent.length ? h('span', { class: 'n' }, act.recent.length) : null)
-  if (!act) return h('section', {}, head, h('div', { class: 'empty' }, tr && tr.status !== 'ok' ? tr.message : 'Tracing is off. Filings show here once mycelium exports spans to the collector canopy reads.'))
-  if (!act.recent.length) return h('section', {}, head, h('div', { class: 'empty' }, 'mycelium has filed nothing in the traces canopy holds.'))
-  const ACTION = { create: ['ok', 'opened'], comment: ['', 'commented'] }
+function filingsSection(s, now) {
+  const m = filingRows(s, now)
+  const head = h('h2', {}, 'Recent filings', m.rows ? h('span', { class: 'n' }, m.rows.length) : null)
+  if (m.note != null) return h('section', {}, head, h('div', { class: 'empty' }, m.note))
   return h('section', {}, head, h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Recent filings' }, h('table', { class: 'fit filings' },
     h('thead', {}, h('tr', {}, ['when', 'source', 'action', 'issue', 'external id'].map((t) => h('th', {}, t)))),
-    h('tbody', {}, act.recent.map((f) => {
-      const [tone, word] = f.failed ? ['err', 'failed'] : ACTION[f.action] || ['', f.action || '?']
-      const repo = f.repo || (d.repos.length === 1 ? d.repos[0] : null)
-      const issue = f.issue ? (repo ? link('https://github.com/' + repo + '/issues/' + f.issue, (d.repos.length > 1 ? repo.split('/')[1] : '') + '#' + f.issue) : '#' + f.issue) : h('span', { class: 'faint' }, 'no issue')
-      return h('tr', {},
-        h('td', { class: 'c-when', title: new Date(f.at).toISOString() }, ago(new Date(f.at).toISOString(), now)),
-        h('td', { class: 'c-src' }, SOURCE_LABEL[f.source] || f.source),
-        h('td', { class: 'c-act' }, h('span', { class: 'pill ' + tone }, word)),
-        h('td', { class: 'c-issue' }, issue, ' · ', h('a', { href: '#traces/' + f.traceId, title: "Open this filing's trace" }, 'trace')),
-        h('td', { class: 'c-ext mono faint wrap' }, f.externalId || '–'))
-    })))))
+    h('tbody', {}, m.rows.map((f) => h('tr', {},
+      h('td', { class: 'c-when', title: f.at }, f.ago),
+      h('td', { class: 'c-src' }, f.source),
+      h('td', { class: 'c-act' }, h('span', { class: 'pill ' + f.tone }, f.word)),
+      h('td', { class: 'c-issue' }, f.issue ? (f.issue.url ? link(f.issue.url, f.issue.text) : f.issue.text) : h('span', { class: 'faint' }, 'no issue'), ' · ', h('a', { href: '#traces/' + f.traceId, title: "Open this filing's trace" }, 'trace')),
+      h('td', { class: 'c-ext mono faint wrap' }, f.externalId)))))))
 }
-
-function healthOf(s) {
-  const hb = s.heartbeat, d = hb.data
-  if (hb.status !== 'ok' || !d) return ['err', 'no readable heartbeat']
-  const failedSteps = d.steps.filter((st) => !st.ok).map((st) => st.name)
-  if (failedSteps.length) return ['err', failedSteps.join(', ') + ' failed in the last tick']
-  if (d.workers.some((w) => w.killedReason)) return ['err', 'a worker was killed']
-  const red = d.repos.flatMap((r) => r.watch.filter((w) => w.state === 'red').map((w) => w.workflow))
-  if (red.length) return ['err', red.join(', ') + ' red']
-  if (hb.stale) return ['warn', 'no recent tick']
-  if (d.mode !== 'running') return ['warn', 'cambium is ' + d.mode]
-  const paused = d.repos.filter((r) => r.pausedUntil).map((r) => r.slug)
-  if (paused.length) return ['warn', 'reads paused for ' + paused.join(', ')]
-  return ['ok', 'healthy']
-}
-
-// Log paths sit under the user's home; ~ keeps them pasteable into a shell at a third of the width.
-const homeless = (p) => String(p).replace(/^\\/(?:Users|home)\\/[^/]+(?=\\/)/, '~')
 
 function workers(d, ageMs) {
   if (!d.workers.length) return section('Workers', 0, h('div', { class: 'empty' }, 'no workers on this host'))
-  const rows = d.workers.map((w) => {
-    const elapsed = (w.elapsedMs || 0) + (w.alive && ageMs ? ageMs : 0)
-    const frac = w.wallClockMs ? Math.min(1, elapsed / w.wallClockMs) : 0
-    const tone = frac >= 1 ? 'err' : frac > 0.8 ? 'warn' : ''
-    const issueUrl = w.repo && w.issue ? 'https://github.com/' + w.repo + '/issues/' + w.issue : null
-    const logs = [w.logs.stdout, w.logs.stderr].filter(Boolean)
+  const rows = workerRows(d, ageMs).map((w) => {
+    const tl = traceLink(w.repo, w.issue)
     return [h('tr', {},
-      h('td', {}, link(issueUrl, (w.repo || '') + '#' + (w.issue ?? '?')), traceLink(w.repo, w.issue) ? [' · ', traceLink(w.repo, w.issue)] : null),
-      h('td', {}, w.phase || '–'), h('td', {}, w.attempt ?? '–'),
-      h('td', {}, h('span', { class: 'dot ' + (w.alive ? 'ok' : 'err') }), w.pid ?? '–', w.killedReason ? h('span', { class: 'err' }, ' killed: ' + w.killedReason) : null),
-      h('td', {}, h('span', { class: 'bar' }, h('i', { class: tone, style: 'width:' + Math.round(frac * 100) + '%' })), dur(elapsed), h('span', { class: 'faint' }, ' / ' + dur(w.wallClockMs))),
-      h('td', { class: 'mono br' }, w.branch || '–')),
-      logs.length ? h('tr', { class: 'logs' }, h('td', { colspan: 6, class: 'mono faint' }, logs.map((l) => h('div', { title: l }, homeless(l))))) : null]
+      h('td', {}, link(w.url, w.name), tl ? [' · ', tl] : null),
+      h('td', {}, w.phase), h('td', {}, w.attempt),
+      h('td', {}, h('span', { class: 'dot ' + (w.alive ? 'ok' : 'err') }), w.pid, w.killed ? h('span', { class: 'err' }, ' killed: ' + w.killed) : null),
+      h('td', {}, h('span', { class: 'bar' }, h('i', { class: w.tone, style: 'width:' + w.pct + '%' })), w.elapsed, h('span', { class: 'faint' }, w.cap)),
+      h('td', { class: 'mono br' }, w.branch)),
+      w.logs.length ? h('tr', { class: 'logs' }, h('td', { colspan: 6, class: 'mono faint' }, w.logs.map((l) => h('div', { title: l.path }, l.short)))) : null]
   })
   return section('Workers', d.workers.length, h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Workers table' }, h('table', {},
     h('thead', {}, h('tr', {}, ['issue', 'phase', 'attempt', 'pid', 'elapsed / cap', 'branch'].map((t) => h('th', {}, t)))),
@@ -1264,159 +1078,99 @@ function workers(d, ageMs) {
 }
 
 function events(d) {
-  const list = d.events.slice(-60).reverse()
-  return section('Recent events', d.events.length, list.length ? h('div', { class: 'events mono', tabindex: 0, 'aria-label': 'Recent events' }, list.map((e) => {
-    const t = e.at ? new Date(e.at) : null
-    return h('div', {}, h('span', { class: 'faint', title: e.at || '' }, t ? t.toLocaleTimeString([], { hour12: false }) : '–'),
-      h('span', { class: e.level === 'error' ? 'err' : e.level === 'warn' ? 'warn' : 'faint' }, e.level || ''),
-      h('span', {}, e.repo && e.issue ? h('span', { class: 'faint' }, e.repo.split('/')[1] + '#' + e.issue + ' ') : null, e.msg || ''))
-  })) : h('div', { class: 'empty' }, 'no events recorded yet'))
+  const list = eventRows(d)
+  return section('Recent events', d.events.length, list.length ? h('div', { class: 'events mono', tabindex: 0, 'aria-label': 'Recent events' }, list.map((e) =>
+    h('div', {}, h('span', { class: 'faint', title: e.at }, e.time),
+      h('span', { class: e.tone }, e.level),
+      h('span', {}, e.where ? h('span', { class: 'faint' }, e.where) : null, e.msg)))) : h('div', { class: 'empty' }, 'no events recorded yet'))
 }
 
-const usd = (n) => (n == null ? '–' : '$' + (n < 10 ? n.toFixed(2) : Math.round(n)))
 // What an issue has cost so far (cambium's heartbeat), per phase on hover; red once flagged.
-const COST_PHASES = [['triage', 'Triage', 'var(--flow-1)'], ['task', 'Task', 'var(--flow-3)'], ['rescue', 'Rescue', 'var(--warn)']]
-function costChip(c) {
-  if (!c || !c.usd) return null
-  const title = 'Spent on this issue so far: ' + COST_PHASES.filter(([k]) => c[k]).map(([k, label]) => label.toLowerCase() + ' ' + usd(c[k])).join(' · ') +
-    (c.flagged ? '. Task spend is over the threshold with no merged PR.' : '')
-  return h('span', { class: 'cost' + (c.flagged ? ' err' : ''), title }, usd(c.usd))
-}
-const runName = (t) => (t.repo && t.issue ? t.repo.split('/')[1] + '#' + t.issue : t.root)
-const runUrl = (t) => (t.repo && t.issue ? 'https://github.com/' + t.repo + '/issues/' + t.issue : null)
-const OUTCOME = { ok: 'ok', merged: 'ok', error: 'err', failed: 'err', stalled: 'warn', budgetSpent: 'warn' }
+const costChip = (c) => { const m = costChipOf(c); return m ? h('span', { class: 'cost' + (m.flagged ? ' err' : ''), title: m.title }, m.text) : null }
 const calmBox = (title, ...rest) => h('section', { class: 'calm' }, ring('wm'), h('p', {}, h('b', {}, title)), h('p', { class: 'muted' }, ...rest))
 
-function traceFileNote(f) {
-  const bits = []
-  if (f.malformed) bits.push(plural(f.malformed, 'line', 'lines') + " couldn't be parsed and were skipped")
-  if (f.files > 1) bits.push('read from ' + f.files + ' files (the current one and its rotated backups)')
-  return bits.length ? h('div', { class: 'faint', style: 'margin-top:var(--s2)' }, 'Spans ' + bits.join('; ') + '.') : null
-}
+const fileNote = (f) => { const t = traceFileNote(f); return t ? h('div', { class: 'faint', style: 'margin-top:var(--s2)' }, t) : null }
 
 function runsView(f, now) {
-  if (f.status !== 'ok') return calmBox(f.status === 'missing' ? 'No traces yet.' : "Can't read the trace file.", f.message)
-  if (!f.traces.length) return calmBox('No workflow runs traced yet.', h('code', {}, f.path), ' has no spans. Runs appear once cambium moves an issue through a graph with tracing on.')
-  const rows = f.traces.map((t) => {
+  const m = runRows(f, now)
+  if (m.calm) return calmBox(...m.calm)
+  if (m.empty != null) return calmBox('No workflow runs traced yet.', h('code', {}, m.empty), ' has no spans. Runs appear once cambium moves an issue through a graph with tracing on.')
+  const rows = m.rows.map((t) => {
     const open = (kid) => h('a', { class: 'row-link', href: '#traces/' + t.id }, kid)
     return h('tr', { class: 'run' },
-      h('td', {}, open([h('span', { class: 'dot ' + (t.errors ? 'err' : 'ok') }), runName(t)])),
-      h('td', {}, t.graph || h('span', { class: 'faint' }, t.services.join(', ') || '–')),
-      h('td', { class: 'mono' }, t.node || '–'),
-      h('td', {}, t.outcome ? h('span', { class: 'pill ' + (OUTCOME[t.outcome] || '') }, t.outcome) : '–'),
-      h('td', { title: new Date(t.start).toISOString() }, ago(new Date(t.start).toISOString(), now)),
-      h('td', {}, dur(t.durationMs)),
-      h('td', {}, t.spans, t.errors ? h('span', { class: 'err' }, ' · ' + t.errors + ' failed') : null),
-      h('td', {}, usd(t.costUsd)))
+      h('td', {}, open([h('span', { class: 'dot ' + t.tone }), t.name])),
+      h('td', {}, t.graph || h('span', { class: 'faint' }, t.services)),
+      h('td', { class: 'mono' }, t.node),
+      h('td', {}, t.outcome ? h('span', { class: 'pill ' + t.outcome.tone }, t.outcome.text) : '–'),
+      h('td', { title: t.started }, t.ago),
+      h('td', {}, t.took),
+      h('td', {}, t.spans, t.failed ? h('span', { class: 'err' }, t.failed) : null),
+      h('td', {}, t.cost))
   })
-  return h('section', {}, h('h2', {}, 'Workflow runs', h('span', { class: 'n' }, f.total > f.traces.length ? f.traces.length + ' of ' + f.total : f.total)),
+  return h('section', {}, h('h2', {}, 'Workflow runs', h('span', { class: 'n' }, m.count)),
     h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Workflow runs' }, h('table', {},
       h('thead', {}, h('tr', {}, ['run', 'graph', 'last node', 'outcome', 'started', 'took', 'spans', 'cost'].map((x) => h('th', {}, x)))),
       h('tbody', {}, rows))),
-    traceFileNote(f))
+    fileNote(f))
 }
 
-function spanDetail(sp) {
-  const a = sp.attrs
-  if (sp.name === 'claude_code.tool.blocked_on_user') return [a.decision === 'reject' ? 'rejected' : 'accepted', a.source ? 'by ' + a.source : null]
-  if (a.tool_name) return [a.tool_name]
-  if (a['cambium.node']) return [a['cambium.node'], a['cambium.edge'] ? '→ ' + a['cambium.edge'] : null, a['cambium.attempt'] != null ? 'attempt ' + a['cambium.attempt'] : null]
-  if (a['claude.tool.name']) return [a['claude.tool.name'], a['claude.tool.command']]
-  if (a['claude.task.description']) return [a['claude.task.description']]
-  if (a['claude.thinking'] || a['claude.text']) return [a['claude.turn.tools'] || null, preview(a['claude.thinking'] || a['claude.text'])]
-  if (a['claude.model']) return [a['claude.model'], a['claude.cost_usd'] != null ? usd(a['claude.cost_usd']) : null]
-  if (a['mycelium.source']) return [a['mycelium.source'], a['mycelium.action']]
-  if (a['cambium.graph']) return [a['cambium.graph']]
-  return []
-}
-const preview = (v) => { const t = String(v).replace(/\\s+/g, ' ').trim(); return t.length > 120 ? t.slice(0, 119) + '…' : t }
-const showValue = (v) => (typeof v === 'string' ? v : JSON.stringify(v))
 let openSpans = new Set(), showQuiet = false, flameKey = '', openSessions = new Set(), openMore = new Set(), sessionLogs = new Map()
-// Bars are colored by the span name's prefix: which part of the stack did this work.
-const FAMILIES = ['cambium', 'claude', 'mycelium']
-const familyOf = (name) => { const f = String(name).split('.')[0]; return FAMILIES.includes(f) ? f : null }
-function legend(spans) {
-  const fams = FAMILIES.filter((f) => spans.some((sp) => familyOf(sp.name) === f))
-  const key = (cls, label) => h('span', {}, h('i', { class: cls }), label)
-  return h('div', { class: 'legend', 'aria-hidden': 'true' }, fams.map((f) => key('f-' + f, f + '.*')),
-    spans.some((sp) => familyOf(sp.name) === null) ? key('', 'other') : null,
-    spans.some((sp) => sp.name === 'cambium.wait') ? key('wait', 'waiting') : null,
-    spans.some((sp) => sp.status === 'error') ? key('err', 'failed') : null)
-}
+// Bars are colored by the span name's prefix (traces-view.mjs familyOf): which part of the stack did this work.
+const legend = (spans) => h('div', { class: 'legend', 'aria-hidden': 'true' }, legendOf(spans).map(([cls, label]) => h('span', {}, h('i', { class: cls }), label)))
 
 function traceView(d) {
-  const t = d.summary, span = Math.max(1, t.end - t.start)
+  const t = traceHead(d.summary)
   const head = h('div', { class: 'trace-head' },
     h('a', { href: '#traces' }, '← all runs'),
-    h('span', { class: 'title' }, link(runUrl(t), runName(t))),
+    h('span', { class: 'title' }, link(t.url, t.name)),
     t.graph ? h('span', { class: 'pill' }, t.graph) : null,
-    t.node ? h('span', { class: 'muted' }, 'last at ', h('span', { class: 'mono' }, t.node), t.outcome ? ' · ' + t.outcome : '') : null,
-    h('span', { class: t.errors ? 'err' : 'faint' }, plural(t.spans, 'span', 'spans'), t.errors ? ' · ' + t.errors + ' failed' : ''),
-    h('span', { class: 'faint', title: new Date(t.start).toISOString() }, 'started ', new Date(t.start).toLocaleString(), ' · took ', dur(t.durationMs)),
-    t.costUsd != null ? h('span', { class: 'faint' }, usd(t.costUsd)) : null,
+    t.node ? h('span', { class: 'muted' }, 'last at ', h('span', { class: 'mono' }, t.node), t.outcome) : null,
+    h('span', { class: t.failed ? 'err' : 'faint' }, t.spans),
+    h('span', { class: 'faint', title: t.startedAt }, 'started ', t.started, ' · took ', t.took),
+    t.cost ? h('span', { class: 'faint' }, t.cost) : null,
     h('span', { class: 'faint mono', style: 'margin-left:auto' }, t.id))
+  const m = spanRows(d, showQuiet)
   const axis = h('div', { class: 'wf-axis', 'aria-hidden': 'true' }, h('span', {}, 'span'),
-    h('span', { class: 'ticks' }, [0, 0.25, 0.5, 0.75, 1].map((f) => h('span', {}, f ? '+' + dur(span * f) : '0'))), h('span', { style: 'text-align:right' }, 'took'))
-  const quiet = d.spans.filter(autoApproved)
-  const shown = showQuiet ? d.spans : d.spans.filter((sp) => !autoApproved(sp))
-  const rows = shown.map((sp) => {
-    const left = ((sp.start - t.start) / span) * 100, width = ((sp.end - sp.start) / span) * 100
-    const open = openSpans.has(sp.spanId)
-    const detail = spanDetail(sp).filter((x) => x != null && x !== '')
-    const fam = familyOf(sp.name)
-    const bar = [fam ? 'f-' + fam : '', sp.name === 'cambium.wait' ? 'wait' : '', sp.status === 'error' ? 'err' : ''].join(' ').trim()
-    const row = h('button', { type: 'button', class: 'sp', 'data-span': sp.spanId, 'aria-expanded': String(open),
-        title: sp.name + ' · at +' + dur(sp.start - t.start) + ' · took ' + dur(sp.end - sp.start) },
-      h('span', { class: 'nm', style: 'padding-left:' + sp.depth * 14 + 'px' },
-        sp.status === 'error' ? h('span', { class: 'dot err' }) : null, sp.name, detail.length ? h('span', { class: 'faint' }, detail.join(' · ')) : null, askPill(sp)),
-      h('span', { class: 'track' }, h('i', { class: bar || null, style: 'left:' + left.toFixed(3) + '%;width:' + width.toFixed(3) + '%' })),
-      h('span', { class: 'd' }, dur(sp.end - sp.start)))
+    h('span', { class: 'ticks' }, m.ticks.map((x) => h('span', {}, x))), h('span', { style: 'text-align:right' }, 'took'))
+  const rows = m.rows.map((r) => {
+    const sp = r.sp, open = openSpans.has(sp.spanId)
+    const row = h('button', { type: 'button', class: 'sp', 'data-span': sp.spanId, 'aria-expanded': String(open), title: r.title },
+      h('span', { class: 'nm', style: 'padding-left:' + r.indent + 'px' },
+        r.failed ? h('span', { class: 'dot err' }) : null, sp.name, r.detail ? h('span', { class: 'faint' }, r.detail) : null,
+        r.ask ? h('span', { class: 'pill ' + r.ask[0] }, r.ask[1]) : null),
+      h('span', { class: 'track' }, h('i', { class: r.bar, style: 'left:' + r.left + ';width:' + r.width })),
+      h('span', { class: 'd' }, r.took))
     if (!open) return row
-    const kv = [['service', sp.service], ['status', sp.status + (sp.statusMessage ? ': ' + sp.statusMessage : '')],
-      ['started', new Date(sp.start).toISOString()], ['span id', sp.spanId], ...Object.entries(sp.attrs)].filter(([, v]) => v != null)
-    for (const e of sp.events) kv.push(['event · ' + e.name, (isFinite(e.at) ? '+' + dur(e.at - sp.start) + ' ' : '') + Object.entries(e.attrs).map(([k, v]) => k + '=' + showValue(v)).join(' ')])
-    const sid = sp.name === 'claude.session' ? sp.attrs['claude.session_id'] : null
-    return [row, h('dl', { class: 'attrs mono' }, kv.map(([k, v]) => [h('dt', {}, k), h('dd', {}, showValue(v))]),
+    const sid = r.session
+    return [row, h('dl', { class: 'attrs mono' }, spanAttrs(sp).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]),
       sid ? [h('dt', {}, 'session log'), h('dd', {}, h('button', { type: 'button', class: 'linkish', 'data-session': sid, 'data-jump': '' }, openSessions.has(sid) ? 'shown under Sessions' : 'read it'))] : null)]
   })
-  const note = quiet.length ? h('div', { class: 'quiet-note' },
-    h('span', {}, plural(quiet.length, 'permission check', 'permission checks'), ' approved by config or a hook, with nobody asked, ', showQuiet ? 'shown' : 'hidden', '.'),
+  const note = m.quiet ? h('div', { class: 'quiet-note' },
+    h('span', {}, m.quiet, ' approved by config or a hook, with nobody asked, ', showQuiet ? 'shown' : 'hidden', '.'),
     h('button', { type: 'button', class: 'linkish', 'data-quiet': '' }, showQuiet ? 'hide them' : 'show them')) : null
-  return h('section', {}, head, sessionsView(d), flameView(d.spans), h('div', { class: 'wf' }, legend(d.spans), note, axis, rows), traceFileNote(d))
+  return h('section', {}, head, sessionsView(d), flameView(d.spans), h('div', { class: 'wf' }, legend(d.spans), note, axis, rows), fileNote(d))
 }
 
 // What each worker did: its session log (prompt, thinking, words, tool calls and their results), read on demand from
 // cambium's worker logs or Claude Code's own transcript.
 function sessionsView(d) {
-  const t = d.summary
-  const byId = new Map(d.spans.map((sp) => [sp.spanId, sp]))
-  // One row per session: a worker's spans emitted again on a later tick repeat its session id.
-  const times = new Map(), first = new Map()
-  for (const sp of d.spans) {
-    const sid = sp.name === 'claude.session' ? sp.attrs['claude.session_id'] : null
-    if (!sid) continue
-    times.set(sid, (times.get(sid) || 0) + 1)
-    if (!first.has(sid) || sp.start < first.get(sid).start) first.set(sid, sp)
-  }
-  const sessions = [...first.values()].sort((a, b) => a.start - b.start)
+  const sessions = sessionRows(d)
   if (!sessions.length) return null
-  const rows = sessions.map((sp) => {
-    const a = sp.attrs, sid = a['claude.session_id'], open = openSessions.has(sid)
-    let up = byId.get(sp.parentSpanId), step = null
-    while (up && !step) { step = up.attrs['cambium.node'] || null; up = byId.get(up.parentSpanId) }
+  const rows = sessions.map((x) => {
+    const sid = x.sid, open = openSessions.has(sid)
     const row = h('button', { type: 'button', class: 'ses-row', 'data-session': sid, 'aria-expanded': String(open), id: 'ses-' + sid },
       h('span', { class: 'caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
-      sp.status === 'error' ? h('span', { class: 'dot err' }) : h('span', { class: 'dot ok' }),
-      h('b', {}, step || 'worker'),
-      h('span', { class: 'faint', title: new Date(sp.start).toISOString() }, '+' + dur(sp.start - t.start)),
-      h('span', { class: 'muted' }, dur(sp.end - sp.start)),
-      a['claude.turns'] != null ? h('span', { class: 'muted' }, plural(a['claude.turns'], 'turn', 'turns')) : null,
-      a['claude.cost_usd'] != null ? h('span', { class: 'muted' }, usd(a['claude.cost_usd'])) : null,
-      a['claude.result'] && a['claude.result'] !== 'success' ? h('span', { class: 'pill err' }, a['claude.result']) : null,
-      a['claude.model'] ? h('span', { class: 'faint' }, a['claude.model']) : null,
-      times.get(sid) > 1 ? h('span', { class: 'warn', title: 'cambium traced this worker more than once' }, 'traced ' + times.get(sid) + '×') : null,
+      h('span', { class: 'dot ' + (x.failed ? 'err' : 'ok') }),
+      h('b', {}, x.step),
+      h('span', { class: 'faint', title: x.atTitle }, x.at),
+      h('span', { class: 'muted' }, x.took),
+      x.turns ? h('span', { class: 'muted' }, x.turns) : null,
+      x.cost ? h('span', { class: 'muted' }, x.cost) : null,
+      x.result ? h('span', { class: 'pill err' }, x.result) : null,
+      x.model ? h('span', { class: 'faint' }, x.model) : null,
+      x.traced ? h('span', { class: 'warn', title: 'cambium traced this worker more than once' }, x.traced) : null,
       h('span', { class: 'faint mono', style: 'margin-left:auto' }, sid))
-    return open ? [row, transcriptView(sid, sp.start)] : row
+    return open ? [row, transcriptView(sid, x.start)] : row
   })
   return h('section', { class: 'ses' }, h('h2', {}, 'Sessions', h('span', { class: 'n' }, sessions.length)), rows)
 }
@@ -1478,39 +1232,18 @@ async function openSession(sid) {
   }
 }
 
-// A permission check a person answered, or one that was refused, is the one worth seeing.
-function askPill(sp) {
-  if (sp.name !== 'claude_code.tool.blocked_on_user' || autoApproved(sp)) return null
-  if (sp.attrs.decision === 'reject') return h('span', { class: 'pill err' }, 'refused')
-  return h('span', { class: 'pill warn' }, 'asked you · ' + dur(sp.end - sp.start))
-}
-
-// Where the time went: spans with the same path of names fold into one frame, as wide as their summed time.
+// Where the time went (traces-view.mjs flameModel): spans with the same path of names fold into one frame, as wide
+// as their summed time.
 function flameView(spans) {
-  const tree = flameTree(spans)
-  const { top, frames } = flameFrames(tree, flameKey)
+  const m = flameModel(spans, flameKey)
   const ROW = 20
-  const levels = frames.reduce((n, f) => Math.max(n, f.level), 0) + 1
-  const crumbs = [h('button', { type: 'button', class: 'linkish', 'data-frame': '' }, 'all spans')]
-  let at = tree
-  for (const part of top.key.split('/').slice(1)) {
-    at = at.kids.find((k) => k.label === part)
-    if (!at) break
-    crumbs.push(' › ', at === top ? h('span', {}, part) : h('button', { type: 'button', class: 'linkish', 'data-frame': at.key }, part))
-  }
-  const share = (f) => (top.ms ? Math.round((f.ms / top.ms) * 1000) / 10 : 0) + '%'
-  const boxes = frames.map((f) => {
-    const fam = familyOf(f.label)
-    const up = f === frames[0] && top !== tree ? top.key.slice(0, top.key.lastIndexOf('/')) : f.key
-    return h('button', { type: 'button', class: ['fr', fam ? 'f-' + fam : '', f.errors ? 'err' : ''].join(' ').trim(), 'data-frame': up,
-      style: 'left:' + (f.left * 100).toFixed(3) + '%;width:' + (f.width * 100).toFixed(3) + '%;top:' + f.level * ROW + 'px',
-      title: f.label + '\\n' + dur(f.ms) + ' · ' + share(f) + ' · ' + plural(f.count, 'span', 'spans') + (f.errors ? ' · ' + f.errors + ' failed' : '') +
-        (f === frames[0] && top !== tree ? '\\nclick to zoom out' : '') },
-      h('span', {}, f.label + ' · ' + dur(f.ms)))
-  })
+  const crumbs = [h('button', { type: 'button', class: 'linkish', 'data-frame': '' }, 'all spans'),
+    m.crumbs.map((c) => [' › ', c.key == null ? h('span', {}, c.label) : h('button', { type: 'button', class: 'linkish', 'data-frame': c.key }, c.label)])]
+  const boxes = m.boxes.map((f) => h('button', { type: 'button', class: f.cls, 'data-frame': f.key,
+    style: 'left:' + f.left + ';width:' + f.width + ';top:' + f.level * ROW + 'px', title: f.title }, h('span', {}, f.text)))
   return h('aside', { class: 'flame', 'aria-label': 'Flame graph' }, h('h2', {}, 'Where time went'),
     h('div', { class: 'crumbs' }, crumbs),
-    h('div', { class: 'fl', style: 'height:' + levels * ROW + 'px' }, boxes),
+    h('div', { class: 'fl', style: 'height:' + m.levels * ROW + 'px' }, boxes),
     h('div', { class: 'fl-note' }, 'Width is time summed over every span on that path, so parallel work adds up. Click a frame to zoom in.'))
 }
 
@@ -1546,29 +1279,6 @@ const ICONS = {
   play: 'M5 3.2v9.6l7.5-4.8z',
 }
 const icon = (k) => sv('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, sv('path', { d: ICONS[k] }))
-const edgeId = (from, to) => (from || '') + '>' + (to || '')
-
-// Issue keys still in the loop: queued, running, waiting on a human, or closed by an open agent PR.
-function loopIssues(gh) {
-  const m = new Map()
-  for (const k of ['intake', 'waiting', 'task', 'running', 'human', 'promote']) for (const i of gh.columns[k] || []) m.set(issueKey(i.repo, i.number), i)
-  for (const i of strandedOf(gh)) m.set(issueKey(i.repo, i.number), i)
-  for (const p of gh.prs) for (const n of p.closes || []) if (!m.has(issueKey(p.repo, n))) m.set(issueKey(p.repo, n), { repo: p.repo, number: n, title: p.title, url: 'https://github.com/' + p.repo + '/issues/' + n })
-  return m
-}
-// Per node, the issues still in the loop whose newest traced step was there.
-function hereNow(flow, graph) {
-  const by = {}
-  if (!flow) return by
-  for (const [k, st] of Object.entries(flow.at || {})) {
-    if (st.graph !== graph || !gxIssues.has(k)) continue
-    ;(by[st.node] = by[st.node] || []).push({ key: k, at: st.at })
-  }
-  for (const xs of Object.values(by)) xs.sort((a, b) => b.at - a.at)
-  return by
-}
-const countHere = (by) => Object.values(by).reduce((n, xs) => n + xs.length, 0)
-
 // LR reads like the flow; it is kept while it draws at 90% scale or more, else whichever direction draws larger.
 // The drawing may grow to 1.3x where the stage has room, so a small graph still reads from across the desk.
 const GX_GROW = 1.3
@@ -1596,15 +1306,13 @@ function gxSize(svg, layout) {
 }
 
 function gxDrawer(graphs, flow, cur) {
-  const items = graphs.map((g) => {
-    const gf = flow && flow.graphs[g.name], here = countHere(hereNow(flow, g.name)), waits = g.nodes.filter((n) => n.kind === 'wait').length
-    return h('li', {}, h('button', { type: 'button', class: 'gx-item', 'data-graph': g.name, 'data-fk': 'graph:' + g.name, 'aria-current': String(g.name === cur) },
-      h('span', { class: 'gx-nm' }, h('b', {}, g.name), g.version != null ? h('span', { class: 'faint' }, 'v' + g.version) : null),
+  const items = drawerItems(graphs, flow, gxIssues).map((g) =>
+    h('li', {}, h('button', { type: 'button', class: 'gx-item', 'data-graph': g.name, 'data-fk': 'graph:' + g.name, 'aria-current': String(g.name === cur) },
+      h('span', { class: 'gx-nm' }, h('b', {}, g.name), g.version ? h('span', { class: 'faint' }, g.version) : null),
       g.about ? h('span', { class: 'gx-about' }, g.about) : null,
-      h('span', { class: 'meta' }, h('span', {}, plural(g.nodes.length, 'node', 'nodes') + (waits ? ' · ' + plural(waits, 'wait', 'waits') : '')),
-        here ? h('span', {}, h('b', {}, here), ' in the loop') : null,
-        gf ? h('span', { class: 'faint' }, plural(gf.total, 'move', 'moves') + ' today') : null)))
-  })
+      h('span', { class: 'meta' }, h('span', {}, g.size),
+        g.here ? h('span', {}, h('b', {}, g.here), ' in the loop') : null,
+        g.moves ? h('span', { class: 'faint' }, g.moves) : null))))
   return h('aside', { class: 'gx-drawer', id: 'gx-drawer', 'aria-label': 'Graphs' },
     h('div', { class: 'gx-dh' }, h('h2', {}, 'Graphs', h('span', { class: 'n' }, graphs.length)),
       h('button', { type: 'button', class: 'icon-btn', 'data-gx-close': '', 'data-fk': 'gx-close', 'aria-label': 'Close the list of graphs' }, icon('close'))),
@@ -1633,20 +1341,14 @@ function gxHead(g) {
 function gxBar(gf, flow, g) {
   const btn = h('button', { type: 'button', class: 'icon-btn', 'data-gx-play': '', 'data-fk': 'gx-play', 'aria-pressed': String(gxPaused) },
     icon(gxPaused ? 'play' : 'pause'), gxPaused ? 'Play' : 'Pause')
-  if (gf && gf.moves.length) {
-    const span = flow.sinceMs, t0 = Date.now() - span
-    const ticks = gf.moves.map((m) => h('i', { class: m.error ? 'err' : null, style: 'left:' + Math.max(0, Math.min(100, ((m.at - t0) / span) * 100)).toFixed(2) + '%' }))
-    const shown = gf.total > gf.moves.length ? 'the newest ' + gf.moves.length + ' of ' + gf.total + ' moves' : plural(gf.total, 'move', 'moves')
-    return h('div', { class: 'gx-play' }, btn,
-      h('span', { class: 'faint' }, dur(span) + ' ago'),
-      h('div', { class: 'gx-tl', id: 'gx-tl', role: 'slider', tabindex: 0, 'data-fk': 'gx-tl', 'aria-label': 'Replay position', 'aria-valuemin': 0, 'aria-valuemax': 100,
-        'aria-valuenow': 0, title: 'Click to jump the replay to that time' }, ticks, h('b', { id: 'gx-head' })),
-      h('span', { class: 'faint' }, 'now'),
-      h('span', { class: 'what' }, 'Replaying the last ' + dur(span) + ' of the ', h('span', { class: 'mono' }, g.name), ' graph: ' + shown + ', a second for each hour. Moves that land while you watch run as they happen.'))
-  }
-  const why = !flow ? (last && last.traces ? last.traces.message || 'Tracing is off' : 'Tracing is off') + ', so there are no real moves to replay.'
-    : 'No moves through this graph were traced in the last ' + dur(flow.sinceMs) + '.'
-  return h('div', { class: 'gx-play' }, btn, h('span', {}, why + ' Showing every path an issue can take instead.'))
+  const m = replayBar(gf, flow, last && last.traces ? last.traces.message || null : null, Date.now())
+  if (m.why) return h('div', { class: 'gx-play' }, btn, h('span', {}, m.why))
+  return h('div', { class: 'gx-play' }, btn,
+    h('span', { class: 'faint' }, m.span + ' ago'),
+    h('div', { class: 'gx-tl', id: 'gx-tl', role: 'slider', tabindex: 0, 'data-fk': 'gx-tl', 'aria-label': 'Replay position', 'aria-valuemin': 0, 'aria-valuemax': 100,
+      'aria-valuenow': 0, title: 'Click to jump the replay to that time' }, m.ticks.map((t) => h('i', { class: t.err ? 'err' : null, style: 'left:' + t.left })), h('b', { id: 'gx-head' })),
+    h('span', { class: 'faint' }, 'now'),
+    h('span', { class: 'what' }, 'Replaying the last ' + m.span + ' of the ', h('span', { class: 'mono' }, g.name), ' graph: ' + m.shown + ', a second for each hour. Moves that land while you watch run as they happen.'))
 }
 
 function gxBuild(g, layout, pre = 'gx') {
@@ -1701,8 +1403,7 @@ function gxBuild(g, layout, pre = 'gx') {
 
 // Traffic and who is where, patched into the kept drawing on every poll.
 function gxOverlay(gf, here) {
-  const traffic = new Map((gf ? gf.edges : []).map((e) => [edgeId(e.from, e.to), e.n]))
-  const max = Math.max(1, ...traffic.values())
+  const { by: traffic, max } = trafficOf(gf)
   for (const [id, p] of gx.paths) {
     const n = traffic.get(id) || 0
     p.style.setProperty('--sw', (1.25 + (n ? 2.25 * Math.sqrt(n / max) : 0)).toFixed(2))
@@ -1720,29 +1421,9 @@ function gxOverlay(gf, here) {
   }
 }
 
-// What the replay plays: the real moves in the window, or, with none, a walk along every edge from the entry.
-function gxSchedule(gf, flow, g) {
-  if (gf && gf.moves.length) {
-    const t0 = Date.now() - flow.sinceMs
-    return { mode: 'replay', loop: GX_LOOP_MS, moves: gf.moves.map((m) => ({ ...m, phase: Math.max(0, Math.min(1, (m.at - t0) / flow.sinceMs)) * GX_LOOP_MS })) }
-  }
-  const order = [], seenNodes = new Set(), queue = [null]
-  seenNodes.add(null)
-  order.push({ from: null, to: g.entry.node })
-  queue.push(g.entry.node)
-  seenNodes.add(g.entry.node)
-  queue.shift()
-  while (queue.length) {
-    const v = queue.shift()
-    for (const e of g.edges.filter((x) => x.from === v)) {
-      if (order.some((o) => o.from === e.from && o.to === e.to)) continue
-      order.push({ from: e.from, to: e.to })
-      if (e.to !== null && !seenNodes.has(e.to)) { seenNodes.add(e.to); queue.push(e.to) }
-    }
-  }
-  const STEP = 650
-  return { mode: 'paths', loop: order.length * STEP + 1600, moves: order.map((m, i) => ({ ...m, phase: i * STEP, walk: true })) }
-}
+// What the replay plays (graphs-view.mjs replaySchedule): the real moves in the window, or, with none, a walk along
+// every edge from the entry.
+const gxSchedule = (gf, flow, g) => replaySchedule(gf, flow, g, Date.now(), GX_LOOP_MS)
 
 const easeInOut = (t) => 0.5 - Math.cos(Math.PI * t) / 2
 function gxBlip(id, err) {
@@ -1770,9 +1451,6 @@ function gxPulse(id, opts) {
   gx.pulsesG.append(tail, head)
   gx.pulses.push({ p, len, tail, head, to, start: performance.now(), dur: Math.max(420, Math.min(1800, len / GX_SPEED)), opts })
 }
-// A move into a node whose only way on is the end carries on through its stub.
-const onlyEnds = (g, node) => { const outs = g.edges.filter((e) => e.from === node); return outs.length > 0 && outs.every((e) => e.to === null) }
-
 function gxFrame(ts) {
   if (!gx || !gx.svg.isConnected) { if (gx) gx.raf = 0; return }
   gx.raf = requestAnimationFrame(gxFrame)
@@ -1821,46 +1499,33 @@ function gxIngest(gf, first) {
 }
 
 function gxTipContent(id) {
-  const now = Date.now(), g = gx.g, gf = gx.gf, flow = gx.flow
-  const pinned = gxPin === id
-  const hint = h('span', { class: 'hint' }, pinned ? 'Esc to close' : 'click to pin')
-  if (id === '\\u0000start') {
-    const n = gf ? gf.edges.filter((e) => e.from === null).reduce((s, e) => s + e.n, 0) : null
-    return [h('div', { class: 'tip-h' }, h('b', {}, 'entry'), hint),
-      h('p', { class: 'tip-about' }, g.entry.queue ? ['Issues labelled ', h('code', {}, g.entry.queue), ' enter at ', h('code', {}, g.entry.node), '.'] : ['A run starts at ', h('code', {}, g.entry.node), '.']),
-      n != null ? h('div', { class: 'tip-sec' }, h('h3', {}, 'Last ' + dur(flow.sinceMs)), h('div', { class: 'tip-figs' }, h('span', {}, h('b', {}, n), plural(n, 'entry', 'entries').replace(/^\\d+ /, '')))) : null]
-  }
-  const d = g.nodes.find((x) => x.name === id)
-  const st = gf && gf.nodes[id], here = gx.here[id] || []
-  const traffic = new Map((gf ? gf.edges : []).map((e) => [edgeId(e.from, e.to), e.n]))
+  const m = nodeTip(gx.g, gx.gf, gx.flow, id, gx.here[id] || [], gxIssues, Date.now())
+  const hint = h('span', { class: 'hint' }, gxPin === id ? 'Esc to close' : 'click to pin')
+  if (m.entry) return [h('div', { class: 'tip-h' }, h('b', {}, 'entry'), hint),
+    h('p', { class: 'tip-about' }, m.queue ? ['Issues labelled ', h('code', {}, m.queue), ' enter at ', h('code', {}, m.node), '.'] : ['A run starts at ', h('code', {}, m.node), '.']),
+    m.n != null ? h('div', { class: 'tip-sec' }, h('h3', {}, m.window), h('div', { class: 'tip-figs' }, h('span', {}, h('b', {}, m.n), m.word))) : null]
   const cond = (e) => (e.when ? h('i', {}, e.when) : h('span', { class: 'faint' }, 'otherwise'))
-  const outs = g.edges.filter((e) => e.from === id).map((e) => h('li', {}, h('span', { class: 't' }, e.to === null ? h('span', { class: 'muted' }, 'the end') : h('code', {}, e.to), ' ', h('span', { class: 'faint' }, 'when'), ' ', cond(e)),
-    traffic.get(edgeId(id, e.to)) ? h('span', { class: 'n' }, traffic.get(edgeId(id, e.to))) : null))
-  const ins = [...(g.entry.node === id ? [h('li', {}, h('span', { class: 't' }, h('span', { class: 'muted' }, 'entry'), g.entry.queue ? [' ', h('span', { class: 'faint' }, 'from'), ' ', h('code', {}, g.entry.queue)] : null),
-      traffic.get(edgeId(null, id)) ? h('span', { class: 'n' }, traffic.get(edgeId(null, id))) : null)] : []),
-    ...g.edges.filter((e) => e.to === id).map((e) => h('li', {}, h('span', { class: 't' }, h('code', {}, e.from), ' ', h('span', { class: 'faint' }, 'when'), ' ', cond(e)),
-      traffic.get(edgeId(e.from, id)) ? h('span', { class: 'n' }, traffic.get(edgeId(e.from, id))) : null))]
-  const labels = d.queue ? [h('code', {}, d.queue), d.running ? [' and ', h('code', {}, 'running')] : null] : [h('span', { class: 'faint' }, 'none')]
-  let figs
-  if (!flow) figs = h('p', { class: 'faint', style: 'margin:0' }, 'Tracing is off, so there are no visits to count.')
-  else if (!st) figs = h('p', { class: 'faint', style: 'margin:0' }, 'No visits in the last ' + dur(flow.sinceMs) + '.')
-  else figs = h('div', { class: 'tip-figs' },
-    h('span', {}, h('b', {}, st.visits), st.visits === 1 ? 'visit' : 'visits'),
-    st.errors ? h('span', { class: 'err' }, h('b', {}, st.errors), 'failed') : null,
-    st.medianMs != null ? h('span', { title: d.kind === 'wait' ? 'Median time an issue waited here' : 'Median time this step took' }, h('b', {}, dur(st.medianMs)), d.kind === 'wait' ? 'median wait' : 'median run') : null,
-    st.lastAt ? h('span', { class: 'faint', title: new Date(st.lastAt).toISOString() }, 'last ' + ago(new Date(st.lastAt).toISOString(), now)) : null)
-  const SHOW = 6
+  const n = (e) => (e.n ? h('span', { class: 'n' }, e.n) : null)
+  const outs = m.outs.map((e) => h('li', {}, h('span', { class: 't' }, e.to === null ? h('span', { class: 'muted' }, 'the end') : h('code', {}, e.to), ' ', h('span', { class: 'faint' }, 'when'), ' ', cond(e)), n(e)))
+  const ins = m.ins.map((e) => e.entry != null
+    ? h('li', {}, h('span', { class: 't' }, h('span', { class: 'muted' }, 'entry'), e.entry ? [' ', h('span', { class: 'faint' }, 'from'), ' ', h('code', {}, e.entry)] : null), n(e))
+    : h('li', {}, h('span', { class: 't' }, h('code', {}, e.from), ' ', h('span', { class: 'faint' }, 'when'), ' ', cond(e)), n(e)))
+  const labels = m.queue ? [h('code', {}, m.queue), m.running ? [' and ', h('code', {}, 'running')] : null] : [h('span', { class: 'faint' }, 'none')]
+  const v = m.visits
+  const figs = v.note != null ? h('p', { class: 'faint', style: 'margin:0' }, v.note)
+    : h('div', { class: 'tip-figs' },
+      h('span', {}, h('b', {}, v.n), v.word),
+      v.errors ? h('span', { class: 'err' }, h('b', {}, v.errors), 'failed') : null,
+      v.median ? h('span', { title: v.median.title }, h('b', {}, v.median.text), v.median.word) : null,
+      v.last ? h('span', { class: 'faint', title: v.last.at }, v.last.text) : null)
   return [
-    h('div', { class: 'tip-h' }, h('b', {}, d.name), h('span', { class: 'pill' }, d.kind), g.entry.node === id ? h('span', { class: 'pill' }, 'entry') : null, hint),
-    d.about ? h('p', { class: 'tip-about' }, d.about) : null,
+    h('div', { class: 'tip-h' }, h('b', {}, m.name), h('span', { class: 'pill' }, m.kind), m.isEntry ? h('span', { class: 'pill' }, 'entry') : null, hint),
+    m.about ? h('p', { class: 'tip-about' }, m.about) : null,
     h('div', { class: 'tip-sec' }, h('h3', {}, 'Labels', h('span', {}, 'an issue resting here carries')), h('div', {}, labels)),
-    h('div', { class: 'tip-sec' }, h('h3', {}, flow ? 'Last ' + dur(flow.sinceMs) : 'Traffic'), figs),
-    here.length ? h('div', { class: 'tip-sec' }, h('h3', {}, 'Last step here', h('span', {}, here.length + ' still in the loop')),
-      h('ul', { class: 'tip-list' }, here.slice(0, SHOW).map((x) => {
-        const i = gxIssues.get(x.key), [repo, n] = x.key.split('#')
-        return h('li', {}, link(i && i.url, h('span', { class: 't t1', title: i ? i.title : x.key }, h('span', { class: 'faint' }, '#' + n + ' '), i ? i.title : repo)),
-          h('span', { class: 'n', title: new Date(x.at).toISOString() }, ago(new Date(x.at).toISOString(), now)))
-      }), here.length > SHOW ? h('li', { class: 'faint' }, (here.length - SHOW) + ' more') : null)) : null,
+    h('div', { class: 'tip-sec' }, h('h3', {}, m.window), figs),
+    m.hereN ? h('div', { class: 'tip-sec' }, h('h3', {}, 'Last step here', h('span', {}, m.hereN + ' still in the loop')),
+      h('ul', { class: 'tip-list' }, m.here.map((x) => h('li', {}, link(x.url, h('span', { class: 't t1', title: x.hover }, h('span', { class: 'faint' }, x.n), x.title)),
+        h('span', { class: 'n', title: x.at }, x.ago))), m.more ? h('li', { class: 'faint' }, m.more) : null)) : null,
     outs.length ? h('div', { class: 'tip-sec' }, h('h3', {}, 'Leads to', h('span', {}, 'tried in order')), h('ul', { class: 'tip-list' }, outs)) : null,
     ins.length ? h('div', { class: 'tip-sec' }, h('h3', {}, 'Comes from'), h('ul', { class: 'tip-list' }, ins)) : null]
 }
@@ -1905,10 +1570,10 @@ function graphsTab(s) {
   if (!d.graphs) return [calmBox("This cambium doesn't publish its graphs.", 'Newer versions of @oakgreencc/cambium list every graph in the heartbeat; upgrade it and restart the daemon.')]
   if (!d.graphs.length) return [calmBox('cambium lists no graphs.', 'Its heartbeat has an empty graphs list.')]
   const graphs = d.graphs, g = graphs.find((x) => x.name === gxSel) || graphs[0]
-  const flow = s.traces && s.traces.status === 'ok' && s.traces.flow ? s.traces.flow : null
+  const flow = traceFlow(s)
   const gf = (flow && flow.graphs[g.name]) || null
   gxIssues = loopIssues(s.github)
-  const here = hereNow(flow, g.name)
+  const here = hereNow(flow, g.name, gxIssues)
   const out = []
   if (d.engine === 'legacy') out.push(h('div', { class: 'banner warn' }, h('b', {}, 'cambium runs the legacy engine: '),
     'these graphs describe its code, but no issue moves through them. Set ', h('code', {}, '"engine": "graph"'), " in cambium's config to run them."))
@@ -2055,7 +1720,7 @@ function lvLayout(g) {
 }
 
 function lvHead(g, lg, now) {
-  const when = lg.hourN ? plural(lg.hourN, 'move', 'moves') + ' in the last hour' : lg.lastAt ? 'last move ' + ago(isoOf(lg.lastAt), now) : 'no moves traced'
+  const when = liveWhen(lg, now)
   return h('div', { class: 'lv-top' }, h('div', { class: 'lv-head' },
     h('h2', { class: 'lv-title', id: 'lv-t-' + g.name }, g.name),
     h('span', { class: 'lv-figs' },
@@ -2079,8 +1744,7 @@ function lvFlags(x, live) {
   for (const [t, w] of items) {
     const kids = [sv('rect', { x: x0, y, width: W(t), height: 16, rx: 8 }), sv('text', { x: x0 + W(t) / 2, y: y + 11.5, 'text-anchor': 'middle' }, t)]
     if (w) {
-      const i = gxIssues.get(w.key)
-      const tip = w.key + (i && i.title && !i.orphan ? ': ' + i.title : '') + (w.attempt != null ? ' · attempt ' + w.attempt : '') + (w.startedAt ? ' · started ' + ago(w.startedAt, Date.now()) : '')
+      const tip = liveFlagTip(w, gxIssues.get(w.key), Date.now())
       g.append(sv('a', { class: 'lv-flag', ...issueHref(w.key), 'aria-label': tip + (traceIdx[w.key] ? '. Open its trace' : '. Open on GitHub'), 'data-fk': 'lv-flag:' + w.key }, sv('title', {}, tip), kids))
     } else g.append(sv('g', { class: 'lv-flag more' }, sv('title', {}, more + ' more: ' + live.slice(shown.length).map((w) => w.key).join(', ')), kids))
     x0 += W(t) + 4
@@ -2113,11 +1777,7 @@ function lvOverlay(v, lg, now) {
       else x.el.append(badge)
     } else if (old) old.remove()
     if (live.length) v.flagsG.append(lvFlags(x, live))
-    const parts = [x.n.name]
-    if (live.length) parts.push(plural(live.length, 'issue', 'issues') + ' being worked here now: ' + live.map((w) => '#' + w.key.split('#')[1]).join(', '))
-    if (rest.length) parts.push(rest.length + ' resting here (last step), newest ' + rest.slice(0, 3).map((r) => '#' + r.key.split('#')[1]).join(', '))
-    if (t) parts.push('last move ' + ago(isoOf(t), now))
-    const label = parts.join(' · ')
+    const label = liveNodeLabel(x.n.name, live, rest, t, now)
     x.el.setAttribute('aria-label', label + '. Open in the Graphs tab')
     let title = x.el.querySelector(':scope > title')
     if (!title) { title = sv('title', {}); x.el.prepend(title) }
@@ -2225,7 +1885,7 @@ function liveTab(s, now) {
   const d = s.heartbeat.data
   if (!d) return [calmBox('The live map appears once cambium writes a readable heartbeat.', 'See the message above.')]
   if (!d.graphs) return [calmBox("This cambium doesn't publish its graphs.", 'Newer versions of @oakgreencc/cambium list every graph in the heartbeat; upgrade it and restart the daemon.')]
-  const flow = s.traces && s.traces.status === 'ok' && s.traces.flow ? s.traces.flow : null
+  const flow = traceFlow(s)
   gxIssues = loopIssues(s.github)
   const m = liveModel(d.graphs, flow, d.workers || [], new Set(gxIssues.keys()), now, { recentMs: LV_RECENT_MS })
   const panels = m.graphs.map((lg) => lvPanel(d.graphs.find((g) => g.name === lg.name), lg, flow, now))
@@ -2319,31 +1979,27 @@ function setIcon(tone) {
 }
 
 function tabs(s) {
-  const human = needsYou(s.github), queued = inFlight(s.github), [tone, why] = healthOf(s)
+  const m = tabsOf(s), human = m.human, [tone, why] = m.health
   document.body.dataset.health = tone
   setIcon(tone)
   $('n-inbox').textContent = human
   $('n-inbox').className = 'count' + (human ? ' attn' : '')
   $('tab-inbox').setAttribute('aria-label', 'Inbox: ' + plural(human, 'issue needs', 'issues need') + ' you')
-  $('n-queue').textContent = queued
-  $('tab-queue').setAttribute('aria-label', 'Queue: ' + plural(queued, 'issue', 'issues') + ' queued')
+  $('n-queue').textContent = m.queued
+  $('tab-queue').setAttribute('aria-label', 'Queue: ' + plural(m.queued, 'issue', 'issues') + ' queued')
   $('d-health').className = 'dot ' + tone
   $('d-health').title = why
   $('tab-health').setAttribute('aria-label', 'Health: ' + why)
-  const tr = s.traces, traced = tr && tr.status === 'ok'
-  const tWhy = traced ? plural(tr.total, 'run', 'runs') + ' traced' + (tr.errored ? ', ' + tr.errored + ' with a failed span' : '') : (tr && tr.message) || 'tracing is off'
-  $('n-traces').textContent = traced ? tr.total : '–'
-  $('n-traces').className = 'count' + (traced && tr.errored ? ' attn' : '')
-  $('tab-traces').title = tWhy
-  $('tab-traces').setAttribute('aria-label', 'Traces: ' + tWhy)
-  const lvN = s.heartbeat.data ? (s.heartbeat.data.workers || []).filter((w) => w.alive !== false).length : null
-  $('n-live').textContent = lvN == null ? '–' : lvN
-  $('tab-live').setAttribute('aria-label', 'Live: ' + (lvN == null ? 'no heartbeat' : plural(lvN, 'worker', 'workers') + ' running now'))
-  const [iN, iAttn, iWhy] = intakeBadge(s)
-  $('n-intake').textContent = iN
-  $('n-intake').className = 'count' + (iAttn ? ' attn' : '')
-  $('tab-intake').title = iWhy
-  $('tab-intake').setAttribute('aria-label', 'Intake: ' + iWhy)
+  $('n-traces').textContent = m.traces.n
+  $('n-traces').className = 'count' + (m.traces.attn ? ' attn' : '')
+  $('tab-traces').title = m.traces.why
+  $('tab-traces').setAttribute('aria-label', 'Traces: ' + m.traces.why)
+  $('n-live').textContent = m.live.n
+  $('tab-live').setAttribute('aria-label', 'Live: ' + m.live.why)
+  $('n-intake').textContent = m.intake.n
+  $('n-intake').className = 'count' + (m.intake.attn ? ' attn' : '')
+  $('tab-intake').title = m.intake.why
+  $('tab-intake').setAttribute('aria-label', 'Intake: ' + m.intake.why)
   for (const t of TABS) {
     const b = $('tab-' + t), on = t === tab
     b.setAttribute('aria-selected', on)

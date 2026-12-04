@@ -8,7 +8,8 @@ import { costByDay, costIndex, withCosts } from '../src/cost.mjs'
 import { cachedQueues } from '../src/github.mjs'
 import { judge } from '../src/heartbeat.mjs'
 import { facetsOf, inboxGroups, inboxItems, inboxStats } from '../src/inbox.mjs'
-import { PAGE } from '../src/page.mjs'
+import { paneParts, whyOf } from '../src/inbox-view.mjs'
+import { costChipOf, costFigure, needsYou } from '../src/queue-view.mjs'
 import { group } from '../src/queues.mjs'
 import { buildState } from '../src/server.mjs'
 import { graphqlAnswer, heartbeat, T0 } from './fixtures.mjs'
@@ -159,16 +160,20 @@ test('costByDay: the last N UTC days summed over repos, by phase, with no gaps',
   assert.equal(costByDay(null, T0).length, 7)
 })
 
-test('/api/state carries item costs, session candidates and the per-day cost by phase', async () => {
+async function costState() {
   const path = join(mkdtempSync(join(tmpdir(), 'canopy-')), 'state.json')
   writeFileSync(path, JSON.stringify(withCostRepos()))
   const client = { queues: async (/** @type {string} */ slug) => group(graphqlAnswer(), slug) }
-  const s = await buildState({
+  return buildState({
     statePath: path,
     repos: [REPO],
     queues: cachedQueues({ client, now: () => T0 }),
     now: () => T0,
   })
+}
+
+test('/api/state carries item costs, session candidates and the per-day cost by phase', async () => {
+  const s = await costState()
   assert.equal(s.github.columns.task.find((i) => i.number === 2)?.cost?.usd, 3.5)
   assert.deepEqual(
     s.github.flagged.map((i) => i.number),
@@ -179,7 +184,55 @@ test('/api/state carries item costs, session candidates and the per-day cost by 
   assert.equal(s.cost.days.at(-1)?.task, 15.25)
 })
 
-test('the page draws cost chips, the per-day cost figure and session candidates', () => {
-  for (const s of ['function costChip', 'function costFigure', "'session candidate'", 'flaggedOf(gh)'])
-    assert.ok(PAGE.includes(s), s)
+test('the page draws cost chips, the per-day cost figure and session candidates from /api/state', async () => {
+  const s = /** @type {any} */ (await costState())
+  const task = s.github.columns.task.find((/** @type {any} */ i) => i.number === 2)
+  assert.deepEqual(costChipOf(task.cost), {
+    text: '$3.50',
+    title: 'Spent on this issue so far: triage $0.50 · task $3.00',
+    flagged: false,
+  })
+  const flagged = s.github.flagged[0]
+  assert.equal(costChipOf(flagged.cost)?.flagged, true)
+  assert.match(String(costChipOf(flagged.cost)?.title), /over the threshold with no merged PR\.$/)
+  assert.equal(costChipOf(null), null)
+  assert.equal(
+    needsYou(s.github),
+    s.github.columns.human.length + s.github.stranded.length + 1,
+    'a session candidate needs you',
+  )
+  assert.deepEqual(whyOf({ kind: 'cost' }), ['why', 'session candidate'])
+
+  const fig = costFigure(s.cost, s.cost.flagUsd)
+  assert.equal(fig.days?.length, 7)
+  assert.equal(fig.sub, 'last 7 days by phase · $20')
+  assert.deepEqual(
+    fig.days?.at(-1)?.segs.map((x) => x.c),
+    ['var(--warn)', 'var(--flow-3)', 'var(--flow-1)'],
+    'rescue on top, triage at the foot',
+  )
+  assert.equal(
+    fig.days?.at(-1)?.segs.find((x) => x.c === 'var(--flow-3)')?.px,
+    27,
+    'heights are out of 30px for the biggest day total ($16.95)',
+  )
+  assert.deepEqual(
+    fig.parts?.map((p) => [p.label, p.n]),
+    [
+      ['Triage', '$2.00'],
+      ['Task', '$18'],
+      ['Rescue', '$0.20'],
+    ],
+  )
+  assert.equal(fig.flag, 'Task spend over $10 without a merged PR is flagged in the Inbox.')
+  assert.deepEqual(costFigure(null, null), {
+    note: 'This canopy server sends no cost figures; restart it to pick up the new version.',
+  })
+  assert.deepEqual(costFigure({ days: [], flagUsd: null }, null), { note: 'cambium reports no cost yet.' })
+
+  const pane = paneParts({ ...flagged, kind: 'cost' }, null, undefined, 10, T0).find((p) => p.kind === 'cost')
+  assert.equal(
+    pane.text,
+    'task workers have spent $14 on this issue, over the $10 threshold, with no merged PR. More attempts may not get it there; consider working it in a session.',
+  )
 })
