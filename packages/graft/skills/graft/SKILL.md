@@ -17,7 +17,7 @@ Every verb takes `-C <dir>` and `--repo <owner/repo>` (default: the `origin` rem
 
 ## Publishing work
 
-1. **Branch.** Pick a fresh branch name (`agent/<topic>`). The base comes from `.graft.json` `baseBranch`, else the repo's default branch; `--base <b>` picks another base, but only one in `mergeableBases`: graft refuses to cut a branch from, or open a PR against, any other (stacked PRs cannot land). Staged work is two issues, the second blocked by the first.
+1. **Branch.** Pick a fresh branch name (`agent/<topic>`). The base comes from `.graft.json` `baseBranch`, else the repo's default branch; `--base <b>` picks another base, but only one in `mergeableBases`: graft refuses to cut a branch from, or open a PR against, any other (stacked PRs cannot land). Staged work is two issues, the second blocked by the first: `graft issue block <second> --by <first>`.
 2. **Validate.** `graft validate` runs the project's check and records the base it was green on. Done when it exits 0.
 3. **Publish.** Uncommitted changes in the worktree → one Verified commit:
 
@@ -38,12 +38,14 @@ Every verb takes `-C <dir>` and `--repo <owner/repo>` (default: the `origin` rem
 | Merge conflict                                   | `git fetch origin <base>`, `git merge --no-commit origin/<base>`, resolve, `git add`, then `graft merge <branch>` (no local commit) |
 | Merge a PR                                       | `graft pr merge <n>` (`--auto` to queue)                                                                                            |
 | Update a PR from its base                        | `graft pr update <n>`                                                                                                               |
-| Read an issue                                    | `graft issue read <n>` — JSON with every comment, and the `etag` an edit needs                                                      |
+| Read an issue                                    | `graft issue read <n>` — JSON with every comment, `blockedBy`, `blocking`, and the `etag` an edit needs                             |
 | Open an issue                                    | `graft issue create --title "<t>" --body-file <f> [--labels a,b]`                                                                   |
 | Comment on an issue or PR                        | `graft issue comment <n> --body-file <f>`                                                                                           |
 | Close an issue                                   | `graft issue close <n> --body-file <f> [--reason completed\|not_planned\|duplicate]` — comments, then closes                        |
 | Edit an issue body                               | `graft issue read <n>`, edit, `graft issue edit <n> --body-file <f> --etag <etag>` — refused if it changed since the read           |
 | Assign / label                                   | `graft issue assign <n> --login <l>`; `graft issue label <n> --add a,b --remove c` (added labels must exist)                        |
+| Mark an issue blocked by another                 | `graft issue block <n> --by <m>` (`owner/repo#m` for another repo); `graft issue unblock <n> --by <m>` removes it                   |
+| Open an issue blocked by others                  | `graft issue create … --blocked-by m,owner/repo#m`; `graft issue read` shows `blockedBy` and `blocking`                             |
 | Wait for CI                                      | `graft ci wait <sha\|branch> [--check <name>]` — exit 0 green, 1 red, 2 unknowable (never treat 2 as green)                         |
 | Any read                                         | `graft api GET <path>` — add `--paginate` on every list                                                                             |
 | Why CI failed                                    | `graft jobs <run URL> --logs <dir>`, then read the failed job's log                                                                 |

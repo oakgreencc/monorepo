@@ -79,23 +79,27 @@ graft pr update <n>
 
 ```
 graft issue read <n>
-graft issue create --title <t> --body-file <f> [--labels a,b]
+graft issue create --title <t> --body-file <f> [--labels a,b] [--blocked-by m,owner/repo#m]
 graft issue comment <n> --body-file <f>
 graft issue close <n> --body-file <f> [--reason completed|not_planned|duplicate]
 graft issue edit <n> --body-file <f> --etag <etag>
 graft issue assign <n> --login <login>
 graft issue label <n> [--add a,b] [--remove c,d]
+graft issue block <n> --by <m | owner/repo#m>
+graft issue unblock <n> --by <m | owner/repo#m>
 ```
 
 | Action | Behaviour |
 | --- | --- |
-| `read` | The issue and all its comments (oldest first) as JSON, with the `etag` that `edit` needs. Exit 1 with nothing on stdout if unreadable. |
-| `create` | Opens an issue. Added labels must exist. |
+| `read` | The issue and all its comments (oldest first) as JSON, with the `etag` that `edit` needs. `blockedBy` and `blocking` list its issue dependencies as `owner/repo#n`. Exit 1 with nothing on stdout if unreadable. |
+| `create` | Opens an issue. Added labels must exist. `--blocked-by` marks it blocked by each issue named; they are looked up first, so a wrong number creates nothing. |
 | `comment` | Comments on an issue or PR. |
 | `close` | Comments, then closes. |
 | `edit` | Replaces the body. Refused if the body changed since the read that produced `--etag`. |
 | `assign` | Assigns a login. |
 | `label` | Adds and removes labels. Added labels must exist. |
+| `block` | Marks issue `n` blocked by issue `m` (a GitHub issue dependency). `owner/repo#m` names an issue in another repo. Already blocked by it is not an error. |
+| `unblock` | Removes the blocked-by link. Not blocked by it is not an error. |
 
 Bodies come only from files. `--body-file -` reads stdin. An inline `--body` is refused.
 

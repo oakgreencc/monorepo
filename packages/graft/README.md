@@ -40,6 +40,7 @@ graft issue close 42 --body-file c.md [--reason not_planned]
 graft issue edit 42 --body-file b.md --etag <etag>
 graft issue assign 42 --login alice
 graft issue label 42 --add bug --remove triage
+graft issue block 43 --by 42                       # 43 is blocked by 42 (owner/repo#42 cross-repo); `unblock` removes it
 graft api GET /repos/o/r/git/ref/heads/main --include --header 'If-None-Match: <etag>'
 ```
 

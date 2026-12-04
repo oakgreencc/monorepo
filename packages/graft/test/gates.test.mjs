@@ -106,6 +106,7 @@ test('stacked base: a new PR against another branch is refused, naming the base 
   assert.match(refusal, /open a PR against `agent\/1-a`/)
   assert.match(refusal, /agents merge only into `develop`/)
   assert.match(refusal, /two issues, the second blocked/)
+  assert.match(refusal, /`graft issue block <n> --by <m>`/)
 })
 
 test('stacked base: a new branch cut from another branch is refused even without a PR', () => {

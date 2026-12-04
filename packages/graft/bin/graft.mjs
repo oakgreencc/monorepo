@@ -35,13 +35,14 @@ Write path (every write is a Verified commit created by GitHub):
   graft pr merge <n> [--auto]          merge a PR, if policy allows
   graft pr update <n>                  bring a PR up to date with its base
   graft issue <action> ...             create, comment, close, edit, assign, label (--body-file)
+  graft issue block <n> --by <m>       mark n blocked by m (owner/repo#m for another repo); unblock removes it
 
 Read path:
   graft api <METHOD> <path> [--body <json>|--body-file <f>] [--paginate] [--raw] [--out <f>]
   graft graphql '<query>' [--vars <json>|--vars-file <f>]
   graft jobs <run-id | run URL> [--logs <dir>] [--all]
   graft ci wait <sha|ref> [--check c]  one check's verdict: exit 0 green, 1 red, 2 unknowable
-  graft issue read <n>                 an issue and its comments as JSON (with the etag \`issue edit\` needs)
+  graft issue read <n>                 an issue as JSON: comments, blockedBy, blocking, the etag \`issue edit\` needs
   graft status [<branch>]              what this worktree holds that GitHub does not (run before removing it)
   graft worktree done [<branch>]       all on GitHub? rewind so ExitWorktree remove passes; ff local base
   graft credential get                 git credential helper (git runs this)
