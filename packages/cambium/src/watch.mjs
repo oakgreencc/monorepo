@@ -18,6 +18,7 @@
  * Verdicts live in the store (`watch:<repo>:<workflow>@<branch>`), so a restart neither re-fires nor forgets an
  * open issue, and the heartbeat carries them (`repos[].watch`).
  */
+import { projectOf } from './config.mjs'
 import { iso, MIN } from './issue-state.mjs'
 import { Q } from './labels.mjs'
 import { HAND_OFF } from './phases/task.mjs'
@@ -67,7 +68,7 @@ function load(store, key) {
 
 /** Every repo's watch verdicts, as the heartbeat shows them. @param {import('./tick-ctx.mjs').Deps} deps @param {string} slug */
 export function watchStates(deps, slug) {
-  const repo = deps.config.repos.find((r) => r.slug === slug)
+  const repo = projectOf(deps.config, slug)
   return (repo?.watch ?? []).map(
     (w) =>
       load(deps.store, watchKey(slug, w)) ?? {

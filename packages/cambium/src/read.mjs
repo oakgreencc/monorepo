@@ -3,7 +3,7 @@
  * The tick's Read step: each repo's snapshot, probed first and reused while nothing changed, with the GraphQL
  * budget guarded (reads pause before it runs out).
  */
-import { botLoginOf } from './config.mjs'
+import { projectOf } from './config.mjs'
 import { iso, MIN } from './issue-state.mjs'
 import { fromJson, toJson } from './snapshot-file.mjs'
 
@@ -78,8 +78,7 @@ function keepRead(deps, slug, read, { snap = true } = {}) {
 }
 
 /** What the snapshot read depends on in the config: a change reads afresh. @param {Deps} deps @param {string} slug */
-const readKey = (deps, slug) =>
-  JSON.stringify([deps.config.repos.find((r) => r.slug === slug), deps.config.intake, botLoginOf(deps.config, slug)])
+const readKey = (deps, slug) => JSON.stringify([projectOf(deps.config, slug), deps.config.intake])
 
 /**
  * An open PR whose state may change with no `updatedAt` to show it: checks running, in the merge queue, or

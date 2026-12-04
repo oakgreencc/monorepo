@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { cachedIssues, cachedQueues } from '../src/github.mjs'
-import { PAGE } from '../src/page.mjs'
+import { bannersOf } from '../src/health-view.mjs'
 import { group } from '../src/queues.mjs'
 import { buildState } from '../src/server.mjs'
 import { readQueuesFile, snapshotQueues } from '../src/snapshot.mjs'
@@ -96,9 +96,9 @@ test('file missing: canopy queries GitHub and the page says it fell back', async
   assert.match(String(s.github.fallback), /no queue view at .*queues\.json.*Reading the queues from GitHub instead/)
   assert.equal(s.github.columns.human[0].why, 'budget')
   // The page puts `github.fallback` in a banner.
-  assert.match(
-    PAGE,
-    /if \(s\.github\.fallback\) out\.push\(h\('div', \{ class: 'banner warn', 'data-fallback': '' \}, h\('b', \{\}, 'Queues read from GitHub: '\), s\.github\.fallback\)\)/,
+  assert.deepEqual(
+    bannersOf(s, T0).find((b) => b.fallback),
+    { tone: 'warn', lead: 'Queues read from GitHub: ', parts: [s.github.fallback], fallback: true },
   )
 })
 

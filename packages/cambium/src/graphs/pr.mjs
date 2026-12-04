@@ -21,6 +21,7 @@
  * An issue already in `q:human` is the human's: the PR graph only takes it back to merge a PR that is green and
  * clean (a worker's PR that landed after its issue was handed over), never to rework or close it.
  */
+import { projectOf } from '../config.mjs'
 import { z } from 'zod'
 import { defineGraph, defineNode, END } from '../graph/index.mjs'
 import { failureSummary, iso, markerOf, MIN, setMarker } from '../issue-state.mjs'
@@ -55,7 +56,7 @@ function prOf(ctx) {
 }
 
 /** @param {TaskCtx} ctx */
-const repoOf = (ctx) => ctx.config.repos.find((r) => r.slug === ctx.subject.slug)
+const repoOf = (ctx) => projectOf(ctx.config, ctx.subject.slug)
 
 /** When the PR was submitted: the marker's `submittedAt`, else the PR's creation. @param {PullRequest} pr @param {Marker} m */
 const submittedAt = (pr, m) => Date.parse(m.submittedAt ?? pr.createdAt ?? '') || null

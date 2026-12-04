@@ -1,12 +1,14 @@
 // @ts-check
+/**
+ * canopy's own read of the queues from GitHub, for when cambium's queue view (queues.json) cannot answer. The labels
+ * and the column rule are cambium's (`@oakgreencc/cambium/labels`), so both place an issue in the same column.
+ */
+import { COLUMNS, columnOf, Q, QUEUE_LABELS, RUNNING, WAIT } from '@oakgreencc/cambium/labels'
+import { parseMarker } from '@oakgreencc/cambium/marker'
+import { tallyOf as countChecks } from '@oakgreencc/cambium/queue-view'
 
-export const COLUMNS = /** @type {const} */ (['intake', 'waiting', 'task', 'running', 'human', 'promote'])
-const QUEUE_LABEL = { intake: 'q:intake', task: 'q:task', human: 'q:human', promote: 'q:promote' }
-const RUNNING = 'running'
-const LABELS = [...Object.values(QUEUE_LABEL), RUNNING]
-/** cambium's marks on a `q:intake` issue triage parked: deferred to a time, or blocked by open GitHub issues. */
-const WAIT = { deferred: 'wait:deferred', blocked: 'wait:blocked' }
-const STATE_RE = /<!-- cambium:state (.*?) -->/s
+export { COLUMNS, columnOf }
+const LABELS = [...QUEUE_LABELS, RUNNING]
 
 /**
  * One query per repo: the queued issues (with their open and closed GitHub `blockedBy` issues), the comments of the
@@ -24,7 +26,7 @@ export const QUEUES_QUERY = `query($owner: String!, $name: String!, $labels: [St
     waiting: issues(labels: ["${WAIT.deferred}", "${WAIT.blocked}"], states: OPEN, first: 100) {
       nodes { number comments(first: 100) { nodes { body } } }
     }
-    awaiting: issues(labels: ["${QUEUE_LABEL.promote}"], states: CLOSED, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
+    awaiting: issues(labels: ["${Q.promote}"], states: CLOSED, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
       nodes { number title url createdAt updatedAt labels(first: 30) { nodes { name } } }
     }
     pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
@@ -97,19 +99,6 @@ export const emptyColumns = () =>
   /** @type {Columns} */ ({ intake: [], waiting: [], task: [], running: [], human: [], promote: [] })
 
 /**
- * The column an issue belongs in, by cambium's labels: `running` wins over `q:task`; a `q:intake` issue with a
- * `wait:*` label is `waiting`, not awaiting triage.
- */
-export function columnOf(/** @type {string[]} */ labels) {
-  if (labels.includes(RUNNING)) return 'running'
-  if (labels.includes(QUEUE_LABEL.intake) && (labels.includes(WAIT.deferred) || labels.includes(WAIT.blocked)))
-    return 'waiting'
-  for (const c of /** @type {const} */ (['human', 'task', 'promote', 'intake']))
-    if (labels.includes(QUEUE_LABEL[c])) return c
-  return null
-}
-
-/**
  * GraphQL answer (`data`, or `{ data }`) → columns and `agent/*` PRs.
  *
  * @param {any} answer
@@ -123,7 +112,7 @@ export function group(answer, repo) {
   /** @type {Map<number, any>} */
   const markers = new Map()
   for (const n of r.waiting?.nodes ?? []) {
-    const m = (n?.comments?.nodes ?? []).map((/** @type {any} */ c) => markerIn(c?.body)).find(Boolean)
+    const m = (n?.comments?.nodes ?? []).map((/** @type {any} */ c) => parseMarker(c?.body)).find(Boolean)
     if (m) markers.set(n.number, m)
   }
   // Open issues first; a closed one counts only in Promote.
@@ -132,7 +121,7 @@ export function group(answer, repo) {
   )
   for (const n of [...(r.issues?.nodes ?? []), ...awaiting.map((/** @type {any} */ n) => ({ ...n, closed: true }))]) {
     const labels = (n?.labels?.nodes ?? []).map((/** @type {any} */ l) => l.name)
-    const col = n.closed ? (labels.includes(QUEUE_LABEL.promote) ? 'promote' : null) : columnOf(labels)
+    const col = n.closed ? (labels.includes(Q.promote) ? 'promote' : null) : columnOf(labels)
     if (!col) continue
     columns[col].push({
       repo,
@@ -175,17 +164,6 @@ export function group(answer, repo) {
   return { columns, prs, stranded: strandedOf(r.closed?.nodes ?? [], prs, repo) }
 }
 
-/** cambium's state marker in a comment body, or null. @param {unknown} body */
-function markerIn(body) {
-  const m = typeof body === 'string' ? STATE_RE.exec(body) : null
-  if (!m) return null
-  try {
-    return JSON.parse(m[1])
-  } catch {
-    return null
-  }
-}
-
 /**
  * Why a parked issue waits: `wait:blocked` wins (the open `blockedBy` issues), else deferred until the marker's
  * `deferUntil`.
@@ -208,28 +186,15 @@ function waitOf(n, labels, marker, repo) {
   }
 }
 
-const PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED'])
-const PENDING = new Set(['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED', 'EXPECTED'])
-
 /**
- * A rollup's per-state counts → passed, failed and still pending; null when GitHub sent no counts.
- * A completed check run with no conclusion yet (`COMPLETED`) is left out rather than guessed at.
+ * A rollup's per-state counts (check runs and commit statuses together) → passed, failed and still pending, by
+ * cambium's count (queue-view.mjs `tallyOf`); null when GitHub sent no counts.
  *
  * @param {any} contexts
  * @returns {CheckCounts | null}
  */
-export function tallyOf(contexts) {
-  const rows = [...(contexts?.checkRunCountsByState ?? []), ...(contexts?.statusContextCountsByState ?? [])]
-  if (!rows.length) return null
-  const t = { passed: 0, failed: 0, pending: 0 }
-  for (const { state, count } of rows) {
-    if (!count || state === 'COMPLETED') continue
-    if (PASSED.has(state)) t.passed += count
-    else if (PENDING.has(state)) t.pending += count
-    else t.failed += count
-  }
-  return t
-}
+export const tallyOf = (contexts) =>
+  countChecks([...(contexts?.checkRunCountsByState ?? []), ...(contexts?.statusContextCountsByState ?? [])])
 
 /**
  * Closed unmerged `agent/*` PRs (newest first) → the open, unqueued issues they would have closed,

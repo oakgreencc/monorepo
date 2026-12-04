@@ -3,7 +3,7 @@
  * What a tick leaves behind on disk: the heartbeat (with each repo's counts and cost), canopy's queue view and the
  * snapshots file followers read. Local files only; all run while paused too.
  */
-import { capsFor } from './config.mjs'
+import { settingsOf } from './config.mjs'
 import { watchStates } from './watch.mjs'
 import { stallStates } from './merge-stall.mjs'
 import { stallState } from './stall.mjs'
@@ -155,7 +155,7 @@ export function heartbeatState(deps, ctx) {
   for (const r of repos)
     if (r.counts) for (const k of /** @type {(keyof Counts)[]} */ (Object.keys(total))) total[k] += r.counts[k]
   const workers = deps.store.workers().map((w) => {
-    const caps = capsFor(config, w.repo, w.phase)
+    const caps = settingsOf(config, w.repo).phases[/** @type {'task'} */ (w.phase)]
     return {
       repo: w.repo,
       issue: w.issue,

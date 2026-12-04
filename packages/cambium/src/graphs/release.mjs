@@ -25,6 +25,7 @@
  *
  * Neither graph has a timeout: the daily cleanup is the only 24 h rule.
  */
+import { projectOf } from '../config.mjs'
 import { z } from 'zod'
 import { advance, defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
 import { iso, setLabels, setMarker } from '../issue-state.mjs'
@@ -627,7 +628,7 @@ const path = (ts) => ts.map((t) => (t.to === END ? 'end' : String(t.to))).join('
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
 export async function runRelease(deps, tick, { graph, slug, pr: only, out }) {
-  const repo = deps.config.repos.find((r) => r.slug === slug)
+  const repo = projectOf(deps.config, slug)
   if (!repo) return { ok: false, error: `${slug} is not in the config` }
   const { from, to } = repo.release
   if (from === to) return { ok: false, error: `${slug}: release.from = release.to (\`${from}\`); nothing to promote` }

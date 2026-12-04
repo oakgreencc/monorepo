@@ -24,7 +24,7 @@
  */
 import { inbox as sharedInbox, outbox as sharedOutbox } from '@oakgreencc/mycelium/broker'
 import { Ask } from './ask.mjs'
-import { botLoginOf, capsFor } from './config.mjs'
+import { projectOf, settingsOf } from './config.mjs'
 import { advance } from './graph/index.mjs'
 import {
   decide,
@@ -85,12 +85,6 @@ const nodeOfBranch = (n, branch) => branch.slice(`cambium/decide-${n}-`.length)
 // ---- which issues
 
 /**
- * A repo's hosted decide settings: its `decide`, else the top-level one.
- * @param {import('./config.mjs').Config} config @param {string} slug
- */
-export const decideFor = (config, slug) => config.repos.find((r) => r.slug === slug)?.decide ?? config.decide
-
-/**
  * Whether the hosted driver on `channel` drives this issue now.
  * @param {Issue} issue @param {string} channel
  */
@@ -128,8 +122,8 @@ export function seedOf(slug, issue, channel) {
  */
 export async function driveDecisions(deps, ctx) {
   for (const [slug, snap] of ctx.snaps) {
-    const conf = decideFor(deps.config, slug)
-    if (!conf?.channel) continue
+    const conf = settingsOf(deps.config, slug).decide
+    if (!conf.channel) continue
     const channel = conf.channel
     const issues = [...snap.issues.values()].filter((i) => hosted(i, channel))
     await each(
@@ -146,7 +140,7 @@ export async function driveDecisions(deps, ctx) {
  * @param {Deps} deps @param {Ctx} ctx @param {string} slug @param {Issue} issue
  */
 export async function decideTurn(deps, ctx, slug, issue) {
-  const conf = /** @type {import('./config.mjs').DecideConfig} */ (decideFor(deps.config, slug))
+  const conf = settingsOf(deps.config, slug).decide
   const channel = /** @type {string} */ (conf.channel)
   const prev = issue.decideComment?.marker ?? null
   const at = prev ? positionOf(prev) : startOf(seedOf(slug, issue, channel))
@@ -245,7 +239,7 @@ const kept = (s) => ({ lease: s.lease, reply: s.reply, cursor: s.cursor, ignored
 export function workerAgent(deps, ctx, slug, issue) {
   const { config, store, spawner } = deps
   const n = issue.number
-  const caps = capsFor(config, slug, PHASE)
+  const caps = { ...config.phases[PHASE], ...settingsOf(config, slug).phases[PHASE] }
   const tries = (/** @type {string} */ node) => `decide.${slug}#${n}.${node}.attempts`
   /** @param {string} node @param {DecideState} state */
   return async (node, state) => {
@@ -274,7 +268,7 @@ export function workerAgent(deps, ctx, slug, issue) {
     if (attempt > caps.maxAttempts) throw new Error(`${node}: ${caps.maxAttempts} worker attempts spent`)
     const live = store.workers().filter((x) => x.phase === PHASE).length
     if (live >= caps.cap) throw new Pending(node)
-    const repo = config.repos.find((r) => r.slug === slug)
+    const repo = projectOf(config, slug)
     if (!repo) throw new Error(`${slug} is not in the config`)
     const branch = decideBranch(n, node)
     const s = await spawner.start({
@@ -311,7 +305,7 @@ export function workerAgent(deps, ctx, slug, issue) {
 /** @param {Deps} deps @param {string} slug @param {import('./store.mjs').Worker} w */
 async function release(deps, slug, w) {
   deps.store.removeWorker(slug, w.issue)
-  const repo = deps.config.repos.find((r) => r.slug === slug)
+  const repo = projectOf(deps.config, slug)
   if (!repo) return
   const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch, readOnly: true })
   if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: slug, issue: w.issue })
@@ -420,7 +414,7 @@ const after = (a, b) => {
 export function githubChannel(deps, slug, issue, { answerers, ignored }) {
   const comments = issue.comments ?? []
   const allowed = new Set(answerers.map((a) => a.toLowerCase()))
-  const bot = botLoginOf(deps.config, slug)?.toLowerCase() ?? null
+  const bot = settingsOf(deps.config, slug).botLogin?.toLowerCase() ?? null
   return {
     /** @param {unknown} msg @param {DecideState} s */
     async post(msg, s) {

@@ -123,12 +123,6 @@ test('withEnvFile: a named key not in ~/.oakgreen/env names the project and the 
   assert.equal(at({ ascKeyP8: { env: 'K' } }, 'K=k').projects[0].env.MYCELIUM_ASC_KEY_P8, 'k')
 })
 
-test('withEnvFile: $OAKGREEN_FOREST_CONFIG_PATH names another forest.json', () => {
-  const read = reader({ '/etc/forest.json': '{"projects":{"o/elsewhere":{"mycelium":{}}}}' })
-  const env = { OAKGREEN_FOREST_CONFIG_PATH: '/etc/forest.json' }
-  assert.equal(withEnvFile(env, { home: '/h', read, exists: none }).projects[0].slug, 'o/elsewhere')
-})
-
 test('withEnvFile: a credential in forest.json is refused; so is an unknown key, and a project setting at the top', () => {
   const at = (/** @type {object} */ mycelium) =>
     withEnvFile(
@@ -138,16 +132,6 @@ test('withEnvFile: a credential in forest.json is refused; so is an unknown key,
   assert.throws(() => at({ discordToken: 'x' }), /credential; set MYCELIUM_DISCORD_TOKEN in ~\/\.oakgreen\/env/)
   assert.throws(() => at({ nope: 1 }), /not a mycelium setting/)
   assert.throws(() => at({ discordChannels: ['1'] }), /belongs to a project.*oakgreen config migrate/)
-})
-
-test('withEnvFile: the old shape (mycelium.repo) is refused, naming oakgreen config migrate', () => {
-  const read = reader({ '/h/.oakgreen/forest.json': '{"mycelium":{"repo":"o/r"}}' })
-  assert.throws(() => withEnvFile({}, { home: '/h', read, exists: none }), /mycelium\.repo.*oakgreen config migrate/)
-})
-
-test('withEnvFile: only the old ~/.mycelium there fails, naming oakgreen config migrate', () => {
-  const exists = (/** @type {string} */ p) => p === '/h/.mycelium'
-  assert.throws(() => withEnvFile({}, { home: '/h', read: () => null, exists }), /oakgreen config migrate/)
 })
 
 test('forest keys: camelCase both ways', () => {

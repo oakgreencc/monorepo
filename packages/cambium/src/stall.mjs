@@ -23,7 +23,7 @@
  * State lives in the store (`stall:<repo>`), so a restart neither re-reports nor forgets an open issue.
  */
 import { isLiveDecision } from './graphs/decide.mjs'
-import { botLoginOf } from './config.mjs'
+import { settingsOf } from './config.mjs'
 import { dispatch } from './graphs/dispatch.mjs'
 import { iso, key, markerOf, MIN, setLabels, setMarker } from './issue-state.mjs'
 import { move, Q, RUNNING, STALL_LABEL, WAIT, WHY } from './labels.mjs'
@@ -402,7 +402,7 @@ async function checkRepo(deps, ctx, slug, snap) {
       const i = snap.issues.get(n)
       for (const b of i ? edges(snap, i) : []) involved.add(b)
     }
-  const o = { botLogin: botLoginOf(deps.config, slug) }
+  const o = { botLogin: settingsOf(deps.config, slug).botLogin }
   const human = [...involved]
     .map((n) => snap.issues.get(n))
     .filter(

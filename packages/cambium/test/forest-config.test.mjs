@@ -2,20 +2,13 @@
 /** cambium's config is forest.json's `cambium` section; the old ~/.cambium is refused, naming the migration. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { main } from '../src/cli.mjs'
-import { botLoginOf, configPath, graftAppOf, loadConfig, workerAppOf } from '../src/config.mjs'
+import { loadConfig } from '../src/config.mjs'
+import { cambiumLayout } from '../src/layout.mjs'
 
 const home = () => mkdtempSync(join(tmpdir(), 'cambium-forest-'))
-
-test('configPath: --config, then $OAKGREEN_FOREST_CONFIG_PATH, then ~/.oakgreen/forest.json', () => {
-  const env = { HOME: '/h', OAKGREEN_FOREST_CONFIG_PATH: '/e/forest.json' }
-  assert.equal(configPath('/f/forest.json', env), '/f/forest.json')
-  assert.equal(configPath(undefined, env), '/e/forest.json')
-  assert.equal(configPath(undefined, { HOME: '/h' }), '/h/.oakgreen/forest.json')
-})
 
 test('loadConfig: the cambium section over the defaults; repos from the projects map; no file is the defaults', () => {
   const h = home()
@@ -24,14 +17,14 @@ test('loadConfig: the cambium section over the defaults; repos from the projects
     file,
     JSON.stringify({ projects: { 'o/r': { path: '/r' } }, cambium: { tickSeconds: 5 }, canopy: { port: 1 } }),
   )
-  const config = loadConfig(file, { HOME: h })
+  const config = loadConfig(file, { HOME: h }).config
   assert.equal(config.tickSeconds, 5, 'forest.json beats the default')
   assert.equal(config.stepTimeoutSeconds, 20, 'unset: the default')
   assert.deepEqual(
     config.repos.map((r) => r.slug),
     ['o/r'],
   )
-  assert.equal(loadConfig(join(h, 'none.json'), { HOME: h }).repos.length, 0)
+  assert.equal(loadConfig(join(h, 'none.json'), { HOME: h }).config.repos.length, 0)
 })
 
 test('loadConfig: two projects, each with its shared facts and cambium subsection; app per project over the top level', () => {
@@ -57,7 +50,7 @@ test('loadConfig: two projects, each with its shared facts and cambium subsectio
       },
     }),
   )
-  const config = loadConfig(file, { HOME: h })
+  const config = loadConfig(file, { HOME: h }).config
   assert.deepEqual(
     config.repos.map((r) => [r.slug, r.path, r.baseBranch, r.merge, r.requiredCheck]),
     [
@@ -67,50 +60,46 @@ test('loadConfig: two projects, each with its shared facts and cambium subsectio
     'a project with neither path nor cambium subsection is not cambium’s',
   )
   assert.deepEqual(config.repos[1].watch, [{ workflow: 'release.yml', branch: 'main', issue: true, agent: true }])
-  assert.equal(graftAppOf(config, 'acme/one'), 'one-bot')
-  assert.equal(graftAppOf(config, 'acme/two'), 'clock')
-  assert.equal(workerAppOf(config, 'acme/one'), 'one-bot')
-  assert.equal(workerAppOf(config, 'acme/two'), 'worker')
-  assert.equal(botLoginOf(config, 'acme/one'), 'one-bot[bot]')
-  assert.equal(botLoginOf(config, 'acme/two'), 'clock[bot]')
+  assert.deepEqual(
+    config.repos.map((r) => [r.graftApp, r.workerApp, r.botLogin]),
+    [
+      ['one-bot', 'one-bot', 'one-bot[bot]'],
+      ['clock', 'worker', 'clock[bot]'],
+    ],
+  )
 })
 
 test('loadConfig: a cambium subsection key cambium does not know, or a project with no path, is refused', () => {
   const h = home()
   const file = join(h, 'forest.json')
   writeFileSync(file, JSON.stringify({ projects: { 'o/r': { path: '/r', cambium: { slug: 'x' } } } }))
-  assert.throws(() => loadConfig(file, { HOME: h }), /projects\["o\/r"\]\.cambium\.slug/)
+  assert.throws(() => loadConfig(file, { HOME: h }).config, /projects\["o\/r"\]\.cambium\.slug/)
   writeFileSync(file, JSON.stringify({ projects: { 'o/r': { cambium: {} } } }))
-  assert.throws(() => loadConfig(file, { HOME: h }), /projects\["o\/r"\] needs "path"/)
-})
-
-test('loadConfig: the old shape (cambium.repos) is refused, naming oakgreen config migrate', async () => {
-  const h = home()
-  const file = join(h, 'forest.json')
-  writeFileSync(file, JSON.stringify({ cambium: { repos: [{ slug: 'o/r', path: '/r' }] } }))
-  assert.throws(() => loadConfig(file, { HOME: h }), /cambium\.repos.*oakgreen config migrate/)
-  /** @type {string[]} */
-  const err = []
-  const code = await main(['status', '--config', file], { out: () => {}, err: (l) => err.push(l), env: { HOME: h } })
-  assert.equal(code, 1)
-  assert.match(err.join('\n'), /oakgreen config migrate/)
+  assert.throws(() => loadConfig(file, { HOME: h }).config, /projects\["o\/r"\] needs "path"/)
 })
 
 test('loadConfig: state defaults under ~/.oakgreen/cambium', () => {
   const h = home()
-  const config = loadConfig(join(h, 'none.json'), { HOME: h })
+  const config = loadConfig(join(h, 'none.json'), { HOME: h }).config
   assert.match(config.paths.db, /\/\.oakgreen\/cambium\/cambium\.db$/)
   assert.match(config.paths.logs, /\/\.oakgreen\/cambium\/logs$/)
 })
 
-test('only the old ~/.cambium there: cambium exits non-zero naming oakgreen config migrate', async () => {
-  const h = home()
-  mkdirSync(join(h, '.cambium'))
-  writeFileSync(join(h, '.cambium', 'config.json'), '{"repos":[]}')
-  assert.throws(() => loadConfig(join(h, '.oakgreen', 'forest.json'), { HOME: h }), /oakgreen config migrate/)
-  /** @type {string[]} */
-  const err = []
-  const code = await main(['status'], { out: () => {}, err: (l) => err.push(l), env: { HOME: h } })
-  assert.equal(code, 1)
-  assert.match(err.join('\n'), /\.cambium.*oakgreen config migrate/)
+test('cambiumLayout: its files under paths.home, ~/.oakgreen/cambium by default; each path may be set', () => {
+  assert.deepEqual(cambiumLayout(null, { home: '/h' }), {
+    home: '/h/.oakgreen/cambium',
+    db: '/h/.oakgreen/cambium/cambium.db',
+    heartbeat: '/h/.oakgreen/cambium/state.json',
+    queues: '/h/.oakgreen/cambium/queues.json',
+    snapshots: '/h/.oakgreen/cambium/snapshots.json',
+    logs: '/h/.oakgreen/cambium/logs',
+    traces: '/h/.oakgreen/cambium/otel/traces.jsonl',
+    briefs: '/h/.oakgreen/cambium/briefs',
+  })
+  const l = cambiumLayout({ paths: { home: '~/c', heartbeat: '/beat.json', logs: '' } }, { home: '/h' })
+  assert.equal(l.home, '/h/c')
+  assert.equal(l.heartbeat, '/beat.json')
+  assert.equal(l.queues, '/h/c/queues.json')
+  assert.equal(l.logs, '/h/c/logs', 'an empty path is unset')
+  assert.equal(l.traces, '/h/c/otel/traces.jsonl')
 })

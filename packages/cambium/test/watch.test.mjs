@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { capsFor, resolveConfig } from '../src/config.mjs'
+import { resolveConfig, settingsOf } from '../src/config.mjs'
 import { tick } from '../src/tick.mjs'
 import { HAND_OFF } from '../src/phases/task.mjs'
 import { LOG_LINES, logTail, verdictOf, WATCH_LABEL } from '../src/watch.mjs'
@@ -55,10 +55,10 @@ test('config: a repo’s phases override wallClockMinutes and maxTurns, and noth
       { slug: 'o/other', path: '/o' },
     ],
   })
-  assert.equal(capsFor(c, SLUG, 'task').wallClockMinutes, 120)
-  assert.equal(capsFor(c, SLUG, 'task').maxTurns, c.phases.task.maxTurns)
-  assert.equal(capsFor(c, 'o/other', 'task').wallClockMinutes, 60)
-  assert.equal(capsFor(c, SLUG, 'dispatch').wallClockMinutes, c.phases.dispatch.wallClockMinutes)
+  assert.equal(settingsOf(c, SLUG).phases.task.wallClockMinutes, 120)
+  assert.equal(settingsOf(c, SLUG).phases.task.maxTurns, c.phases.task.maxTurns)
+  assert.equal(settingsOf(c, 'o/other').phases.task.wallClockMinutes, 60)
+  assert.equal(settingsOf(c, SLUG).phases.dispatch.wallClockMinutes, c.phases.dispatch.wallClockMinutes)
   const bad = (/** @type {any} */ phases) => () =>
     resolveConfig({ ...base, repos: [{ slug: SLUG, path: '/r', phases }] })
   assert.throws(bad({ task: { cap: 5 } }), /a repo may set wallClockMinutes, maxTurns/)

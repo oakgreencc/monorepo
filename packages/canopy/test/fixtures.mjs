@@ -155,3 +155,300 @@ const closedPr = (/** @type {number} */ number, /** @type {string} */ headRefNam
   closedAt: iso(T0 - number * 60_000),
   closingIssuesReferences: { nodes: issues },
 })
+
+const R = 'oakgreencc/monorepo'
+const MIN = 60_000
+const viewItem = (
+  /** @type {string} */ repo,
+  /** @type {number} */ number,
+  /** @type {string[]} */ labels,
+  extra = {},
+) => ({
+  repo,
+  number,
+  title: `Issue ${number}`,
+  url: `https://github.com/${repo}/issues/${number}`,
+  createdAt: iso(T0 - number * 3_600_000),
+  updatedAt: iso(T0 - number * MIN),
+  labels,
+  why: null,
+  priority: null,
+  cost: null,
+  ...extra,
+})
+
+/**
+ * A whole /api/state as the view models read it: a heartbeat with a failed step, a red and a paused repo and two
+ * workers; every queue column, a stranded and an over-budget issue, three agent PRs; traces; mycelium; cost.
+ * @returns {any}
+ */
+export function viewState() {
+  return {
+    now: iso(T0),
+    pollMs: 5000,
+    cacheMs: 30_000,
+    notes: ['a note'],
+    heartbeat: {
+      status: 'ok',
+      stale: false,
+      ageMs: 2000,
+      message: null,
+      data: {
+        mode: 'running',
+        host: 'mac',
+        pid: 81234,
+        engine: 'graph',
+        graphs: null,
+        tick: { n: 42, finishedAt: iso(T0 - 2000), durationMs: 812, nextAt: iso(T0 + 30_000) },
+        steps: [
+          { name: 'read', ok: true, ms: 640, error: null },
+          { name: 'reconcile', ok: false, ms: 20_000, error: 'timed out' },
+        ],
+        counts: { intake: 1, task: 2, running: 1, human: 2, promote: 1, review: 0, workers: 2 },
+        caps: { task: 2, dispatch: 1 },
+        repos: [
+          {
+            slug: R,
+            ok: true,
+            error: null,
+            pausedUntil: null,
+            rateLimit: { remaining: 4321, cost: 3, resetAt: iso(T0 + 20 * MIN) },
+            watch: [
+              {
+                workflow: 'ci',
+                branch: 'main',
+                state: 'red',
+                run: { url: 'https://github.com/x/runs/1', conclusion: 'failure' },
+                issue: 77,
+                checkedAt: iso(T0 - MIN),
+                error: null,
+              },
+              {
+                workflow: 'nightly',
+                branch: null,
+                state: 'odd',
+                run: null,
+                issue: null,
+                checkedAt: null,
+                error: 'not found',
+              },
+            ],
+          },
+          {
+            slug: 'oakgreencc/other',
+            ok: false,
+            error: 'GraphQL budget spent',
+            pausedUntil: iso(T0 + 12 * MIN),
+            rateLimit: null,
+            watch: [],
+          },
+          { slug: 'o/third', ok: false, error: null, pausedUntil: null, rateLimit: null, watch: [] },
+        ],
+        workers: [
+          {
+            repo: R,
+            issue: 12,
+            phase: 'task',
+            pid: 90210,
+            alive: true,
+            attempt: 2,
+            branch: 'agent/issue-12',
+            elapsedMs: 50 * MIN,
+            wallClockMs: 60 * MIN,
+            killedReason: null,
+            logs: { stdout: '/Users/someone/logs/a2.out.log', stderr: null },
+          },
+          {
+            repo: R,
+            issue: 99,
+            phase: 'dispatch',
+            pid: 90211,
+            alive: false,
+            attempt: 1,
+            branch: null,
+            elapsedMs: 70 * MIN,
+            wallClockMs: 60 * MIN,
+            killedReason: 'wall clock',
+            logs: { stdout: null, stderr: null },
+          },
+        ],
+        events: [
+          { at: iso(T0 - 2 * MIN), level: 'error', msg: 'bad', repo: null, issue: null },
+          { at: iso(T0), level: 'info', msg: 'started task worker', repo: R, issue: 12 },
+        ],
+      },
+    },
+    github: {
+      source: 'cambium',
+      fetchedAt: iso(T0 - 3000),
+      fallback: null,
+      repos: [{ slug: R, ok: true, fetchedAt: iso(T0) }],
+      columns: {
+        intake: [viewItem(R, 40, ['q:intake'])],
+        waiting: [
+          viewItem(R, 41, ['q:intake', 'wait:deferred'], {
+            wait: { kind: 'deferred', reason: 'later', until: iso(T0 + 7_200_000), blockers: [] },
+          }),
+        ],
+        task: [
+          viewItem(R, 2, ['q:task'], { cost: { usd: 3.5, triage: 0.5, task: 3, rescue: 0, flagged: false } }),
+          viewItem(R, 5, ['q:task']),
+        ],
+        running: [viewItem(R, 12, ['running', 'q:task']), viewItem(R, 13, ['running', 'q:intake'])],
+        human: [
+          viewItem(R, 3, ['q:human', 'why:budget'], { why: 'budget' }),
+          viewItem(R, 4, ['q:human', 'ask:decide'], {
+            why: 'decide',
+            decideCommand: `claude "/oakgreen:decide ${R}#4"`,
+          }),
+        ],
+        promote: [viewItem(R, 7, ['q:promote'])],
+      },
+      stranded: [
+        viewItem(R, 8, [], {
+          kind: 'stranded',
+          pr: { number: 30, url: `https://github.com/${R}/pull/30`, branch: 'agent/8', closedAt: iso(T0 - 7_200_000) },
+        }),
+      ],
+      flagged: [viewItem(R, 9, ['q:task'], { cost: { usd: 14, task: 14, flagged: true } })],
+      prs: [
+        {
+          repo: R,
+          number: 20,
+          title: 'feat: a',
+          closes: [12],
+          draft: false,
+          checks: 'SUCCESS',
+          tally: { passed: 3, failed: 0, pending: 0 },
+          autoMerge: true,
+          inMergeQueue: true,
+          queue: { position: 2 },
+          mergeState: 'CLEAN',
+        },
+        {
+          repo: R,
+          number: 22,
+          title: 'fix: b',
+          closes: [2],
+          draft: false,
+          checks: 'FAILURE',
+          tally: { passed: 1, failed: 1, pending: 1 },
+          autoMerge: false,
+          inMergeQueue: false,
+          mergeState: 'DIRTY',
+        },
+        {
+          repo: R,
+          number: 23,
+          title: 'chore: c',
+          closes: [],
+          draft: true,
+          checks: null,
+          tally: null,
+          autoMerge: false,
+          inMergeQueue: false,
+          mergeState: 'BEHIND',
+        },
+      ],
+    },
+    traces: {
+      status: 'ok',
+      total: 3,
+      errored: 1,
+      byIssue: {},
+      progress: {},
+      recent: {
+        sinceMs: 86_400_000,
+        runs: 7,
+        errored: 1,
+        costUsd: 4.25,
+        byNode: [
+          { node: 'worker-running', n: 2 },
+          { node: 'to-human', n: 1 },
+          { node: null, n: 1 },
+          { node: 'a', n: 1 },
+          { node: 'b', n: 1 },
+          { node: 'c', n: 1 },
+        ],
+      },
+      flow: null,
+    },
+    intake: {
+      status: 'ok',
+      message: null,
+      running: true,
+      data: {
+        pid: 555,
+        startedAt: iso(T0 - 5 * 3_600_000),
+        stoppedAt: null,
+        repos: [R],
+        notify: { channels: ['discord', 'zulip'], last: { ok: false, error: 'nope' } },
+        sources: [
+          {
+            project: R,
+            name: 'discord',
+            configured: true,
+            state: 'ok',
+            target: '#bugs',
+            intervalMs: 5 * MIN,
+            nextAt: iso(T0 + 3 * MIN),
+            last: { at: iso(T0 - 2 * MIN), ms: 1200, ok: true, created: 1, commented: 2, skipped: 3, error: null },
+          },
+          {
+            project: R,
+            name: 'asc',
+            configured: true,
+            state: 'overdue',
+            target: null,
+            intervalMs: 10 * MIN,
+            nextAt: iso(T0 - 20 * MIN),
+            last: {
+              at: iso(T0 - 30 * MIN),
+              ms: null,
+              ok: false,
+              created: null,
+              commented: null,
+              skipped: null,
+              error: 'HTTP 401',
+            },
+          },
+          { project: R, name: 'play', configured: false, state: 'stopped', needs: 'not configured; set PLAY_KEY' },
+        ],
+      },
+      activity: {
+        bySource: {
+          discord: { day: { created: 2, commented: 1, failed: 1 }, week: { created: 4, commented: 1, failed: 1 } },
+        },
+        recent: [
+          {
+            at: T0 - 20 * MIN,
+            source: 'discord',
+            action: 'create',
+            failed: false,
+            repo: null,
+            issue: 40,
+            traceId: 'b'.repeat(32),
+            externalId: 'disc-1',
+          },
+          {
+            at: T0 - 30 * MIN,
+            source: 'asc',
+            action: 'comment',
+            failed: true,
+            repo: R,
+            issue: null,
+            traceId: 'c'.repeat(32),
+            externalId: null,
+          },
+        ],
+      },
+    },
+    cost: {
+      flagUsd: 10,
+      days: [
+        { day: '2026-11-15', triage: 1, task: 4, rescue: 0, total: 5 },
+        { day: '2026-11-16', triage: 0, task: 15.25, rescue: 2, total: 17.25 },
+      ],
+    },
+  }
+}

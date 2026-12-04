@@ -144,7 +144,7 @@ launchd user agents, macOS only. Handled in this order:
 | `node` | `process.versions.node` satisfies oakgreen's `engines.node` | yes |
 | `graft doctor` | `graft doctor` exits 0 (its last line is shown) | yes |
 | `claude on PATH` | a `claude` executable is on `PATH` | yes |
-| `forest.json` | the file exists and is a JSON object | yes |
+| `forest.json` | the file exists, is a JSON object, and its `cambium` section and `projects` map are valid | yes |
 | `env file` | `~/.oakgreen/env` is mode 600, or absent | yes |
 | `old paths` | no pre-forest file is left; fix: `oakgreen config migrate` | yes |
 | `forest.json shape` | `forest.json` has no `cambium.repos`, `mycelium.repo` or `canopy.repos`; fix: `oakgreen config migrate` | yes |
@@ -167,7 +167,7 @@ Queue labels checked: `q:intake q:task q:human q:promote running why:budget why:
 
 `oakgreen setup` runs these in order. A second run creates nothing.
 
-1. **`forest.json`**: a `cambium` section if there is none, and a `projects` entry for the repository (`--repo`, else the `origin` remote) if it has none, its `path` the current git root. With no repository, none is guessed; setup asks for one. Other sections and entries are kept. An existing `cambium` section, or a `forest.json` that does not parse, is never touched. Also creates an empty `~/.oakgreen/env`, mode 600, if absent.
+1. **`forest.json`**: a `cambium` section if there is none, and a `projects` entry for the repository (`--repo`, else the `origin` remote) if it has none, its `path` the current git root. With no repository, none is guessed; setup asks for one. Other sections and entries are kept. An existing `cambium` section is never touched, nor is a `forest.json` that does not parse, has an invalid `cambium` section or `projects` entry, or still has the old shape (run `oakgreen config migrate` first). Also creates an empty `~/.oakgreen/env`, mode 600, if absent.
 2. **Queue labels**: each missing one, on each configured repository, through `graft api POST /repos/<repo>/labels`.
 3. **Label guide**, when run from a clone of a configured repository: writes `docs/agents/triage-labels.md` if absent, and adds a `### Triage labels` pointer under `## Agent skills` in `CLAUDE.md` (else `AGENTS.md`), once. An existing guide is never rewritten; one that does not name `q:intake` is reported.
 4. **Human steps**, printed: create and install the GitHub Apps (`graft setup app`), name the App in `forest.json` (each project's `app`, or `cambium.graft.app`, `cambium.graft.botLogin` and `cambium.worker.graftApp` for every repository), start the services, optionally set up mycelium (a project's `mycelium` subsection, credentials in `~/.oakgreen/env`).

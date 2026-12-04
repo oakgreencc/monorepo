@@ -22,7 +22,7 @@ import { dispatch, lostLeaseOf, nodeOf, openBlockers } from './graphs/dispatch.m
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { byPriorityThenAge, move, Q, RUNNING, WAIT, WHY } from './labels.mjs'
 import { newMarker, withHistory } from './marker.mjs'
-import { botLoginOf } from './config.mjs'
+import { projectOf, settingsOf } from './config.mjs'
 import { humanReplies, replyAuthor, stateSince } from './human-reply.mjs'
 import { each, eachWorker, staleLeases } from './tick-ctx.mjs'
 import { markerTrace, turnTracer } from './tracing.mjs'
@@ -75,7 +75,7 @@ async function releaseWorker(deps, s) {
   const w = deps.store.worker(s.slug, s.number)
   if (!w) return
   deps.store.removeWorker(s.slug, s.number)
-  const repo = deps.config.repos.find((r) => r.slug === s.slug)
+  const repo = projectOf(deps.config, s.slug)
   if (!repo) return
   const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch, readOnly: true })
   if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: s.slug, issue: s.number })
@@ -230,7 +230,7 @@ const unblockedSince = (blockers, since) =>
 function replied(deps, slug, issue) {
   const m = issue.stateComment?.marker
   if (!(m?.graph === dispatch.name && (m.node === 'deferred' || m.node === 'blocked'))) return false
-  return humanReplies(issue, { since: stateSince(m), botLogin: botLoginOf(deps.config, slug) }).length > 0
+  return humanReplies(issue, { since: stateSince(m), botLogin: settingsOf(deps.config, slug).botLogin }).length > 0
 }
 
 /**
@@ -243,7 +243,7 @@ function replied(deps, slug, issue) {
  */
 async function wake(deps, ctx) {
   for (const [slug, snap] of ctx.snaps) {
-    const botLogin = botLoginOf(deps.config, slug)
+    const { botLogin } = settingsOf(deps.config, slug)
     await each(
       deps,
       [...snap.issues.values()].filter(

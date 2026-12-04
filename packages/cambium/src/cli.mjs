@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { configPath, loadConfig } from './config.mjs'
+import { loadConfig } from './config.mjs'
 import { collectGarbage, describe } from './gc.mjs'
 import { acquireLock, readHeartbeat, realDeps, runDaemon } from './daemon.mjs'
 import { plist, plistPath } from './launchd.mjs'
@@ -126,10 +126,11 @@ export async function main(argv, io) {
       return fail(io, `update: ${/** @type {Error} */ (err)?.message ?? err}`)
     }
   }
-  const cfgPath = configPath(flag(rest, '--config'), io.env)
+  const cfgFlag = flag(rest, '--config')
   let config
+  let cfgPath = ''
   try {
-    config = loadConfig(cfgPath, io.env)
+    ;({ path: cfgPath, config } = loadConfig(cfgFlag, io.env))
   } catch (err) {
     return fail(io, /** @type {Error} */ (err).message)
   }
@@ -148,7 +149,7 @@ export async function main(argv, io) {
         runDaemon(deps, {
           signal: io.signal,
           once: has(rest, '--once'),
-          reload: () => loadConfig(cfgPath, io.env),
+          reload: () => loadConfig(cfgFlag, io.env).config,
           env: io.env,
         }),
       )

@@ -60,6 +60,9 @@ importers:
 
   packages/canopy:
     dependencies:
+      '@oakgreencc/cambium':
+        specifier: workspace:*
+        version: link:../cambium
       '@oakgreencc/graft':
         specifier: workspace:*
         version: link:../graft

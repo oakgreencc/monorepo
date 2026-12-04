@@ -17,8 +17,8 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { ownersOf, parseCodeowners } from '../codeowners.mjs'
 import { LEGACY_PROJECT_FILE, PACKAGE_FILE, PACKAGE_KEY, PROJECT_FILE, mergeableBases } from '../config.mjs'
 import { contextOptions } from '../cli/common.mjs'
@@ -26,8 +26,8 @@ import { has, resolveContext } from '../context.mjs'
 import { findHook, hooksDir } from '../git-hooks.mjs'
 import { asApp, readAppCredentials } from '../github/app.mjs'
 import { unbootstrappedDesktop } from '../bootstrap.mjs'
-import { judgeReceipt } from '../gates/validated-base.mjs'
-import { describe, describeAll, grantsDir, listGrants } from '../maintainer.mjs'
+import { describe, describeAll, listGrants } from '../maintainer.mjs'
+import { grantsDir, inheritedInTree, judgeReceipt, mainCheckout, present } from '../worktree-state.mjs'
 import { SELF_PROTECTED } from '../protected.mjs'
 import { readRawGit, sessionFindings } from '../session-env.mjs'
 import { WITHHELD_PERMISSIONS } from './manifest.mjs'
@@ -194,34 +194,8 @@ export function permissionRuleFindings(layers) {
   )
 }
 
-/**
- * Session-scoped state graft does not read from the working tree: what older
- * graft versions and the harness it was ported from kept under `.claude/`.
- * Claude Code desktop copies a checkout's gitignored `.claude/` into each new
- * session worktree, so finding one here means it came from another tree.
- */
-export const IN_TREE_STATE = Object.freeze([
-  '.claude/maintainer-mode',
-  '.claude/maintainer-mode.log',
-  '.claude/ready-grant',
-  '.claude/ready-grant.log',
-  '.claude/ci-validated-base.json',
-])
-
-const present = (p) => {
-  try {
-    lstatSync(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
- * The main checkout of a clone, from its git common dir: the directory holding
- * `.git`, or null for a bare clone.
- */
-export const mainCheckout = (gitCommonDir) => (basename(gitCommonDir) === '.git' ? dirname(gitCommonDir) : null)
+// IN_TREE_STATE and mainCheckout: worktree-state.mjs, re-exported for callers of doctor.
+export { IN_TREE_STATE, mainCheckout } from '../worktree-state.mjs'
 
 /**
  * Inherited and orphaned graft state in this worktree and its clone, plus
@@ -240,7 +214,7 @@ export const mainCheckout = (gitCommonDir) => (basename(gitCommonDir) === '.git'
  */
 export function stateFindings({ root, gitDir, gitCommonDir, now = Date.now() }) {
   const out = []
-  const inTree = IN_TREE_STATE.filter((p) => present(join(root, p)))
+  const inTree = inheritedInTree(root)
   if (inTree.length)
     out.push(
       warn(

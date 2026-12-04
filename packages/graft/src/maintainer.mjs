@@ -81,9 +81,8 @@ export const MAX_HOURS = 24
 /** How long a lapsed grant stays on disk, still reading as expired to its session. */
 const PRUNE_AFTER_MS = 24 * 3600_000
 
-/** The grants directory for a clone, from its `git rev-parse --git-common-dir`. */
-export const grantsDir = (gitCommonDir) => join(gitCommonDir, 'graft', 'maintainer')
-export const logPath = (gitCommonDir) => join(gitCommonDir, 'graft', 'maintainer.log')
+// Where grants live, for a clone's common git dir: worktree-state.mjs.
+export { grantsDir, grantsLogPath as logPath } from './worktree-state.mjs'
 
 /** The one-slot grant file every version before per-session grants wrote, beside the directory. */
 const legacyPath = (dir) => `${dir}.json`

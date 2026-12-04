@@ -11,7 +11,7 @@
  * `rescue`) keeps Schedule and Sweep off it meanwhile, and the verdict is acted on only while the item is still
  * stuck.
  */
-import { capsFor } from '../config.mjs'
+import { projectOf, settingsOf } from '../config.mjs'
 import { z } from 'zod'
 import { advance, defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
 import { withAskLabels } from '../ask.mjs'
@@ -216,7 +216,7 @@ const startRescue = defineNode({
     const { slug, number } = ctx.subject
     const issue = issueOf(ctx)
     const stuck = stuckOf(ctx)
-    const repo = config.repos.find((r) => r.slug === slug)
+    const repo = projectOf(config, slug)
     if (!repo) throw new Error(`${slug} is not in the config`)
     const previous = rescuesOf(store, slug, number, ctx.tick.now).length
     const { maxRescues } = config.rescue
@@ -228,7 +228,7 @@ const startRescue = defineNode({
       }
     recordRescue(store, slug, number, ctx.tick.now)
     recordSymptoms(store, stuck)
-    const caps = capsFor(config, slug, 'rescue')
+    const caps = { ...config.phases.rescue, ...repo.phases.rescue }
     const pr = ctx.subject.pr ?? (stuck.pr ? (ctx.subject.snap?.prs.find((p) => p.number === stuck.pr) ?? null) : null)
     /** @type {import('../workers.mjs').Started} */
     let s
@@ -302,7 +302,7 @@ const diagnosing = defineWait({
     const { slug, number, snap, issue, reaped, stuck } = ctx.subject
     const w = store.worker(slug, number)
     if (w?.phase !== 'rescue') return { ready: true, output: { exit: 'lost' } }
-    const caps = capsFor(config, slug, 'rescue')
+    const caps = settingsOf(config, slug).phases.rescue
     if (
       !reaped?.has(w.pid) &&
       stopOverdue({ procs, store, log: ctx.log }, w, caps.wallClockMinutes, ctx.tick.now) !== 'gone'

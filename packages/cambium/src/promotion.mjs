@@ -15,6 +15,7 @@
  *   that fails leaves `q:promote` on. Checked on ticks that read the comparison (`release.fresh`), so at most
  *   every `release.readEveryMinutes`. The PR's merge commit is kept in the store (`promote.merge:<repo>#<pr>`).
  */
+import { projectOf } from './config.mjs'
 import { key, setLabels } from './issue-state.mjs'
 import { move, Q } from './labels.mjs'
 import { each } from './tick-ctx.mjs'
@@ -120,7 +121,9 @@ export async function trackPromotion(deps, ctx) {
   for (const [slug, snap] of ctx.snaps) {
     const moves = promotionMoves(snap)
     const { label } = moves
-    const signal = deps.config.repos.find((r) => r.slug === slug)?.release.signal ?? 'merged'
+    const repo = projectOf(deps.config, slug)
+    if (!repo) continue
+    const signal = repo.release.signal
     const unlabel = signal === 'merged' ? moves.unlabel : await deployed(deps, slug, snap, moves.unlabel, signal)
     const to = snap.release?.to
     await each(

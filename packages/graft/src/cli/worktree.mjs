@@ -23,6 +23,7 @@ import { syncMain } from '../hooks/sync-worktree.mjs'
 import { dirtyPaths } from '../publish/publish.mjs'
 import { localOnly, onGitHub, statusLines, verdict } from '../status.mjs'
 import { rewind, tidy } from '../worktree.mjs'
+import { isLinkedWorktree } from '../worktree-state.mjs'
 import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
 
 const USAGE =
@@ -46,8 +47,7 @@ export async function run(argv, { client: given, say = console.log } = {}) {
   const ctx = contextFrom(argv, { client: given ?? null })
   const { git } = ctx
   const root = /** @type {string} */ (ctx.root)
-  const dirs = git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).trim().split('\n')
-  if (dirs[0] === dirs[1])
+  if (!isLinkedWorktree(git))
     throw new PublishError(`${root} is the main checkout, not a linked worktree: nothing to finish.`)
 
   const { owner, repo } = ctx.repo()
@@ -125,8 +125,7 @@ export async function finishAfterMerge({
 }) {
   if (!root) return 'skipped'
   try {
-    const dirs = git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).trim().split('\n')
-    if (dirs[0] === dirs[1]) return 'skipped'
+    if (!isLinkedWorktree(git)) return 'skipped'
     if (git(['rev-parse', 'HEAD']).trim() !== headSha) return 'skipped'
   } catch {
     return 'skipped'

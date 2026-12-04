@@ -27,7 +27,11 @@
   "exports": {
     "./graph": "./src/graph/index.mjs",
     "./graph/langgraph": "./src/graph/langgraph.mjs",
-    "./package.json": "./package.json"
+    "./labels": "./src/labels.mjs",
+    "./layout": "./src/layout.mjs",
+    "./marker": "./src/marker.mjs",
+    "./package.json": "./package.json",
+    "./queue-view": "./src/queue-view.mjs"
   },
   "files": [
     "bin/",
