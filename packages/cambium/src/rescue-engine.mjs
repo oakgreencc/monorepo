@@ -9,14 +9,12 @@
  *   and start each at `start-rescue`: those over `rescue.maxRescues` go to a human whatever the cap, the rest up to
  *   the free rescue slots, oldest issue first.
  */
-import { projectOf } from './config.mjs'
-import { advance, END } from './graph/index.mjs'
 import { rescue } from './graphs/rescue.mjs'
 import { key, MIN } from './issue-state.mjs'
 import { findStuck, rescuesOf, stillStuck } from './phases/rescue.mjs'
 import { branchIssue } from './github.mjs'
 import { each, eachWorker } from './tick-ctx.mjs'
-import { markerTrace, turnTracer } from './tracing.mjs'
+import { driveTurn } from './turn.mjs'
 
 /**
  * @typedef {import('./tick-ctx.mjs').Deps} Deps
@@ -24,52 +22,19 @@ import { markerTrace, turnTracer } from './tracing.mjs'
  * @typedef {import('./github.mjs').Snapshot} Snapshot
  * @typedef {import('./github.mjs').PullRequest} PullRequest
  * @typedef {import('./graphs/rescue.mjs').RescueSubject} RescueSubject
- * @typedef {import('./graph/advance.mjs').Transition} Transition
  */
 
 export const PHASE = 'rescue'
 
+/** The rescue graph's worker: it runs at `diagnosing`, in a read-only checkout. */
+const RESCUE_WORKER = { node: 'diagnosing', phase: PHASE, readOnly: true }
+
 /**
- * One item's turn through the rescue graph from `at`, until it waits or ends. A node error is rethrown (the step logs
- * it); a rescue worker whose `diagnosing` was left is torn down only after the turn's writes succeeded.
+ * One item's turn through the rescue graph from `at`, through the turn driver (turn.mjs).
  * @param {Deps} deps @param {Ctx} ctx @param {RescueSubject} subject @param {{ node: string, input: unknown }} at
  */
-export async function driveRescue(deps, ctx, subject, at) {
-  const c = { ...deps, tick: ctx, subject }
-  const traced = turnTracer(deps.telemetry, subject, {
-    graph: rescue.name,
-    graphVersion: rescue.version,
-    repo: subject.slug,
-    issue: subject.number,
-    issueBody: subject.issue?.body ?? null,
-    ...markerTrace(subject.issue?.stateComment?.marker),
-  })
-  /** @type {Transition[]} */
-  const transitions = []
-  let pos = at
-  for (;;) {
-    const r = await advance(rescue, pos, c, { maxTransitions: 1, instrument: traced.instrument })
-    if (r.error) throw r.error.cause instanceof Error ? r.error.cause : r.error
-    traced.sync()
-    transitions.push(...r.transitions)
-    pos = { node: r.node, input: r.input }
-    if (r.reason !== 'limit') break
-    if (rescue.nodes.find((n) => n.name === r.node)?.kind === 'wait') break
-  }
-  if (transitions.some((t) => t.from === 'diagnosing')) await releaseWorker(deps, subject)
-  return { transitions, ended: transitions.some((t) => t.to === END), ...pos }
-}
-
-/** The rescue worker's row goes, then its read-only checkout. @param {Deps} deps @param {RescueSubject} s */
-async function releaseWorker(deps, s) {
-  const w = deps.store.worker(s.slug, s.number)
-  if (!w || w.phase !== PHASE) return
-  deps.store.removeWorker(s.slug, s.number)
-  const repo = projectOf(deps.config, s.slug)
-  if (!repo) return
-  const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch, readOnly: true })
-  if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: s.slug, issue: s.number })
-}
+export const driveRescue = (deps, ctx, subject, at) =>
+  driveTurn(rescue, { ...deps, tick: ctx, subject }, at, { worker: RESCUE_WORKER })
 
 /** Live workers per phase. @param {Deps} deps @param {string} phase */
 const live = (deps, phase) => deps.store.workers().filter((w) => w.phase === phase).length

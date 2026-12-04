@@ -13,73 +13,38 @@
  *   without a lease, by priority then age, up to `phases.dispatch.cap` counted from live triage workers, skipping
  *   one deferred until later or blocked; each starts at `start-triage`.
  *
- * A turn advances one transition at a time and stops on entering a wait, at the entry node again (only Schedule
- * admits entries), at a wait that is not ready, or at the end.
+ * A turn is turn.mjs `driveTurn`'s: it owns the stop rules and the triage worker's teardown.
  */
-import { advance } from './graph/index.mjs'
 import { isLiveDecision } from './graphs/decide.mjs'
-import { dispatch, lostLeaseOf, nodeOf, openBlockers } from './graphs/dispatch.mjs'
+import { dispatch, lostLeaseOf, openBlockers } from './graphs/dispatch.mjs'
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { byPriorityThenAge, move, Q, RUNNING, WAIT, WHY } from './labels.mjs'
 import { newMarker, withHistory } from './marker.mjs'
-import { projectOf, settingsOf } from './config.mjs'
+import { settingsOf } from './config.mjs'
 import { humanReplies, replyAuthor, stateSince } from './human-reply.mjs'
 import { each, eachWorker, staleLeases } from './tick-ctx.mjs'
-import { markerTrace, turnTracer } from './tracing.mjs'
+import { driveTurn } from './turn.mjs'
 
 /**
  * @typedef {import('./tick-ctx.mjs').Deps} Deps
  * @typedef {import('./tick-ctx.mjs').Ctx} Ctx
  * @typedef {import('./graphs/task.mjs').Subject} Subject
- * @typedef {import('./graph/advance.mjs').Transition} Transition
  */
 
 export const PHASE = 'dispatch'
 
+/** The dispatch graph's triage worker: it runs at `triaging`, in a read-only checkout. */
+const TRIAGE_WORKER = { node: 'triaging', phase: PHASE, readOnly: true }
+
 /**
- * One issue's turn through the dispatch graph from `at`. A node error is rethrown (the step logs it); a triage
- * worker whose `triaging` was left is torn down only after the turn's writes succeeded.
+ * One issue's turn through the dispatch graph from `at`, through the turn driver (turn.mjs). A new issue's
+ * cambium.issue root continues mycelium's intake span from the body, so these node and wait spans join the intake
+ * trace (tracing.mjs `issueTrace`); the marker carries it on into the task graph.
  *
  * @param {Deps} deps @param {Ctx} ctx @param {Subject} subject @param {{ node: string, input: unknown }} at
  */
-export async function driveDispatch(deps, ctx, subject, at) {
-  const c = { ...deps, tick: ctx, subject }
-  // A new issue's cambium.issue root continues mycelium's intake span from the body, so these node and wait spans
-  // join the intake trace (tracing.mjs `issueTrace`); the marker carries it on into the task graph.
-  const traced = turnTracer(deps.telemetry, subject, {
-    graph: dispatch.name,
-    graphVersion: dispatch.version,
-    repo: subject.slug,
-    issue: subject.number,
-    issueBody: subject.issue?.body ?? null,
-    ...markerTrace(subject.issue?.stateComment?.marker),
-  })
-  /** @type {Transition[]} */
-  const transitions = []
-  let pos = at
-  for (;;) {
-    const r = await advance(dispatch, pos, c, { maxTransitions: 1, instrument: traced.instrument })
-    if (r.error) throw r.error.cause instanceof Error ? r.error.cause : r.error
-    traced.sync()
-    transitions.push(...r.transitions)
-    pos = { node: r.node, input: r.input }
-    if (r.reason !== 'limit' || r.node === dispatch.entry.node) break
-    if (nodeOf(r.node).kind === 'wait') break
-  }
-  if (transitions.some((t) => t.from === 'triaging')) await releaseWorker(deps, subject)
-  return { transitions, ...pos }
-}
-
-/** The triage worker's row goes, then its read-only checkout. @param {Deps} deps @param {Subject} s */
-async function releaseWorker(deps, s) {
-  const w = deps.store.worker(s.slug, s.number)
-  if (!w) return
-  deps.store.removeWorker(s.slug, s.number)
-  const repo = projectOf(deps.config, s.slug)
-  if (!repo) return
-  const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch, readOnly: true })
-  if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: s.slug, issue: s.number })
-}
+export const driveDispatch = (deps, ctx, subject, at) =>
+  driveTurn(dispatch, { ...deps, tick: ctx, subject }, at, { worker: TRIAGE_WORKER })
 
 /** @param {Deps} deps @param {Ctx} ctx */
 async function reconcile(deps, ctx) {
