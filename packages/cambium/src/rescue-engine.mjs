@@ -12,7 +12,7 @@
 import { rescue } from './graphs/rescue.mjs'
 import { key, MIN } from './issue-state.mjs'
 import { findStuck, rescuesOf, stillStuck } from './phases/rescue.mjs'
-import { branchIssue } from './github.mjs'
+import { branchIssue } from './snapshot.mjs'
 import { each, eachWorker } from './tick-ctx.mjs'
 import { driveTurn } from './turn.mjs'
 

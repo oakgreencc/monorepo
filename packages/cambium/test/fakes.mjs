@@ -1,40 +1,84 @@
 // @ts-check
 /**
- * Fakes for the tick: a stateful GitHub (labels, one state comment per issue
- * rendered and re-parsed through the real marker code, PRs), a clock, a
- * spawner and a process table. Not a test file.
+ * Fakes for the tick: a stateful GitHub (the raw transport under the real snapshot rules), a clock, a spawner and
+ * a process table. Not a test file.
  */
-import { resolveConfig } from '../src/config.mjs'
+import { resolveConfig, settingsOf } from '../src/config.mjs'
 import { resolveConvention } from '../src/convention.mjs'
 import { parseDecideMarker } from '../src/graphs/decide.mjs'
 import { parseAnswer } from '../src/human-reply.mjs'
 import { parseMarker } from '../src/marker.mjs'
+import { snapshotGitHub } from '../src/snapshot.mjs'
 import { openStore } from '../src/store.mjs'
 
 export const SLUG = 'o/r'
 
-/** The last comment holding a `cambium:decide` marker, as github.mjs reads it. @param {{ id?: number, body: string }[]} comments */
-const decideCommentOf = (comments) => {
-  const c = comments.findLast((x) => parseDecideMarker(x.body))
-  return c ? { id: c.id ?? 0, marker: /** @type {any} */ (parseDecideMarker(c.body)) } : null
-}
 export const T0 = Date.parse('2026-11-16T12:00:00Z')
+
+/** The login the fake writes cambium's comments as, unless the config names a `botLogin`. */
+export const BOT_LOGIN = 'cambium[bot]'
 
 /**
  * @typedef {{ number: number, title?: string, state?: 'OPEN' | 'CLOSED', createdAt?: string, body?: string,
  *   labels?: string[], comment?: { id: number, body: string } | null,
  *   blockedBy?: import('../src/github.mjs').Blocker[], comments?: import('../src/github.mjs').Comment[] }} FakeIssue
- *   `blockedBy`: a blocker that is also an issue here reads with that issue's state. `comments`: the recent comments
- *   `read` returns (the state comment is kept apart, in `comment`).
- * @typedef {Partial<import('../src/github.mjs').PullRequest> & { number: number, closes: number[], behind?: number }} FakePr
+ *   `blockedBy`: a blocker that is also an issue here reads with that issue's state, as on GitHub. `comment`: the
+ *   state comment, written by the bot; `comments`: the other comments (the newest 20 are the issue's recent ones).
+ * @typedef {Partial<import('../src/github.mjs').PullRequest> & { number: number, closes?: number[], behind?: number,
+ *   labels?: string[], approved?: boolean, body?: string, comment?: { id: number, body: string } | null,
+ *   comments?: import('../src/github.mjs').Comment[] }} FakePr
  *   `behind`: commits of its base the head lacks (`behindBase`); `updatePull` zeroes it and moves the head.
+ *   `labels`, `comment` (its state comment), `comments`: a PR is an issue too. `approved`: one approving review
+ *   (`approvals` counts them).
  */
 
-/** cambium's PRs: an `agent/` branch. @param {{ branch: string }} p */
-const isAgent = (p) => p.branch.startsWith('agent/')
+/** A connection of GraphQL nodes. @template T @param {T[]} nodes */
+const conn = (nodes) => ({ nodes })
 
-/** @param {{ issues?: FakeIssue[], prs?: FakePr[] }} [seed] */
-export function fakeGitHub({ issues = [], prs = [] } = {}) {
+/** A requested code-owner reviewer as GitHub names it, from the name the snapshot gives it. @param {string} name */
+const reviewerNode = (name) => ({
+  asCodeOwner: true,
+  requestedReviewer: name.startsWith('@')
+    ? { __typename: 'User', login: name.slice(1) }
+    : name.startsWith('team ')
+      ? { __typename: 'Team', slug: name.slice(5) }
+      : null,
+})
+
+/**
+ * A base-branch history node (base-health.mjs): `run` is the `check` run's [status, conclusion] in a suite for
+ * `branch`, or null for none.
+ * @param {string} oid @param {[string, string | null] | null} run @param {number} [pr] @param {string} [branch]
+ */
+export const baseCommit = (oid, run, pr = 0, branch = 'main') => ({
+  oid,
+  messageHeadline: `merge ${oid}`,
+  associatedPullRequests: conn(pr ? [{ number: pr }] : []),
+  checkSuites: conn(
+    run
+      ? [
+          {
+            branch: { name: branch },
+            checkRuns: conn([{ status: run[0], conclusion: run[1], detailsUrl: `https://ci/${oid}` }]),
+          },
+        ]
+      : [],
+  ),
+})
+
+/**
+ * The complete in-memory GitHub: a {@link import('../src/github.mjs').RawGitHub} over stored issues, PRs, refs and
+ * runs, behind the same snapshot rules as prod (snapshot.mjs `snapshotGitHub`). Reads return everything stored as
+ * raw GraphQL nodes; which of it the snapshot keeps is snapshot.mjs's to say. State comments are rendered and
+ * re-parsed through the real marker code.
+ * @param {{ issues?: FakeIssue[], prs?: FakePr[], config?: import('../src/config.mjs').Config }} [seed]
+ */
+export function fakeGitHub({
+  issues = [],
+  prs = [],
+  config = resolveConfig({ repos: [{ slug: SLUG, path: '/repo' }] }),
+} = {}) {
+  const botLogin = settingsOf(config, SLUG).botLogin ?? BOT_LOGIN
   /** @type {Map<number, Required<FakeIssue>>} */
   const store = new Map()
   for (const i of issues)
@@ -49,10 +93,10 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
       comments: [],
       ...i,
     })
-  /** @type {import('../src/github.mjs').PullRequest[]} */
-  const pulls = prs.map((p) => ({
+  /** @param {FakePr} p @returns {FakePr & import('../src/github.mjs').PullRequest} */
+  const newPull = (p) => ({
     url: `https://github.com/${SLUG}/pull/${p.number}`,
-    branch: `agent/issue-${p.closes[0]}`,
+    branch: `agent/issue-${p.closes?.[0]}`,
     state: 'OPEN',
     headSha: 'sha1aaaaaaa',
     branchExists: true,
@@ -63,23 +107,32 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
     mergeable: 'MERGEABLE',
     reviewDecision: null,
     createdAt: new Date(T0).toISOString(),
+    labels: [],
+    comment: null,
+    comments: [],
     ...p,
-  }))
+    closes: [...(p.closes ?? [])],
+  })
+  const pulls = prs.map(newPull)
   /** @type {{ op: string, args: any[] }[]} */
   const calls = []
   let nextComment = 1000
   /** When set, the next `writeState` of a `cambium:decide` marker throws it (once): a crash before the write. @type {{ decideWrite: Error | null }} */
   const crash = { decideWrite: null }
-  /** The time new comments are created at (tests that post comments set it to their clock). */
+  /** The time new comments and PRs are created at (tests that post comments set it to their clock). */
   const commentClock = { now: () => T0 }
   /** cambium's own comments: a decide marker is a comment of its own, as on GitHub (the state comment is apart). */
-  const own = (/** @type {Required<FakeIssue>} */ i, /** @type {number | null} */ id, /** @type {string} */ body) => {
+  const own = (
+    /** @type {{ comments: import('../src/github.mjs').Comment[] }} */ i,
+    /** @type {number | null} */ id,
+    /** @type {string} */ body,
+  ) => {
     const c = i.comments.find((x) => x.id === id)
     if (c) c.body = body
     else
       i.comments.push({
         id: id ?? nextComment++,
-        author: 'cambium[bot]',
+        author: BOT_LOGIN,
         bot: true,
         createdAt: new Date(commentClock.now()).toISOString(),
         body,
@@ -87,8 +140,9 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
     return /** @type {number} */ (c?.id ?? i.comments.at(-1)?.id)
   }
   /**
-   * `missingLabels`: labels the repo lacks; adding one is refused as graft refuses it.
-   * @type {{ readError: Error | null, labelError: Error | null, hang: boolean, mergeError: Error | null, updateError: Error | null, runsError: Error | null, rulesError: Error | null, missingLabels: Set<string> }}
+   * `missingLabels`: labels the repo lacks; adding one is refused as graft refuses it. `probe`: the probe throws it.
+   * `probeErrors`: the probe requests that fail (a 502).
+   * @type {{ readError: Error | null, labelError: Error | null, hang: boolean, mergeError: Error | null, updateError: Error | null, runsError: Error | null, rulesError: Error | null, probe: Error | null, probeErrors: Set<string>, missingLabels: Set<string> }}
    */
   const faults = {
     readError: null,
@@ -98,84 +152,259 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
     updateError: null,
     runsError: null,
     rulesError: null,
+    probe: null,
+    probeErrors: new Set(),
     missingLabels: new Set(),
   }
   /**
-   * The base's health `read` reports (base-health.mjs), or null for none; `repairs` is filled from the open
-   * issues labelled `red-base`, as the real query does.
-   * `rateLimit`: the GraphQL budget `read` reports, or null.
-   * @type {{ base: Omit<import("../src/base-health.mjs").BaseHealth, "repairs"> | null, rateLimit: { cost: number, remaining: number, resetAt: string } | null }}
+   * `history`: the base branch's commits, newest first, as GraphQL history nodes ({@link baseCommit}); null: the
+   * base has none to read. `rateLimit`: the GraphQL budget the snapshot answer reports, or null.
+   * @type {{ history: any[] | null, rateLimit: { cost: number, remaining: number, resetAt: string } | null }}
    */
-  const health = { base: null, rateLimit: null }
+  const health = { history: null, rateLimit: null }
+  /**
+   * The comparison of the promotion branches: how far `to` is behind `from` (null: `to` does not exist), and the
+   * PRs merged into `from` on the commits between.
+   * @type {{ aheadBy: number | null, merged: { number: number, title: string }[] }}
+   */
+  const release = { aheadBy: 0, merged: [] }
   /** Workflow runs by `<workflow>@<branch>`, newest first (watch.mjs). @type {Map<string, import("../src/watch.mjs").WorkflowRun[]>} */
   const runs = new Map()
   /** Failed jobs and log by run id (watch.mjs). @type {Map<number, import("../src/watch.mjs").RunFailure>} */
   const failures = new Map()
   /** Commits by `<base>...<head>`, oldest first as GitHub's compare lists them. @type {Map<string, { sha: string, message: string }[]>} */
   const compares = new Map()
+  /** Whole compares by `<base>...<head>`, before `compares`. @type {Map<string, import("../src/github.mjs").Range>} */
+  const ranges = new Map()
   /** The rules `mergeRules` reports, by base branch; a base not here has none. @type {Map<string, import("../src/github.mjs").MergeRules>} */
   const rules = new Map()
+  /** The green commit `greenCommit` finds, by ref; a ref not here has none in reach. @type {Map<string, import("../src/github.mjs").GreenCommit>} */
+  const greens = new Map()
+  /** Branch heads by name (`branches`, `createBranch`, the head of a PR `openPull` opens). @type {Map<string, string>} */
+  const refs = new Map()
+  /** The probe requests' current ETags by name; none: the server sends no ETag, so every probe answers 200. @type {Record<string, string>} */
+  const etags = {}
+  /** The ETags each probe sent, in order. @type {Record<string, string | null>[]} */
+  const probes = []
   let nextIssue = 9000
 
-  const toIssue = (/** @type {Required<FakeIssue>} */ i) => ({
+  /** An issue or PR by number: a PR is an issue too. @param {number} n */
+  const target = (n) => store.get(n) ?? pulls.find((p) => p.number === n)
+
+  /** @param {import('../src/github.mjs').Comment} c */
+  const commentNode = (c) => ({
+    databaseId: c.id,
+    createdAt: c.createdAt,
+    body: c.body,
+    author: c.author ? { login: c.author, __typename: c.bot ? 'Bot' : 'User' } : null,
+  })
+  /** The state comment first (cambium writes it first), then the rest. @param {{ comment?: { id: number, body: string } | null, comments?: import('../src/github.mjs').Comment[] }} i */
+  const commentsOf = (i) =>
+    conn([
+      ...(i.comment
+        ? [{ databaseId: i.comment.id, body: i.comment.body, author: { login: botLogin, __typename: 'Bot' } }]
+        : []),
+      ...(i.comments ?? []).map(commentNode),
+    ])
+  const labelNodes = (/** @type {string[] | undefined} */ labels) => conn((labels ?? []).map((name) => ({ name })))
+
+  /** A stored issue → its GraphQL node (the `I` fragment). @param {Required<FakeIssue>} i */
+  const issueNode = (i) => ({
+    __typename: 'Issue',
     number: i.number,
     title: i.title,
     url: `https://github.com/${SLUG}/issues/${i.number}`,
     state: i.state,
     createdAt: i.createdAt,
+    updatedAt: null,
     body: i.body,
-    labels: [...i.labels],
-    stateComment: i.comment ? { id: i.comment.id, marker: /** @type {any} */ (parseMarker(i.comment.body)) } : null,
-    blockedBy: i.blockedBy.map((b) => {
-      const s = store.get(b.number)
-      return s ? { ...b, state: s.state, closedAt: s.state === 'CLOSED' ? b.closedAt : null } : { ...b }
-    }),
-    comments: i.comments.map((c) => ({ ...c })),
-    decideComment: decideCommentOf(i.comments),
+    labels: labelNodes(i.labels),
+    blockedBy: conn(
+      i.blockedBy.map((b) => {
+        const s = store.get(b.number)
+        return s ? { ...b, state: s.state, closedAt: s.state === 'CLOSED' ? b.closedAt : null } : { ...b }
+      }),
+    ),
+    comments: commentsOf(i),
+    recent: conn(i.comments.slice(-20).map(commentNode)),
   })
 
-  /** @type {import('../src/github.mjs').GitHub} */
-  const github = {
-    async read(slug) {
+  /** A stored PR → its GraphQL node (`PR_FIELDS` and the `P` fragment). @param {ReturnType<typeof newPull>} p */
+  const pullNode = (p) => {
+    const failing = p.failing ?? []
+    const passing = (p.checkNames ?? []).filter((n) => !failing.some((f) => f.name === n))
+    const rollup =
+      p.checks == null && !failing.length && !passing.length
+        ? null
+        : {
+            state: p.checks ?? null,
+            contexts: {
+              checkRunCountsByState: p.counts ?? [],
+              statusContextCountsByState: [],
+              nodes: [
+                ...failing.map((f) => ({
+                  __typename: 'CheckRun',
+                  name: f.name,
+                  conclusion: 'FAILURE',
+                  detailsUrl: f.url,
+                  title: f.summary,
+                })),
+                ...passing.map((name) => ({
+                  __typename: 'CheckRun',
+                  name,
+                  conclusion: 'SUCCESS',
+                  detailsUrl: null,
+                  title: '',
+                })),
+              ],
+            },
+          }
+    return {
+      __typename: 'PullRequest',
+      number: p.number,
+      url: p.url,
+      title: p.title ?? '',
+      headRefName: p.branch,
+      baseRefName: p.base ?? null,
+      state: p.state,
+      headRefOid: p.headSha,
+      isDraft: Boolean(p.draft),
+      isInMergeQueue: p.inMergeQueue,
+      body: p.body ?? '',
+      mergeable: p.mergeable,
+      mergeStateStatus: p.mergeState ?? null,
+      reviewDecision: p.reviewDecision,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt ?? null,
+      mergedAt: p.mergedAt ?? null,
+      closedAt: null,
+      additions: p.additions ?? null,
+      deletions: p.deletions ?? null,
+      changedFiles: p.files ?? null,
+      headRef: p.branchExists ? { id: `ref-${p.number}` } : null,
+      autoMergeRequest: p.autoMerge ? { enabledAt: p.autoMergeAt ?? null } : null,
+      mergeQueueEntry: p.queue ?? null,
+      latestReviews: conn(Array.from({ length: p.approvals ?? (p.approved ? 1 : 0) }, () => ({ state: 'APPROVED' }))),
+      reviewRequests: conn((p.codeOwnerRequests ?? []).map(reviewerNode)),
+      closingIssuesReferences: conn(
+        p.closes.map((n) => {
+          const i = store.get(n)
+          return i
+            ? {
+                number: n,
+                title: i.title,
+                url: `https://github.com/${SLUG}/issues/${n}`,
+                state: i.state,
+                createdAt: i.createdAt,
+                updatedAt: null,
+              }
+            : { number: n }
+        }),
+      ),
+      labels: labelNodes(p.labels),
+      comments: commentsOf(p),
+      commits: conn([{ commit: { statusCheckRollup: rollup } }]),
+    }
+  }
+
+  /** @type {import('../src/github.mjs').RawGitHub} */
+  const raw = {
+    async snapshotData(slug, plan) {
       calls.push({ op: 'read', args: [slug] })
       if (faults.hang) await new Promise(() => {})
       if (faults.readError) throw faults.readError
-      const issuesOut = new Map()
-      for (const i of store.values())
-        if (i.state === 'OPEN' && i.labels.some((l) => l.startsWith('q:'))) issuesOut.set(i.number, toIssue(i))
-      for (const p of pulls)
-        for (const n of p.closes)
-          if (store.has(n) && !issuesOut.has(n)) issuesOut.set(n, toIssue(/** @type {any} */ (store.get(n))))
-      const repairs = [...store.values()]
-        .filter((i) => i.state === 'OPEN' && i.labels.includes('red-base'))
-        .map((i) => i.number)
-      // The search the real read makes while `intake.adopt` is on: open, in no queue, no lease, oldest first.
-      const unqueued = [...store.values()]
-        .filter((i) => i.state === 'OPEN' && !issuesOut.has(i.number))
-        .filter((i) => !i.labels.some((l) => l.startsWith('q:') || l === 'running'))
-        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-        .map(toIssue)
+      const allIssues = [...store.values()].map(issueNode)
+      const allPulls = pulls.map(pullNode)
+      const from = plan.release?.from
       return {
-        issues: issuesOut,
-        unqueued,
-        prs: pulls.filter(isAgent).map((p) => ({ ...p, closes: [...p.closes], failing: [...p.failing] })),
-        // The real read keeps only `agent/*` PRs in `prs`; another open one with auto-merge armed is in `armed`.
-        armed: pulls.filter((p) => !isAgent(p) && p.state === 'OPEN' && p.autoMerge).map((p) => ({ ...p })),
-        ...(health.base ? { base: { ...health.base, suspects: [...health.base.suspects], repairs } } : {}),
-        rateLimit: health.rateLimit,
+        fresh: true,
+        data: {
+          rateLimit: health.rateLimit,
+          ...(plan.adopt ? { unqueued: conn(allIssues) } : {}),
+          repository: {
+            issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: allIssues },
+            open: conn(allPulls),
+            merged: conn(allPulls),
+            stranding: conn(allPulls),
+            ...(plan.release
+              ? {
+                  promoteRef: conn(allPulls),
+                  promoteLabelled: conn(allPulls),
+                  awaiting: conn(allIssues),
+                  toRef:
+                    release.aheadBy === null
+                      ? null
+                      : {
+                          compare: {
+                            aheadBy: release.aheadBy,
+                            commits: conn(
+                              release.merged.map((m) => ({
+                                associatedPullRequests: conn([{ ...m, baseRefName: from, state: 'MERGED' }]),
+                              })),
+                            ),
+                          },
+                        },
+                }
+              : {}),
+            ...(plan.health
+              ? {
+                  baseRef: health.history ? { target: { history: conn(health.history) } } : null,
+                  repairs: conn(allIssues),
+                }
+              : {}),
+          },
+        },
       }
+    },
+    async issueData(slug, numbers) {
+      calls.push({ op: 'readIssues', args: [slug, [...numbers]] })
+      /** @type {Record<string, any>} */
+      const repository = {}
+      for (const n of numbers) {
+        const i = store.get(n)
+        if (i) repository[`i${n}`] = issueNode(i)
+        else if (pulls.some((p) => p.number === n)) repository[`i${n}`] = { __typename: 'PullRequest' }
+      }
+      return { repository }
+    },
+    async closedPullData(slug) {
+      calls.push({ op: 'closedPulls', args: [slug] })
+      return pulls.map(pullNode)
+    },
+    async probe(_slug, sent) {
+      probes.push({ ...sent })
+      if (faults.probe) throw faults.probe
+      const names = Object.keys(etags)
+      // No ETags: every request answers 200, so every probe says changed.
+      if (!names.length) return { changed: true, etags: {}, errors: [] }
+      /** @type {import('../src/github.mjs').Probe} */
+      const out = { changed: false, etags: {}, errors: [] }
+      for (const name of names) {
+        if (faults.probeErrors.has(name)) {
+          out.changed = true
+          out.etags[name] = null
+          out.errors.push(`${name}: 502`)
+        } else {
+          if (sent[name] !== etags[name]) out.changed = true
+          out.etags[name] = etags[name]
+        }
+      }
+      return out
     },
     async label(slug, number, { add, remove }) {
       calls.push({ op: 'label', args: [slug, number, { add, remove }] })
       if (faults.labelError) throw faults.labelError
       const missing = add.find((l) => faults.missingLabels.has(l))
       if (missing) throw new Error(`graft issue exited 1: refusing: label '${missing}' does not exist in ${slug}`)
-      const i = /** @type {Required<FakeIssue>} */ (store.get(number))
+      const i = /** @type {{ labels: string[] }} */ (target(number))
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !i.labels.includes(l))]
     },
     async writeState(slug, number, commentId, body) {
       calls.push({ op: 'writeState', args: [slug, number, commentId, body] })
-      const i = /** @type {Required<FakeIssue>} */ (store.get(number))
+      const i =
+        /** @type {{ comment: { id: number, body: string } | null, comments: import('../src/github.mjs').Comment[] }} */ (
+          target(number)
+        )
       // A decide marker or an answer is an ordinary comment of cambium's, not the state comment.
       if (parseDecideMarker(body) || parseAnswer(body)) {
         if (commentId && !i.comments.some((c) => c.id === commentId)) throw new Error(`no comment ${commentId}`)
@@ -221,12 +450,65 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
     },
     async deleteBranch(slug, branch) {
       calls.push({ op: 'deleteBranch', args: [slug, branch] })
+      refs.delete(branch)
       for (const p of pulls) if (p.branch === branch) p.branchExists = false
+    },
+    async openPull(slug, { head, base, title, body }) {
+      calls.push({ op: 'openPull', args: [slug, { head, base, title, body }] })
+      const number = Math.max(499, ...pulls.map((p) => p.number)) + 1
+      pulls.push(
+        newPull({
+          number,
+          branch: head,
+          base,
+          title,
+          body,
+          headSha: refs.get(head) ?? null,
+          autoMerge: false,
+          checks: null,
+          createdAt: new Date(commentClock.now()).toISOString(),
+        }),
+      )
+      return { number, url: `https://github.com/${slug}/pull/${number}` }
+    },
+    async editPull(slug, number, { title, body }) {
+      calls.push({ op: 'editPull', args: [slug, number, { title, body }] })
+      const p = pulls.find((x) => x.number === number)
+      if (p) Object.assign(p, { title, body })
     },
     async closePull(slug, number, comment) {
       calls.push({ op: 'closePull', args: [slug, number, comment] })
       const p = pulls.find((x) => x.number === number)
-      if (p) p.state = 'CLOSED'
+      if (!p) return
+      own(/** @type {any} */ (p), null, comment)
+      p.state = 'CLOSED'
+    },
+    async greenCommit(slug, ref, check, depth) {
+      calls.push({ op: 'greenCommit', args: [slug, ref, check, depth] })
+      const g = greens.get(ref)
+      return g ? { ...g } : null
+    },
+    async compareRange(slug, base, head) {
+      calls.push({ op: 'compareRange', args: [slug, base, head] })
+      const range = ranges.get(`${base}...${head}`)
+      if (range) return structuredClone(range)
+      const commits = compares.get(`${base}...${head}`)
+      if (!commits) throw new Error(`no compare ${base}...${head}`)
+      return {
+        status: 'ahead',
+        aheadBy: commits.length,
+        behindBy: 0,
+        files: 0,
+        commits: commits.map((c) => ({ ...c, parents: [] })),
+      }
+    },
+    async branches(slug, prefix) {
+      calls.push({ op: 'branches', args: [slug, prefix] })
+      return [...refs.keys()].filter((b) => b.startsWith(prefix))
+    },
+    async createBranch(slug, name, sha) {
+      calls.push({ op: 'createBranch', args: [slug, name, sha] })
+      refs.set(name, sha)
     },
     async mergePull(slug, number) {
       calls.push({ op: 'mergePull', args: [slug, number] })
@@ -243,18 +525,6 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
       if (!f) throw new Error(`no jobs for run ${runId}`)
       return f
     },
-    async compareRange(slug, base, head) {
-      calls.push({ op: 'compareRange', args: [slug, base, head] })
-      const commits = compares.get(`${base}...${head}`)
-      if (!commits) throw new Error(`no compare ${base}...${head}`)
-      return {
-        status: 'ahead',
-        aheadBy: commits.length,
-        behindBy: 0,
-        files: 0,
-        commits: commits.map((c) => ({ ...c, parents: [] })),
-      }
-    },
     async mergeRules(slug, base) {
       calls.push({ op: 'mergeRules', args: [slug, base] })
       if (faults.rulesError) throw faults.rulesError
@@ -267,13 +537,13 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
     },
     async behindBase(slug, number) {
       calls.push({ op: 'behindBase', args: [slug, number] })
-      const p = /** @type {any} */ (pulls.find((x) => x.number === number))
+      const p = pulls.find((x) => x.number === number)
       return { behind: p?.behind ?? 0, base: 'develop' }
     },
     async updatePull(slug, number) {
       calls.push({ op: 'updatePull', args: [slug, number] })
       if (faults.updateError) throw faults.updateError
-      const p = /** @type {any} */ (pulls.find((x) => x.number === number))
+      const p = /** @type {ReturnType<typeof newPull>} */ (pulls.find((x) => x.number === number))
       Object.assign(p, { behind: 0, headSha: `${p.headSha}+base`, checks: 'PENDING' })
     },
     async addBlockedBy(slug, number, blocker) {
@@ -285,16 +555,6 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
         i.blockedBy.push({ number: blocker, state: b.state, closedAt: null })
       return { state: b.state }
     },
-    async closedPulls(slug) {
-      calls.push({ op: 'closedPulls', args: [slug] })
-      return pulls.filter((p) => p.state === 'CLOSED').map((p) => ({ ...p, closes: [...p.closes] }))
-    },
-    async readIssues(slug, numbers) {
-      calls.push({ op: 'readIssues', args: [slug, [...numbers]] })
-      const out = new Map()
-      for (const n of numbers) if (store.has(n)) out.set(n, toIssue(/** @type {any} */ (store.get(n))))
-      return out
-    },
     async linkIssue(slug, pr, issue) {
       calls.push({ op: 'linkIssue', args: [slug, pr, issue] })
       const p = pulls.find((x) => x.number === pr)
@@ -302,39 +562,31 @@ export function fakeGitHub({ issues = [], prs = [] } = {}) {
     },
   }
   return {
-    github,
+    github: snapshotGitHub(raw, config),
+    raw,
     calls,
     faults,
     crash,
     commentClock,
     health,
+    release,
     runs,
     failures,
     compares,
+    ranges,
     rules,
+    greens,
+    refs,
+    etags,
+    probes,
     pulls,
     issue: (/** @type {number} */ n) => /** @type {Required<FakeIssue>} */ (store.get(n)),
-    marker: (/** @type {number} */ n) => parseMarker(store.get(n)?.comment?.body),
+    marker: (/** @type {number} */ n) => parseMarker(target(n)?.comment?.body),
     /** @param {FakePr} p */
     addPr(p) {
-      pulls.push({
-        url: `https://github.com/${SLUG}/pull/${p.number}`,
-        branch: `agent/issue-${p.closes[0]}`,
-        state: 'OPEN',
-        headSha: 'sha1aaaaaaa',
-        branchExists: true,
-        inMergeQueue: false,
-        autoMerge: true,
-        checks: 'PENDING',
-        failing: [],
-        mergeable: 'MERGEABLE',
-        reviewDecision: null,
-        createdAt: new Date(T0).toISOString(),
-        ...p,
-      })
+      pulls.push(newPull(p))
     },
-    pr: (/** @type {number} */ n) =>
-      /** @type {import('../src/github.mjs').PullRequest} */ (pulls.find((p) => p.number === n)),
+    pr: (/** @type {number} */ n) => /** @type {ReturnType<typeof newPull>} */ (pulls.find((p) => p.number === n)),
   }
 }
 
@@ -439,7 +691,7 @@ export function harness({ issues, prs, config: raw = {}, store } = {}) {
     paths: { home: '/nonexistent-cambium-home' },
     ...raw,
   })
-  const gh = fakeGitHub({ issues, prs })
+  const gh = fakeGitHub({ issues, prs, config })
   const clock = fakeClock()
   const procs = fakeProcs()
   const spawner = fakeSpawner(procs)

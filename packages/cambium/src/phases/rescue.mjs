@@ -11,7 +11,7 @@
  */
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import { branchIssue } from '../github.mjs'
+import { branchIssue } from '../snapshot.mjs'
 import { MIN } from '../issue-state.mjs'
 import { Q, RUNNING } from '../labels.mjs'
 import { LenientAsk } from '../ask.mjs'

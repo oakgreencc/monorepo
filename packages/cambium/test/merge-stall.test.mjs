@@ -5,7 +5,8 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeRulesOf, normalize } from '../src/github.mjs'
+import { mergeRulesOf } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { stallBlockers, stallReason } from '../src/merge-stall.mjs'
 import { newMarker, renderMarker } from '../src/marker.mjs'
 import { tick } from '../src/tick.mjs'

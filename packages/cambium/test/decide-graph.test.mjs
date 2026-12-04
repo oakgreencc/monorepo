@@ -18,7 +18,7 @@ import {
   renderDecideMarker,
   startOf,
 } from '../src/graphs/decide.mjs'
-import { normalize } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { humanReplies } from '../src/human-reply.mjs'
 import { newMarker, renderMarker } from '../src/marker.mjs'
 import { tick } from '../src/tick.mjs'

@@ -3,7 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveConfig } from '../src/config.mjs'
-import { graftGitHub, normalize } from '../src/github.mjs'
+import { graftGitHub } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { promotionMoves } from '../src/promotion.mjs'
 import { tick } from '../src/tick.mjs'
 import { harness, SLUG } from './fakes.mjs'
@@ -12,10 +13,8 @@ import { harness, SLUG } from './fakes.mjs'
 const renderBack = (m) => `<!-- cambium:state ${JSON.stringify(m)} -->`
 
 /**
- * The graph engine with a develop → main repo; `release.enabled` as given. The read adds the comparison:
- * `state.merged` are the PRs on develop not yet in main.
- * `signal`: `release.signal`. `compareRange` says a run's sha contains a merge commit when `state.contains` lists
- * that `merge…run` pair.
+ * The graph engine with a develop → main repo; `release.enabled` as given. The fake's comparison
+ * (`gh.release`): `merged` are the PRs on develop not yet in main. `signal`: `release.signal`.
  * @param {{ enabled?: boolean, aheadBy?: number | null, merged?: number[], from?: string, signal?: any }} [seed]
  */
 function promoHarness({ enabled = false, aheadBy = 1, merged = [110], from = 'develop', signal = undefined } = {}) {
@@ -37,32 +36,26 @@ function promoHarness({ enabled = false, aheadBy = 1, merged = [110], from = 'de
     id: 7,
     body: renderBack({ v: 1, phase: 'task', stage: 'submitted', queued: true, attempt: 1, pr: 110, history: [] }),
   }
-  h.gh.addPr({ number: 110, closes: [11], state: 'MERGED', branch: 'agent/11-x' })
-  const state = { aheadBy, merged, contains: /** @type {string[]} */ ([]) }
-  const base = h.gh.github
-  h.deps.github = {
-    ...base,
-    async compareRange(slug, b, head) {
-      h.gh.calls.push({ op: 'compareRange', args: [slug, b, head] })
-      const status = b === head ? 'identical' : state.contains.includes(`${b}...${head}`) ? 'ahead' : 'diverged'
-      return { status, aheadBy: 0, behindBy: 0, files: 0, commits: [] }
-    },
-    async read(slug) {
-      const snap = await base.read(slug)
-      if (from === 'main') return snap
-      return {
-        ...snap,
-        release: {
-          from,
-          to: 'main',
-          aheadBy: state.aheadBy,
-          merged: state.merged.map((number) => ({ number, title: `PR ${number}` })),
-          prs: [],
-        },
-      }
-    },
-  }
-  return { ...h, state }
+  h.gh.addPr({ number: 110, closes: [11], state: 'MERGED', branch: 'agent/11-x', base: from })
+  promoted(h, { aheadBy, merged })
+  return h
+}
+
+/**
+ * Set the fake's comparison of develop and main.
+ * @param {ReturnType<typeof harness>} h @param {{ aheadBy: number | null, merged: number[] }} c
+ */
+function promoted(h, { aheadBy, merged }) {
+  h.gh.release.aheadBy = aheadBy
+  h.gh.release.merged = merged.map((number) => ({ number, title: `PR ${number}` }))
+}
+
+/**
+ * GitHub's compare of each `base...head` pair: `status`.
+ * @param {ReturnType<typeof harness>} h @param {'ahead' | 'diverged'} status @param {string[]} pairs
+ */
+function compared(h, status, ...pairs) {
+  for (const pair of pairs) h.gh.ranges.set(pair, { status, aheadBy: 0, behindBy: 0, files: 0, commits: [] })
 }
 
 test('merged into develop: the issue is closed and waits in q:promote, counted as promote', async () => {
@@ -81,8 +74,7 @@ test('merged into develop: the issue is closed and waits in q:promote, counted a
 test('promoted (no longer ahead of main): q:promote comes off, the issue stays closed', async () => {
   const h = promoHarness()
   await tick(h.deps)
-  h.state.merged = []
-  h.state.aheadBy = 0
+  promoted(h, { aheadBy: 0, merged: [] })
   await tick(h.deps)
   assert.equal(h.gh.issue(11).state, 'CLOSED')
   assert.deepEqual(h.gh.issue(11).labels, [])
@@ -96,8 +88,7 @@ test('promoted (no longer ahead of main): q:promote comes off, the issue stays c
 test('more than 100 commits ahead: an issue whose PR fell out of the comparison keeps q:promote', async () => {
   const h = promoHarness()
   await tick(h.deps)
-  h.state.merged = []
-  h.state.aheadBy = 150
+  promoted(h, { aheadBy: 150, merged: [] })
   await tick(h.deps)
   assert.deepEqual(h.gh.issue(11).labels, ['q:promote'])
 })
@@ -332,8 +323,7 @@ async function deployHarness() {
   const h = promoHarness({ signal: { workflow: 'cd.yml' } })
   await tick(h.deps)
   assert.deepEqual(h.gh.issue(11).labels, ['q:promote'])
-  h.state.merged = []
-  h.state.aheadBy = 0
+  promoted(h, { aheadBy: 0, merged: [] })
   return h
 }
 
@@ -359,7 +349,7 @@ test('workflow signal: in `to` but no run yet keeps q:promote', async () => {
 
 test('workflow signal: a failed newest run keeps q:promote, even over an older success that contains the PR', async () => {
   const h = await deployHarness()
-  h.state.contains = ['merge-110...t2', 'merge-110...t3']
+  compared(h, 'ahead', 'merge-110...t2', 'merge-110...t3')
   h.gh.runs.set('cd.yml@main', [run(3, 'failure', 't3'), run(2, 'success', 't2')])
   await tick(h.deps)
   assert.deepEqual(h.gh.issue(11).labels, ['q:promote'])
@@ -367,6 +357,7 @@ test('workflow signal: a failed newest run keeps q:promote, even over an older s
 
 test('workflow signal: a green run on a commit without the PR keeps q:promote', async () => {
   const h = await deployHarness()
+  compared(h, 'diverged', 'merge-110...t1')
   h.gh.runs.set('cd.yml@main', [run(1, 'success', 't1')])
   await tick(h.deps)
   assert.deepEqual(h.gh.issue(11).labels, ['q:promote'])
@@ -375,7 +366,7 @@ test('workflow signal: a green run on a commit without the PR keeps q:promote', 
 
 test('workflow signal: the newest run green on a commit containing the PR takes q:promote off', async () => {
   const h = await deployHarness()
-  h.state.contains = ['merge-110...t2']
+  compared(h, 'ahead', 'merge-110...t2')
   h.gh.runs.set('cd.yml@main', [run(5, 'cancelled', 't3'), run(2, 'success', 't2'), run(1, 'failure', 't1')])
   await tick(h.deps)
   assert.equal(h.gh.issue(11).state, 'CLOSED')
@@ -387,7 +378,7 @@ test('workflow signal: the newest run green on a commit containing the PR takes 
 
 test('workflow signal: a run read that fails keeps q:promote and logs', async () => {
   const h = await deployHarness()
-  h.state.contains = ['merge-110...t2']
+  compared(h, 'ahead', 'merge-110...t2')
   h.gh.runs.set('cd.yml@main', [run(2, 'success', 't2')])
   h.gh.faults.runsError = new Error('boom')
   await tick(h.deps)
@@ -400,7 +391,7 @@ test('workflow signal: a run read that fails keeps q:promote and logs', async ()
 
 test('workflow signal: still ahead of `to` keeps q:promote whatever the runs say', async () => {
   const h = promoHarness({ signal: { workflow: 'cd.yml' } })
-  h.state.contains = ['merge-110...t2']
+  compared(h, 'ahead', 'merge-110...t2')
   h.gh.runs.set('cd.yml@main', [run(2, 'success', 't2')])
   await tick(h.deps)
   await tick(h.deps)

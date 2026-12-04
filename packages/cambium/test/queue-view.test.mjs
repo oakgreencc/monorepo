@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { END } from '../src/graph/index.mjs'
-import { normalize } from '../src/github.mjs'
+import { normalize } from '../src/snapshot.mjs'
 import { markerAt, renderDecideMarker } from '../src/graphs/decide.mjs'
 import { newMarker, renderMarker } from '../src/marker.mjs'
 import { boardOf, QUEUES_VERSION, queueView, writeQueues } from '../src/queue-view.mjs'
@@ -163,6 +163,7 @@ test('boardOf: blockers, awaiting promotion, PR detail and stranded issues from 
           title: 'Gave up',
           url: 'p/30',
           headRefName: 'agent/5-x',
+          state: 'CLOSED',
           closedAt: '2026-11-03T00:00:00Z',
           closingIssuesReferences: {
             nodes: [
@@ -171,7 +172,14 @@ test('boardOf: blockers, awaiting promotion, PR detail and stranded issues from 
             ],
           },
         },
-        { number: 31, title: 'Not an agent', url: 'p/31', headRefName: 'me/x', closingIssuesReferences: { nodes: [] } },
+        {
+          number: 31,
+          title: 'Not an agent',
+          url: 'p/31',
+          headRefName: 'me/x',
+          state: 'CLOSED',
+          closingIssuesReferences: { nodes: [] },
+        },
       ],
     },
   }
