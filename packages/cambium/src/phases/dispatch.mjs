@@ -44,19 +44,25 @@ export const TriageResult = z
 /** @typedef {z.infer<typeof TriageResult>} Triage */
 
 /**
- * The JSON in a final message: its last fenced block, else the whole text, else its outermost `{…}`.
- * @param {string} text @returns {unknown} throws a SyntaxError-like Error when there is none
+ * The JSON in a final message: its last fenced block, else the whole text, else its outermost `{…}`; with the prose
+ * around it (the message minus that JSON), which a reader may fall back on for a field the JSON left out.
+ * @param {string} text @returns {{ json: unknown, prose: string }} throws a SyntaxError-like Error when there is none
  */
 function jsonIn(text) {
-  const fenced = [...text.matchAll(/```[a-zA-Z]*[ \t]*\n([\s\S]*?)```/g)].map((m) => m[1])
-  const candidates = fenced.length
-    ? [fenced[fenced.length - 1]]
-    : [text, text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)]
+  const fenced = [...text.matchAll(/```[a-zA-Z]*[ \t]*\n([\s\S]*?)```/g)]
+  const block = fenced[fenced.length - 1]
+  const braces = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+  const candidates = block
+    ? [{ body: block[1], prose: text.slice(0, block.index) + text.slice((block.index ?? 0) + block[0].length) }]
+    : [
+        { body: text, prose: '' },
+        { body: braces, prose: text.replace(braces, ' ') },
+      ]
   /** @type {unknown} */
   let last
   for (const c of candidates) {
     try {
-      return JSON.parse(c.trim())
+      return { json: JSON.parse(c.body.trim()), prose: c.prose.trim() }
     } catch (err) {
       last = err
     }
@@ -76,7 +82,7 @@ const clip = (s, n = 300) => {
  * The JSON a one-shot worker ends with, from its stdout (`claude -p --output-format stream-json`): the last `result`
  * event's `result` text, its JSON ({@link jsonIn}). Anything else is an error saying what was wrong.
  * @param {string} log the stdout log text
- * @returns {{ ok: true, json: unknown } | { ok: false, error: string }}
+ * @returns {{ ok: true, json: unknown, prose: string } | { ok: false, error: string }}
  */
 export function finalJson(log) {
   /** @type {any} */
@@ -92,10 +98,21 @@ export function finalJson(log) {
   if (typeof result.result !== 'string')
     return { ok: false, error: `the worker ended without a final message (${result.subtype ?? 'no subtype'})` }
   try {
-    return { ok: true, json: jsonIn(result.result) }
+    return { ok: true, ...jsonIn(result.result) }
   } catch (err) {
     return { ok: false, error: /** @type {Error} */ (err).message }
   }
+}
+
+/**
+ * `json` with `reason` set to `prose` when it is an object with no `reason` (or a blank one) and there is prose.
+ * @param {unknown} json @param {string} prose
+ */
+function withProseReason(json, prose) {
+  if (!prose || !json || typeof json !== 'object' || Array.isArray(json)) return json
+  const { reason } = /** @type {{ reason?: unknown }} */ (json)
+  if (reason !== undefined && (typeof reason !== 'string' || reason.trim())) return json
+  return { ...json, reason: prose }
 }
 
 /** @param {z.core.$ZodIssue} i */
@@ -103,7 +120,9 @@ export const formatZodIssue = (i) => (i.path.length ? `${i.path.join('.')}: ${i.
 
 /**
  * The triage verdict from a worker's stdout (`claude -p --output-format stream-json`): the last `result` event's
- * `result` text, its JSON, validated by {@link TriageResult}. Anything else is an error saying what was wrong.
+ * `result` text, its JSON, validated by {@link TriageResult}. A block with no `reason` takes the prose the worker wrote
+ * around it instead (workers often give the why as text, then the verdict). Anything else is an error saying what was
+ * wrong.
  *
  * @param {string} log the stdout log text
  * @param {number} issue the triaged issue, which cannot be its own duplicate
@@ -112,7 +131,7 @@ export const formatZodIssue = (i) => (i.path.length ? `${i.path.join('.')}: ${i.
 export function readTriage(log, issue) {
   const read = finalJson(log)
   if (!read.ok) return read
-  const parsed = TriageResult.safeParse(read.json)
+  const parsed = TriageResult.safeParse(withProseReason(read.json, read.prose))
   if (!parsed.success)
     return { ok: false, error: `invalid triage result: ${parsed.error.issues.map(formatZodIssue).join('; ')}` }
   if (parsed.data.verdict === 'duplicate' && parsed.data.duplicateOf === issue)

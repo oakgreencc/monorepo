@@ -569,6 +569,22 @@ test('readTriage: the last fenced block, bare JSON, and every way it can be wron
   assert.match(fail(logWith('I could not decide.')), /no JSON result in the final message/)
   assert.match(fail(logWith('{"verdict":"maybe","reason":"r"}')), /invalid triage result: verdict:/)
   assert.match(fail(logWith('{"verdict":"actionable"}')), /invalid triage result: reason:/)
+  // #210: the why as prose, then a block without `reason` — the prose is the reason.
+  assert.deepEqual(
+    readTriage(
+      logWith('Not done on main, clear spec → actionable.\n\n```json\n{ "verdict": "actionable", "title": "t" }\n```'),
+      7,
+    ),
+    { ok: true, result: { verdict: 'actionable', title: 't', reason: 'Not done on main, clear spec → actionable.' } },
+  )
+  assert.deepEqual(readTriage(logWith('Gone in abc123. {"verdict":"obsolete","reason":" "}'), 7), {
+    ok: true,
+    result: { verdict: 'obsolete', reason: 'Gone in abc123.' },
+  })
+  assert.match(
+    fail(logWith('why\n```json\n{"verdict":"actionable","reason":5}\n```')),
+    /invalid triage result: reason:/,
+  )
   assert.match(fail(logWith('{"verdict":"duplicate","duplicateOf":7,"reason":"r"}')), /cannot duplicate itself/)
   assert.deepEqual(readTriage(logWith('{"verdict":"defer","recheckHours":12,"reason":"next cd"}'), 7), {
     ok: true,
