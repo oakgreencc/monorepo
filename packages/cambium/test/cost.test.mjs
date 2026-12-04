@@ -182,48 +182,46 @@ test('config: costFlagUsd defaults to 10 and must be a number ≥ 0', () => {
   assert.throws(() => resolveConfig({ costFlagUsd: '10' }), /costFlagUsd/)
 })
 
-for (const engine of /** @type {const} */ (['legacy', 'graph'])) {
-  test(`[${engine}] a task worker's cost lands on the marker, survives a restart, and shows in the heartbeat`, async () => {
-    const h = harness({ issues: [{ number: 7, labels: ['q:task'] }], config: { engine, costFlagUsd: 5 } })
-    await tick(h.deps)
-    const w1 = /** @type {any} */ (h.deps.store.worker(SLUG, 7))
-    h.spawner.logs.set(w1.stdout, resultLog(3.5))
-    h.procs.live.delete(w1.pid)
-    await tick(h.deps) // no PR: a failed attempt, requeued
-    assert.equal(h.gh.marker(7)?.cost?.task.usd, 3.5)
-    assert.equal(h.gh.marker(7)?.attempt, 2)
+test("a task worker's cost lands on the marker, survives a restart, and shows in the heartbeat", async () => {
+  const h = harness({ issues: [{ number: 7, labels: ['q:task'] }], config: { costFlagUsd: 5 } })
+  await tick(h.deps)
+  const w1 = /** @type {any} */ (h.deps.store.worker(SLUG, 7))
+  h.spawner.logs.set(w1.stdout, resultLog(3.5))
+  h.procs.live.delete(w1.pid)
+  await tick(h.deps) // no PR: a failed attempt, requeued
+  assert.equal(h.gh.marker(7)?.cost?.task.usd, 3.5)
+  assert.equal(h.gh.marker(7)?.attempt, 2)
 
-    // A restart: a new store (SQLite gone), the marker still on GitHub.
-    h.deps.store = openStore(':memory:')
-    await tick(h.deps)
-    const w2 = /** @type {any} */ (h.deps.store.worker(SLUG, 7))
-    h.spawner.logs.set(w2.stdout, resultLog(2.5))
-    h.procs.live.delete(w2.pid)
-    const beat = await tick(h.deps)
-    const m = h.gh.marker(7)
-    assert.equal(m?.cost?.task.usd, 6)
-    assert.equal(m?.cost?.task.runs, 2)
-    assert.equal(m?.cost?.total.usd, 6)
+  // A restart: a new store (SQLite gone), the marker still on GitHub.
+  h.deps.store = openStore(':memory:')
+  await tick(h.deps)
+  const w2 = /** @type {any} */ (h.deps.store.worker(SLUG, 7))
+  h.spawner.logs.set(w2.stdout, resultLog(2.5))
+  h.procs.live.delete(w2.pid)
+  const beat = await tick(h.deps)
+  const m = h.gh.marker(7)
+  assert.equal(m?.cost?.task.usd, 6)
+  assert.equal(m?.cost?.task.runs, 2)
+  assert.equal(m?.cost?.total.usd, 6)
 
-    const [row] = beat.repos[0].cost.issues
-    assert.equal(row.number, 7)
-    assert.equal(row.cost.task.usd, 6)
-    assert.equal(row.flagged, true, 'task spend $6 > costFlagUsd $5, no merged PR')
-    assert.deepEqual(
-      beat.repos[0].cost.days.map((d) => [d.task, d.total]),
-      [[2.5, 2.5]],
-      'the ledger was lost with the store; only the run since counts',
-    )
-  })
+  const [row] = beat.repos[0].cost.issues
+  assert.equal(row.number, 7)
+  assert.equal(row.cost.task.usd, 6)
+  assert.equal(row.flagged, true, 'task spend $6 > costFlagUsd $5, no merged PR')
+  assert.deepEqual(
+    beat.repos[0].cost.days.map((d) => [d.task, d.total]),
+    [[2.5, 2.5]],
+    'the ledger was lost with the store; only the run since counts',
+  )
+})
 
-  test(`[${engine}] a killed task worker records no cost`, async () => {
-    const h = harness({ issues: [{ number: 8, labels: ['q:task'] }], config: { engine } })
-    await tick(h.deps)
-    const w = /** @type {any} */ (h.deps.store.worker(SLUG, 8))
-    h.spawner.logs.set(w.stdout, KILLED)
-    h.procs.live.delete(w.pid)
-    const beat = await tick(h.deps)
-    assert.equal(h.gh.marker(8)?.cost ?? null, null)
-    assert.deepEqual(beat.repos[0].cost, { issues: [], days: [] })
-  })
-}
+test('a killed task worker records no cost', async () => {
+  const h = harness({ issues: [{ number: 8, labels: ['q:task'] }] })
+  await tick(h.deps)
+  const w = /** @type {any} */ (h.deps.store.worker(SLUG, 8))
+  h.spawner.logs.set(w.stdout, KILLED)
+  h.procs.live.delete(w.pid)
+  const beat = await tick(h.deps)
+  assert.equal(h.gh.marker(8)?.cost ?? null, null)
+  assert.deepEqual(beat.repos[0].cost, { issues: [], days: [] })
+})

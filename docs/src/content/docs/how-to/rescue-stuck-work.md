@@ -5,21 +5,18 @@ sidebar:
   order: 9
 ---
 
-Rescue needs the graph engine.
+Rescue is off by default.
 
 1. Turn it on in the `cambium` section of `~/.oakgreen/forest.json`:
 
    ```json
    {
-     "engine": "graph",
      "phases": { "rescue": { "cap": 1 } },
      "rescue": { "causeRepo": "owner/tooling" }
    }
    ```
 
    `causeRepo` is where root-cause tickets go; leave it `null` to file them in the stuck item's own repository.
-
-2. Restart if you changed `engine`: `oakgreen restart cambium`.
 
 Every hour (`rescue.everyMinutes`) cambium looks for stuck items, starts a read-only diagnosis worker for each, carries out its plan, files root-cause tickets labelled `q:intake` and `rescue`, and leaves a report comment on the item.
 

@@ -42,33 +42,25 @@ An open issue carries at most one `q:*` label. `why:*` and `ask:*` labels leave 
 Each issue cambium touches gets one comment it owns and edits in place. The first line is a hidden marker; the rest renders it for people.
 
 ```html
-<!-- cambium:state {"v":1,"phase":"task","stage":"queued","attempt":2,"pr":120,"branch":"agent/12-fix-the-tick","host":null,"start":null,"submittedAt":"…","queued":false,"failedSha":"deadbeef…","lastFailure":"CI red on PR #120 …","history":[{"at":"…","attempt":1,"outcome":"ci-red","reason":"…","pr":120}]} -->
+<!-- cambium:state {"v":2,"graph":"task","graphVersion":2,"node":"start-worker","status":"waiting","input":null,"phase":"task","attempt":2,"pr":120,"branch":"agent/12-fix-the-tick","host":null,"start":null,"traceparent":null,"enteredAt":"…","failedSha":"deadbeef…","lastFailure":"CI red on PR #120 …","history":[{"at":"…","attempt":1,"node":"worker-running","outcome":"failed","reason":"…","pr":120}]} -->
 ```
 
-### Marker v1 (legacy engine)
-
-| Field          | Meaning                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| `v`            | `1`.                                                                                                        |
-| `phase`        | `task`, `dispatch`, …                                                                                       |
-| `stage`        | `queued` \| `running` \| `submitted` \| `human` \| `done`.                                                  |
-| `attempt`      | Attempt the next or current worker runs as, from 1.                                                         |
-| `pr`, `branch` | The agent PR and its branch.                                                                                |
-| `host`, `start`| Set while `running`.                                                                                        |
-| `submittedAt`  | When the PR was submitted.                                                                                  |
-| `failedSha`    | PR head CI was red on. The same commit is never requeued twice; a worker that does not move past it has failed. |
-| `lastFailure`  | Reason for the last failure.                                                                                |
-| `history`      | Last 20 outcomes. `log` names the worker's stdout log on the host.                                          |
-
-`--` inside the JSON is escaped so the comment cannot end early.
-
-### Marker v2 (graph engine)
-
-The graph engine writes v2 without `stage`. `node` is where the issue rests; `graph` names the graph. Further fields:
+### Marker
 
 | Field                       | Meaning                                                              |
 | --------------------------- | -------------------------------------------------------------------- |
+| `v`                         | `2`.                                                                 |
+| `graph`, `graphVersion`     | The graph the issue is in, and the version that wrote the marker.    |
+| `node`                      | Where the issue rests.                                               |
+| `status`                    | `waiting` \| `entering` (a step is running) \| `done` (the graph ended). |
+| `phase`                     | `task`, `dispatch`, `release` or `rescue`.                           |
+| `attempt`                   | Attempt the next or current worker runs as, from 1.                  |
+| `pr`, `branch`              | The agent PR and its branch.                                         |
+| `host`, `start`             | Set while `running`.                                                 |
 | `enteredAt`                 | When the issue entered its current node.                             |
+| `failedSha`                 | PR head CI was red on. The same commit is never requeued twice; a worker that does not move past it has failed. |
+| `lastFailure`               | Reason for the last failure.                                         |
+| `history`                   | Last 20 outcomes, each with the node it happened at. `log` names the worker's stdout log on the host. |
 | `reworks`                   | Reworks of the current PR.                                           |
 | `mergeRefusal`              | Last merge refusal and the head it applied to.                       |
 | `triage`                    | Title and acceptance checks from an `actionable` verdict.            |
@@ -78,13 +70,27 @@ The graph engine writes v2 without `stage`. `node` is where the issue rests; `gr
 | `ask`                       | At `to-human`: what the person is asked (`kind`, `question`, `options`, `recommendation`, `interactive`, `lens`). |
 | `traceparent`               | W3C traceparent of the issue's trace; `null` with tracing off.       |
 
+`--` inside the JSON is escaped so the comment cannot end early.
+
 At `to-human`, the comment renders the `ask` under the status line: the question, the numbered options with their tradeoffs, the recommendation, the lens, and how to answer.
 
 A marker at a node the current graph version no longer has restarts at the entry node with a `graph-changed` history entry.
 
+### Older markers
+
+Markers written by cambium's retired stage tick (`"v":1`, or v2 with a `stage`) are still read. Their `stage` maps once to a task-graph node and is not written again:
+
+| `stage`     | Node             |
+| ----------- | ---------------- |
+| `queued`    | `start-worker`   |
+| `running`   | `worker-running` |
+| `submitted` | `ci-running`     |
+| `human`     | `to-human`       |
+| `done`      | `close-out`      |
+
 ### Cost
 
-Both engines add `cost` once an issue's first worker has exited with a `result` event. It accumulates for the life of the issue; every marker write keeps it.
+cambium adds `cost` once an issue's first worker has exited with a `result` event. It accumulates for the life of the issue; every marker write keeps it.
 
 ```json
 "cost": {
@@ -110,7 +116,7 @@ A worker with no `result` event (killed, or its log truncated) adds nothing. A m
 
 ### History outcomes
 
-`submitted`, `failed`, `killed`, `lost`, `spawn-failed`, `ci-red`, `dequeued`, `stalled`, `merged`, `budget`. The graph engine also records `branch-updated`, `merge-armed`, `merge-refused`, `pr-closed`, `base-red`, `human-reply`, `rescued`, `graph-changed`.
+`submitted`, `failed`, `killed`, `lost`, `spawn-failed`, `ci-red`, `dequeued`, `stalled`, `merged`, `budget`, `branch-updated`, `merge-armed`, `merge-refused`, `pr-closed`, `base-red`, `human-reply`, `rescued`, `graph-changed`.
 
 ### Trust
 

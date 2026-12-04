@@ -5,16 +5,11 @@
  * place on every transition.
  *
  * Marker v2 names a position in a graph: `{ graph, graphVersion, node, status }`.
- * v1 markers (a `stage` in the fixed task pipeline) are still read and are
- * normalised to v2 in memory; the writer only emits v2.
- *
- * Until the graph runtime replaces the stage tick, v2 also carries the v1
- * fields the tick drives (`phase`, `stage`, `pr`, `host`, …). While `stage` is
- * present it is the tick's view and decides `node` (and `status`) on write.
+ * Markers from the retired stage tick (v1, and v2 with a `stage`) are still read: their `stage` is migrated to the
+ * task-graph node it meant ({@link migrateStage}), once, on read. The writer only emits v2, never a `stage`.
  */
 
 /**
- * @typedef {'queued' | 'running' | 'submitted' | 'human' | 'done'} Stage
  * @typedef {'waiting' | 'entering' | 'done'} Status
  * @typedef {{
  *   at: string, attempt: number, outcome: string, reason?: string, pr?: number, log?: string,
@@ -32,7 +27,6 @@
  *   enteredAt: string | null,
  *   history: HistoryEntry[],
  *   phase: 'task' | 'dispatch' | 'release' | 'rescue',
- *   stage?: Stage,
  *   pr: number | null,
  *   branch: string | null,
  *   host: string | null,
@@ -77,8 +71,8 @@ const HISTORY_KEPT = 20
 /** The task graph's entry node: where a fresh or reset task issue starts. */
 export const TASK_ENTRY = 'start-worker'
 
-/** v1 `stage` → the task-graph node it corresponds to. */
-export const STAGE_NODE = Object.freeze({
+/** A stage-tick `stage` → the task-graph node it corresponds to (read migration only). */
+const STAGE_NODE = Object.freeze({
   queued: TASK_ENTRY,
   running: 'worker-running',
   submitted: 'ci-running',
@@ -93,61 +87,68 @@ export const STAGE_NODE = Object.freeze({
  */
 const STAGE_ERA_VERSION = 0
 
-/** v2 defaults, without the stage tick's `stage`. @param {Partial<Marker>} from @returns {Marker} */
-const withDefaults = (from) =>
-  syncStage({
-    graph: 'task',
-    graphVersion: STAGE_ERA_VERSION,
-    node: TASK_ENTRY,
-    status: 'waiting',
-    input: null,
-    attempt: 1,
-    traceparent: null,
-    enteredAt: null,
-    phase: 'task',
-    pr: null,
-    branch: null,
-    host: null,
-    start: null,
-    history: [],
-    ...from,
-    v: 2,
-  })
+/** v2 defaults. @param {Partial<Marker>} from @returns {Marker} */
+const withDefaults = (from) => ({
+  graph: 'task',
+  graphVersion: STAGE_ERA_VERSION,
+  node: TASK_ENTRY,
+  status: 'waiting',
+  input: null,
+  attempt: 1,
+  traceparent: null,
+  enteredAt: null,
+  phase: 'task',
+  pr: null,
+  branch: null,
+  host: null,
+  start: null,
+  history: [],
+  ...from,
+  v: 2,
+})
 
 /**
- * A fresh marker. Unless a `node` is given it is the stage tick's: `queued`
- * at the task graph's entry.
+ * A fresh marker: at the task graph's entry unless a `node` is given.
  *
  * @param {Partial<Marker>} [from] @returns {Marker}
  */
-export const newMarker = (from = {}) => withDefaults(from.node ? from : { stage: 'queued', ...from })
+export const newMarker = (from = {}) => withDefaults(from)
 
 /**
- * While the stage tick drives the marker, `stage` decides the node: the tick
- * only ever spreads a new `stage` into the marker.
+ * One-way read migration of the retired stage tick's `stage`: it decides `node` (and `status`) and is dropped, so
+ * a marker is never written with one again.
  *
- * @param {Marker} m @returns {Marker}
+ * @param {Record<string, any>} m @returns {Record<string, any>}
  */
-function syncStage(m) {
-  if (!m.stage || !(m.stage in STAGE_NODE)) return m
-  return { ...m, node: STAGE_NODE[m.stage], status: m.stage === 'done' ? 'done' : 'waiting' }
+function migrateStage(m) {
+  if (!Object.hasOwn(m, 'stage')) return m
+  const { stage, ...rest } = m
+  if (typeof stage !== 'string' || !Object.hasOwn(STAGE_NODE, stage)) return rest
+  return {
+    ...rest,
+    node: STAGE_NODE[/** @type {keyof typeof STAGE_NODE} */ (stage)],
+    status: stage === 'done' ? 'done' : 'waiting',
+  }
 }
 
 /**
- * A v1 marker as v2: stage → node, phase → graph, `start` → `enteredAt`. The
- * v1 fields stay, so the stage tick keeps working on the result.
+ * A v1 marker as v2: stage → node, phase → graph, `start` → `enteredAt`. A v1 marker with no `stage` was queued.
  *
  * @param {Record<string, any>} v1 @returns {Marker}
  */
 export function migrateV1(v1) {
-  return withDefaults({
-    stage: 'queued',
-    ...v1,
-    graph: v1.phase ?? 'task',
-    graphVersion: STAGE_ERA_VERSION,
-    enteredAt: v1.start ?? null,
-    history: Array.isArray(v1.history) ? v1.history : [],
-  })
+  return withDefaults(
+    /** @type {Partial<Marker>} */ (
+      migrateStage({
+        stage: 'queued',
+        ...v1,
+        graph: v1.phase ?? 'task',
+        graphVersion: STAGE_ERA_VERSION,
+        enteredAt: v1.start ?? null,
+        history: Array.isArray(v1.history) ? v1.history : [],
+      })
+    ),
+  )
 }
 
 /** @param {string | null | undefined} body @returns {Marker | null} */
@@ -157,7 +158,7 @@ export function parseMarker(body) {
   try {
     const parsed = JSON.parse(m[1])
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    if (parsed.v === 2) return withDefaults(parsed)
+    if (parsed.v === 2) return withDefaults(/** @type {Partial<Marker>} */ (migrateStage(parsed)))
     if (parsed.v === 1 || parsed.v === undefined) return migrateV1(parsed)
     return null
   } catch {
@@ -184,7 +185,7 @@ export const withHistory = (marker, entry) => ({
  * @param {{ maxAttempts?: number }} [opts]
  */
 export function renderMarker(input, { maxAttempts } = {}) {
-  const marker = withDefaults(input)
+  const marker = withDefaults(/** @type {Partial<Marker>} */ (migrateStage(input)))
   const json = JSON.stringify(marker).replace(/--/g, '-\\u002d')
   const of = maxAttempts ? `/${maxAttempts}` : ''
   const lines = [

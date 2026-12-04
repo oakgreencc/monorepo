@@ -9,7 +9,7 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 
 - `version` changes only on an incompatible change. Current: `1`.
 - Times are ISO 8601 UTC strings. Durations are milliseconds.
-- `engine`, `graphs`, `costFlagUsd`, `repos[].cost`, `repos[].watch`, `repos[].stalls`, `repos[].rateLimit`, `repos[].stall` and `repos[].read` were added within version 1; older heartbeats lack them.
+- `graphs`, `costFlagUsd`, `repos[].cost`, `repos[].watch`, `repos[].stalls`, `repos[].rateLimit`, `repos[].stall` and `repos[].read` were added within version 1; older heartbeats lack them. `engine` was dropped when the graphs became cambium's only engine; older heartbeats may still carry it.
 
 ## Top level
 
@@ -27,7 +27,6 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 | `repos`   | array  | Per repo: `{ slug, ok, error, read, counts, base, watch, stalls, rateLimit, cost, stall }`; `read` is `{ kind: "probe", why: null }` when every probe request answered 304 and the last snapshot was reused, `{ kind: "full", why }` otherwise, `why` being `first`, `config`, `due` (every [`fullReadEvery`](/reference/cambium/configuration/#top-level) ticks), `pending` (an open PR's checks are settling), `changed` (a probe request answered 200), `probe-failed` (a probe request failed) or `always` (no probe), and `null` when the repo was not read; `counts` is `null` when the read failed or was paused; `rateLimit` is `{ cost, remaining, resetAt }`, the GraphQL budget after the last full read, with `cost` that of a full read (reads pause until `resetAt` once fewer than five reads' worth is left); `base` is red-base state; `watch` is one `{ workflow, branch, state, run, issue, checkedAt, error }` per [watched workflow](/reference/cambium/configuration/#watched-workflows), `state` being `green`, `red` or `unknown`; `stalls` is one `{ number, url, title, branch, base, armedAt, since, minutes, reason }` per [stalled](/reference/cambium/graphs/#stalled-merges) PR that is not an agent's; `cost` is below; `stall` is the [stall fallback](/reference/cambium/graphs/#stall)'s last check, `{ checkedAt, starved, loops, labeled }`: `starved` is `null` or `{ since, parked, lastMergeAt }`, `loops` lists each cycle or chain found as `{ key, kind, members, end }` (`kind` `cycle` or `human`), and `labeled` the issues it put the `stall` label on. |
 | `workers` | array  | Tracked workers (below).                                                |
 | `events`  | array  | Last 100 log lines, oldest first: `{ at, level, msg, repo?, issue? }`; `level` is `info` \| `warn` \| `error`. |
-| `engine`  | string | `legacy` \| `graph`.                                                    |
 | `graphs`  | array  | Every graph cambium defines, as `describeGraph()` returns it.           |
 | `costFlagUsd` | number | `config.costFlagUsd`.                                               |
 

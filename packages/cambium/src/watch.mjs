@@ -65,7 +65,7 @@ function load(store, key) {
   }
 }
 
-/** Every repo's watch verdicts, as the heartbeat shows them. @param {import('./tick.mjs').Deps} deps @param {string} slug */
+/** Every repo's watch verdicts, as the heartbeat shows them. @param {import('./tick-ctx.mjs').Deps} deps @param {string} slug */
 export function watchStates(deps, slug) {
   const repo = deps.config.repos.find((r) => r.slug === slug)
   return (repo?.watch ?? []).map(
@@ -179,7 +179,7 @@ export function agentBody(s, { failure, lastGreen, suspects }) {
 
 /**
  * What the agent issue tells its worker, read best effort: a failed read leaves its part out.
- * @param {import('./tick.mjs').Deps} deps @param {string} slug @param {WorkflowRun} red @param {WorkflowRun[]} runs
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {string} slug @param {WorkflowRun} red @param {WorkflowRun[]} runs
  * @returns {Promise<RedContext>}
  */
 async function redContext(deps, slug, red, runs) {
@@ -211,7 +211,7 @@ async function redContext(deps, slug, red, runs) {
 
 /**
  * The watch step: due every `watchEveryMinutes` per repo, then each pair is read and compared.
- * @param {import('./tick.mjs').Deps} deps @param {import('./tick.mjs').Ctx} ctx
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx
  */
 export async function watchWorkflows(deps, ctx) {
   const every = deps.config.watchEveryMinutes
@@ -226,7 +226,7 @@ export async function watchWorkflows(deps, ctx) {
 }
 
 /**
- * @param {import('./tick.mjs').Deps} deps @param {import('./tick.mjs').Ctx} ctx @param {string} slug
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx @param {string} slug
  * @param {import('./config.mjs').Watch} w
  */
 async function checkOne(deps, ctx, slug, w) {
@@ -300,7 +300,7 @@ async function checkOne(deps, ctx, slug, w) {
 /**
  * One issue for a red pair, with `labels` and {@link WATCH_LABEL}; with `labels` alone when the repo has no such
  * label. null when neither works (logged), so the next due check tries again.
- * @param {import('./tick.mjs').Deps} deps @param {string} slug @param {WatchState} s
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {string} slug @param {WatchState} s
  * @param {{ body: string, labels: string[] }} spec
  */
 async function openIssue(deps, slug, s, { body, labels }) {

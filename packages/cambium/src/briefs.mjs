@@ -302,3 +302,17 @@ export function syncBriefs({ dir, fs = realBriefFs, config, snaps }) {
   }
   return { written, removed }
 }
+
+// ---- The tick's Briefs step
+
+/**
+ * Session briefs (briefs.mjs) for the `q:human` items worth an interactive session, from this tick's snapshots.
+ * Local files only; runs while paused too, since it changes nothing on GitHub.
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx
+ */
+export async function briefsStep(deps, ctx) {
+  if (!deps.briefs) return
+  const { written, removed } = syncBriefs({ ...deps.briefs, config: deps.config, snaps: ctx.snaps })
+  for (const p of written) deps.log('info', `session brief written: ${p}`)
+  for (const p of removed) deps.log('info', `session brief removed: ${p}`)
+}

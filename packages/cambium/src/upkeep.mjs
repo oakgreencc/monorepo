@@ -21,11 +21,11 @@ import { MIN } from './issue-state.mjs'
 import { RUNNING } from './labels.mjs'
 import { rescueStep } from './rescue-engine.mjs'
 import { stall } from './stall.mjs'
-import { each } from './tick.mjs'
+import { each } from './tick-ctx.mjs'
 
 /**
- * @typedef {import('./tick.mjs').Deps} Deps
- * @typedef {import('./tick.mjs').Ctx} Ctx
+ * @typedef {import('./tick-ctx.mjs').Deps} Deps
+ * @typedef {import('./tick-ctx.mjs').Ctx} Ctx
  * @typedef {import('./github.mjs').PullRequest} PullRequest
  * @typedef {import('./github.mjs').Issue} Issue
  * @typedef {import('./github.mjs').Snapshot} Snapshot

@@ -1,5 +1,5 @@
 // @ts-check
-/** The release-prepare and release-promote graphs, driven by the tick's Release step on `engine: "graph"`. */
+/** The release-prepare and release-promote graphs, driven by the tick's Release step. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -31,7 +31,7 @@ const RELEASE = { enabled: true, time: '00:00', from: 'develop', to: 'main' }
  */
 
 /**
- * The harness on `engine: "graph"` with one repo whose release is on, and a GitHub that also knows the promotion
+ * The harness with one repo whose release is on, and a GitHub that also knows the promotion
  * state: `aheadBy`, the merged PRs, and promotion PRs (whose state comment goes through the real marker code).
  * The cut: `green` (the green commit `greenCommit` answers, or null), `diverged` (`to` diverged from the cut,
  * with `toFiles` files of content), and the release branches that exist.
@@ -50,7 +50,7 @@ function promoHarness({
   branches = [],
 } = {}) {
   const h = harness({
-    config: { engine: 'graph', repos: [{ slug: SLUG, path: '/repo', release: { ...RELEASE, ...release } }] },
+    config: { repos: [{ slug: SLUG, path: '/repo', release: { ...RELEASE, ...release } }] },
   })
   const state = {
     aheadBy,
@@ -614,13 +614,6 @@ test('run release-promote: merges the approved q:promote PR, reports one not rea
   const bad = await runIssue(h.deps, { graph: 'release-promote', slug: SLUG, number: 9, out: () => {} })
   assert.equal(bad.ok, false)
   assert.match(bad.error ?? '', /#9 is not a promotion PR/)
-})
-
-test('legacy engine keeps the release stub: no promotion PR is touched', async () => {
-  const h = promoHarness({ aheadBy: 4, prs: [{ number: 48, labels: ['q:promote'], approved: true }] })
-  h.deps.config.engine = 'legacy'
-  await tick(h.deps)
-  assert.deepEqual(h.ops(), [])
 })
 
 // ---- The GitHub seam

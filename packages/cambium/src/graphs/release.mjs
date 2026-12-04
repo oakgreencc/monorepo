@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Release as two graphs (`engine: "graph"`), replacing the `phases/release.mjs` stub there. Their subject is the
+ * Release as two graphs. Their subject is the
  * repo's promotion PR, `release.from` → `release.to` (e.g. `develop` → `main`), and the marker (v2) is cambium's
  * state comment on that PR, written through the same path as an issue's (issue-state.mjs).
  *
@@ -42,7 +42,7 @@ import { markerTrace, turnTracer } from '../tracing.mjs'
  * }} ReleaseSubject
  *   One repo's turn; `pr` is the promotion PR a `release-promote` turn is about; `traceparent` the turn's trace
  *   while it is traced (tracing.mjs `turnTracer`), which markers written in the turn take when they have none.
- * @typedef {import('../tick.mjs').Deps & { tick: import('../tick.mjs').Ctx, subject: ReleaseSubject }} ReleaseCtx
+ * @typedef {import('../tick-ctx.mjs').Deps & { tick: import('../tick-ctx.mjs').Ctx, subject: ReleaseSubject }} ReleaseCtx
  * @typedef {{ queue: string | null, about?: string, enter?: (input: any, ctx: ReleaseCtx) => Promise<void> }} Declared
  *   `queue`: the label a PR resting here carries. `enter`: the write that lands a PR on this wait.
  */
@@ -69,10 +69,6 @@ const where = (ctx, pr) => ({ repo: ctx.subject.slug, issue: pr })
 const markerOn = (pr, graph, node) =>
   pr.stateComment?.marker ?? newMarker({ graph, node, phase: 'release', pr: pr.number })
 
-/** Release markers carry none of the stage tick's fields. @param {Marker} m */
-const releaseMarker = (m) =>
-  /** @type {Marker} */ (Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'stage')))
-
 /**
  * Put `pr` at `node` of `graph`: the marker first, then the labels `node` declares, via `move()`.
  * @param {ReleaseCtx} ctx @param {PromotionPr} pr @param {import('../graph/define.mjs').Graph} graph @param {string} node
@@ -84,7 +80,7 @@ async function land(ctx, pr, graph, node, marker, { status = 'waiting' } = {}) {
   // The PR's state comment is an issue comment: setMarker / setLabels take the PR as the issue.
   const issue = /** @type {import('../github.mjs').Issue} */ (/** @type {unknown} */ (pr))
   await setMarker(ctx, slug, issue, {
-    ...releaseMarker(marker),
+    ...marker,
     graph: graph.name,
     graphVersion: graph.version,
     node,
@@ -578,11 +574,11 @@ export function promoteStart(pr) {
 export const lastRunKey = (slug) => `release.lastRun:${slug}`
 
 /**
- * The tick's Release step on `engine: "graph"`, per repo with `release` on (and `from` ≠ `to`), on a tick that read
+ * The tick's Release step, per repo with `release` on (and `from` ≠ `to`), on a tick that read
  * the release part (`fresh`): release-prepare when it is due, then a release-promote turn for each `q:promote` PR. One repo's failure is logged; the rest
  * still run.
  *
- * @param {import('../tick.mjs').Deps} deps @param {import('../tick.mjs').Ctx} tick
+ * @param {import('../tick-ctx.mjs').Deps} deps @param {import('../tick-ctx.mjs').Ctx} tick
  */
 export async function releaseGraphs(deps, tick) {
   for (const repo of deps.config.repos) {
@@ -626,7 +622,7 @@ const path = (ts) => ts.map((t) => (t.to === END ? 'end' : String(t.to))).join('
  * as the day's run); `release-promote` takes a turn for each `q:promote` PR (or only PR `pr`) that is ready, and
  * reports the rest.
  *
- * @param {import('../tick.mjs').Deps} deps @param {import('../tick.mjs').Ctx} tick a fresh tick context
+ * @param {import('../tick-ctx.mjs').Deps} deps @param {import('../tick-ctx.mjs').Ctx} tick a fresh tick context
  * @param {{ graph: string, slug: string, pr?: number, out: (line: string) => void }} opts
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */

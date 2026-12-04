@@ -1,15 +1,15 @@
 ---
 title: Engines and graphs
-description: cambium's two engines, what a graph is, and why the workflows are moving onto graphs.
+description: What a graph is, and why cambium's workflows run on graphs.
 sidebar:
   order: 5
 ---
 
-cambium can run its workflows two ways, chosen by `engine` in its config. The legacy engine is the original stage-by-stage tick. The graph engine expresses each workflow as a typed graph of nodes and edges. Both make the same moves for a task up to its PR; beyond that, only the graph engine does triage, merging, releases and rescue.
+cambium runs every workflow as a typed graph of nodes and edges: triage, tasks, PRs, releases and rescue. The tick only orders its steps; each step decides where a graph turn starts.
 
 ## Why graphs
 
-The legacy engine encodes the task lifecycle as code paths in the tick: if the worker exited and a PR exists, mark it submitted; if CI is red, requeue; and so on. That works, but the shape of the workflow is only visible by reading the code.
+cambium's first engine encoded the task lifecycle as code paths in the tick: if the worker exited and a PR exists, mark it submitted; if CI is red, requeue; and so on. That worked, but the shape of the workflow was only visible by reading the code.
 
 A graph makes the shape data:
 
@@ -43,9 +43,9 @@ Triage (`dispatch`), the two release graphs and `rescue` are separate graphs for
 
 Each graph has a version. When a graph changes shape, an issue whose marker rests on a node that no longer exists restarts at the entry with a `graph-changed` note, rather than being stuck on a phantom node. Moving nodes from one graph to another is handled explicitly: a marker at a node the PR graph now owns is the PR graph's, not a restart.
 
-## Why the legacy engine remains
+## Retiring the stage tick
 
-The graph engine has to make exactly the moves the legacy engine makes before it can replace it. A differential test runs every task scenario up to a PR's submission on both engines and compares their GitHub calls in order. Switching back to legacy while triage runs is safe; the graph engine picks up where it left off when switched again. Deleting the legacy path is planned once the graph engine is the default.
+The graphs replaced that first engine, the stage tick, in steps. For a while both ran, and a differential test checked that they made the same moves for a task up to its PR. Once the graphs were proven, the stage tick and its `engine` setting were removed. Issues it left behind still read correctly: their old stage maps to the node it meant.
 
 ## Beyond cambium
 

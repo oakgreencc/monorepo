@@ -12,7 +12,7 @@ import * as langgraph from '@langchain/langgraph'
 import { advance, defineGraph, defineNode, END, GraphNodeError } from '../src/graph/index.mjs'
 import { fromLangGraph, pollWait, toLangGraph } from '../src/graph/langgraph.mjs'
 import { nodeOf, task } from '../src/graphs/task.mjs'
-import { newCtx } from '../src/tick.mjs'
+import { newCtx } from '../src/tick-ctx.mjs'
 import { harness, SLUG, trace } from './fakes.mjs'
 
 const { Annotation, Command, MemorySaver, StateGraph, START, interrupt } = langgraph

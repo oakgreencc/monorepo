@@ -57,9 +57,6 @@ function issueOf(ctx) {
   return issue
 }
 
-/** @param {Marker} m */
-const graphMarker = (m) => /** @type {Marker} */ (Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'stage')))
-
 /**
  * Put the issue at `node` of this graph: the marker, then the labels `node` declares.
  * @param {DispatchCtx} ctx @param {string} node @param {Marker} marker
@@ -70,7 +67,7 @@ async function land(ctx, node, marker, { extra = [], status = 'waiting' } = {}) 
   const issue = issueOf(ctx)
   const decl = nodeOf(node)
   await setMarker(ctx, slug, issue, {
-    ...graphMarker(marker),
+    ...marker,
     ...(PRE_VERDICT.has(node) ? {} : { reply: null }),
     ...(node === 'to-human' ? {} : { ask: null }),
     graph: dispatch.name,

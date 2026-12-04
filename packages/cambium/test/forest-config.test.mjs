@@ -51,7 +51,6 @@ test('loadConfig: two projects, each with its shared facts and cambium subsectio
         'acme/intake-only': { mycelium: { discordChannels: ['1'] } },
       },
       cambium: {
-        engine: 'graph',
         merge: 'green',
         graft: { app: 'clock', botLogin: 'clock[bot]' },
         worker: { graftApp: 'worker' },

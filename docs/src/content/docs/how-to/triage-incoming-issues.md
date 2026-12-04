@@ -5,26 +5,19 @@ sidebar:
   order: 6
 ---
 
-Triage needs the graph engine. Without it, `q:intake` issues wait untouched.
+Triage is off until `phases.dispatch.cap` is above 0. Until then, `q:intake` issues wait untouched.
 
 1. In the `cambium` section of `~/.oakgreen/forest.json`:
 
    ```json
    {
-     "engine": "graph",
      "phases": { "dispatch": { "cap": 1 } }
    }
    ```
 
-   `cap` is how many triage workers may run at once. `0` turns triage off.
+   `cap` is how many triage workers may run at once. `0` turns triage off. It applies from the next tick, without a restart.
 
-2. Restart, since `engine` is read only at start:
-
-   ```sh
-   oakgreen restart cambium
-   ```
-
-3. File issues as usual. An open issue in no queue gains `q:intake` on the next tick. To keep tracking or parent issues out of triage, list their label in `intake.ignoreLabels`:
+2. File issues as usual. An open issue in no queue gains `q:intake` on the next tick. To keep tracking or parent issues out of triage, list their label in `intake.ignoreLabels`:
 
    ```json
    { "intake": { "ignoreLabels": ["release-area"] } }

@@ -5,11 +5,11 @@ sidebar:
   order: 4
 ---
 
-All graphs run with `"engine": "graph"`. Steps act once; waits hold until polled ready. Each node declares the queue label an issue resting there carries and whether it holds `running`. Edges are listed `from → to [condition]`; an edge without a condition is the fallback.
+Steps act once; waits hold until polled ready. Each node declares the queue label an issue resting there carries and whether it holds `running`. Edges are listed `from → to [condition]`; an edge without a condition is the fallback.
 
 ## The tick
 
-| Step       | Graph engine                                                                                         |
+| Step       | What it does                                                                                         |
 | ---------- | ---------------------------------------------------------------------------------------------------- |
 | Read       | One GraphQL query per repo: queued issues, agent PRs with checks, merge state, review decision, newest 20 comments per issue; with `intake.adopt`, the oldest 20 open issues in no queue. |
 | Reconcile  | Polls `worker-running` / `triaging` / `diagnosing` for each tracked worker; kills workers over their cap; tears down worktrees. A worker whose finished run cannot be written to GitHub is kept and retried after 1 minute, doubling to at most 1 hour. |

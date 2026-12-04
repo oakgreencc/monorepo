@@ -195,7 +195,7 @@ function humanPr(config = {}, issues = []) {
         checkNames: ['ci'],
       },
     ],
-    config: { engine: 'graph', ...config },
+    config: { ...config },
   })
   h.gh.pulls[0].autoMergeAt = new Date(h.clock.now()).toISOString()
   h.gh.rules.set('develop', rulesOf({ requiredChecks: ['ci', 'e2e'] }))
@@ -297,7 +297,6 @@ test('agent PR: the stall reason names a missing code-owner review; still q:huma
       },
     ],
     config: {
-      engine: 'graph',
       repos: [{ slug: SLUG, path: '/repo', merge: 'green' }],
       phases: { task: { cap: 0 } },
     },

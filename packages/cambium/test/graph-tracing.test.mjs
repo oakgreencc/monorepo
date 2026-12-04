@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Graph runs traced end to end (engine "graph"): one issue from mycelium's intake span through triage, the hand-off
+ * Graph runs traced end to end: one issue from mycelium's intake span through triage, the hand-off
  * to q:task and a task worker, as one trace across ticks; the issue trace kept in the marker; workers given
  * TRACEPARENT and their stream-json spans parented on the step that started them. Off by default: nothing changes.
  */
@@ -67,7 +67,7 @@ test('intake → triage → q:task → task worker → PR: one trace, continued 
     issues: [
       { number: 7, labels: ['q:intake'], body: `${intakeMarker('0123abcd', INTAKE_TP)}\nMake the tick faster.` },
     ],
-    config: { engine: 'graph', phases: { dispatch: { cap: 1 }, task: { cap: 0 } } },
+    config: { phases: { dispatch: { cap: 1 }, task: { cap: 0 } } },
   })
   const spans = await traced(h)
 
@@ -148,7 +148,7 @@ test('intake → triage → q:task → task worker → PR: one trace, continued 
 test('a worker row kept by a failed hand-off is polled again, but its claude.* spans are emitted once', async () => {
   const h = harness({
     issues: [{ number: 7, labels: ['q:intake'], body: 'Make the tick faster.' }],
-    config: { engine: 'graph', phases: { dispatch: { cap: 1 }, task: { cap: 0 } } },
+    config: { phases: { dispatch: { cap: 1 }, task: { cap: 0 } } },
   })
   const spans = await traced(h)
   await tick(h.deps)
@@ -167,7 +167,7 @@ test('a worker row kept by a failed hand-off is polled again, but its claude.* s
 })
 
 test('a fresh q:task issue starts its own root; a requeue keeps the trace; the next attempt joins it', async () => {
-  const h = harness({ issues: [{ number: 3, labels: ['q:task'] }], config: { engine: 'graph' } })
+  const h = harness({ issues: [{ number: 3, labels: ['q:task'] }], config: {} })
   const spans = await traced(h)
   await tick(h.deps)
   const tp = h.gh.marker(3)?.traceparent
@@ -192,7 +192,7 @@ test('a fresh q:task issue starts its own root; a requeue keeps the trace; the n
 
 test('tracing off (no telemetry, or no OTLP config): no traceparent anywhere, no TRACEPARENT', async () => {
   for (const telemetry of [undefined, await createTelemetry({ env: {} })]) {
-    const h = harness({ issues: [{ number: 3, labels: ['q:task'] }], config: { engine: 'graph' } })
+    const h = harness({ issues: [{ number: 3, labels: ['q:task'] }], config: {} })
     h.deps.telemetry = telemetry
     await tick(h.deps)
     assert.equal(h.gh.marker(3)?.traceparent, null)
@@ -202,7 +202,7 @@ test('tracing off (no telemetry, or no OTLP config): no traceparent anywhere, no
 })
 
 test('the daemon flushes telemetry after every tick, and a failing flush is only a warning', async () => {
-  const h = harness({ issues: [], config: { engine: 'graph' } })
+  const h = harness({ issues: [], config: {} })
   let flushes = 0
   h.deps.telemetry = /** @type {any} */ ({
     enabled: false,

@@ -20,7 +20,7 @@ export function writeHeartbeat(path, state) {
   renameSync(tmp, path)
 }
 
-/** @param {string} path @returns {import('./tick.mjs').HeartbeatState | null} */
+/** @param {string} path @returns {import('./heartbeat.mjs').HeartbeatState | null} */
 export function readHeartbeat(path) {
   try {
     return JSON.parse(readFileSync(path, 'utf8'))
@@ -62,10 +62,10 @@ export function makeLogger({
   now = Date.now,
   echo = console.log,
 } = {}) {
-  /** @type {import('./tick.mjs').Event[]} */
+  /** @type {import('./tick-ctx.mjs').Event[]} */
   const ring = []
   if (file) mkdirSync(dirname(file), { recursive: true })
-  /** @type {import('./tick.mjs').Deps['log']} */
+  /** @type {import('./tick-ctx.mjs').Deps['log']} */
   const log = (level, raw, where = {}) => {
     const msg = oneLine(raw)
     const event = { at: new Date(now()).toISOString(), level, msg, ...where }
@@ -86,7 +86,7 @@ export function makeLogger({
 /**
  * @param {import('./config.mjs').Config} config
  * @param {{ echo?: (line: string) => void }} [opts]
- * @returns {import('./tick.mjs').Deps & { store: import('./store.mjs').Store }}
+ * @returns {import('./tick-ctx.mjs').Deps & { store: import('./store.mjs').Store }}
  */
 export function realDeps(config, { echo } = {}) {
   const store = openStore(config.paths.db)
@@ -145,7 +145,7 @@ export function acquireLock(store, procs, pid) {
  * not load keeps the running config; that warning, and "restart to apply" for a restart-only key, is logged once
  * per distinct message rather than every tick.
  *
- * @param {import('./tick.mjs').Deps} deps
+ * @param {import('./tick-ctx.mjs').Deps} deps
  * @param {{
  *   signal?: AbortSignal, wait?: (ms: number, signal?: AbortSignal) => Promise<unknown>, once?: boolean,
  *   reload?: () => import('./config.mjs').Config, env?: Record<string, string | undefined>,

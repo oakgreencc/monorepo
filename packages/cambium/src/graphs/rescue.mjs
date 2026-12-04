@@ -70,9 +70,6 @@ const symptomsLine = (stuck) => stuck.symptoms.map((s) => s.code).join(', ')
 /** @param {unknown} err */
 const errText = (err) => /** @type {Error} */ (err)?.message ?? String(err)
 
-/** A marker as cambium writes it now: no stage-tick `stage`. @param {Marker} m */
-const graphMarker = (m) => /** @type {Marker} */ (Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'stage')))
-
 /**
  * The marker, then the labels; the issue counts as moved this tick.
  * @param {RescueCtx} ctx @param {Issue} issue @param {Marker} marker @param {{ add: string[], remove: string[] }} labels
@@ -101,7 +98,7 @@ async function handToHuman(ctx, issue, reason, outcome, ask) {
       ctx,
       issue,
       {
-        ...graphMarker(withHistory(m, { at: iso(ctx.tick.now), attempt: m.attempt, outcome, reason })),
+        ...withHistory(m, { at: iso(ctx.tick.now), attempt: m.attempt, outcome, reason }),
         graph: rescue.name,
         graphVersion: rescue.version,
         phase: 'rescue',
@@ -166,7 +163,7 @@ async function act(ctx, issue, a) {
       await place(
         ctx,
         issue,
-        { ...graphMarker(rescued(ctx, m, a.reason)), status: 'done', host: null, input: null },
+        { ...rescued(ctx, m, a.reason), status: 'done', host: null, input: null },
         move(issue.labels, null),
       )
       await ctx.github.close(slug, issue.number, `${a.reason}\n\nClosed by cambium's rescue.`, { reason: a.as })

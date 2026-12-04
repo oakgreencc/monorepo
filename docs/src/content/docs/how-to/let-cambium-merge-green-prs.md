@@ -9,19 +9,15 @@ By default cambium never merges a task PR. A merge queue, auto-merge or a person
 
 1. Make sure graft lets agents merge into the base. `graft doctor` prints `agents may merge into: <base>`. If the base is missing, add it to `mergeableBases` in `.graft.json` (a protected change).
 2. Make sure the base branch requires the CI check (`graft setup project --required-check <job>`).
-3. In the `cambium` section of `~/.oakgreen/forest.json`, switch to the graph engine and turn merging on:
+3. In the `cambium` section of `~/.oakgreen/forest.json`, turn merging on:
 
    ```json
-   { "engine": "graph", "merge": "green" }
+   { "merge": "green" }
    ```
 
    To do this for one repository only, put `"merge": "green"` in its project's `cambium` subsection instead.
 
-4. `engine` is read only at start, so restart:
-
-   ```sh
-   oakgreen restart cambium
-   ```
+   It applies from the next tick, without a restart.
 
 ## What to expect
 

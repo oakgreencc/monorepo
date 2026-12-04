@@ -11,7 +11,7 @@ An agent PR going green is not the end. Someone has to merge it, and the merge h
 
 By default, not cambium. With `merge: "none"`, a green PR is left to whatever the repository already uses: a GitHub merge queue, auto-merge, or a person. If it is not merged within a set time after submission, cambium hands it to `q:human` with `why:approve`.
 
-With `merge: "green"` (graph engine only), cambium merges a PR once its CI is green and it has no conflicts. It does so through `graft pr merge`, so graft's merge policy still decides: a PR touching protected paths needs a code owner's approval, a base branch agents may not merge into is refused, and a red base stops the line. A refusal only a person can clear goes to `q:human`.
+With `merge: "green"`, cambium merges a PR once its CI is green and it has no conflicts. It does so through `graft pr merge`, so graft's merge policy still decides: a PR touching protected paths needs a code owner's approval, a base branch agents may not merge into is refused, and a red base stops the line. A refusal only a person can clear goes to `q:human`.
 
 The default is conservative for a reason. An earlier scheduler merged one PR per tick and could never drain a backlog. Leaving merging to dedicated machinery avoided that; letting cambium merge is an opt-in for repositories that have none.
 

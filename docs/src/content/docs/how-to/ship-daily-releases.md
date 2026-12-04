@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-This fits a repository where agents merge into one branch (say `develop`) and releases come from another (`main`). It needs the graph engine.
+This fits a repository where agents merge into one branch (say `develop`) and releases come from another (`main`).
 
 1. On the repository's entry in the `projects` map of `~/.oakgreen/forest.json`:
 
@@ -19,12 +19,11 @@ This fits a repository where agents merge into one branch (say `develop`) and re
    }
    ```
 
-   `from` defaults to `baseBranch`, `to` to `main`, `check` to the repository's `requiredCheck`. `time` is local `HH:MM`. Top-level `"engine": "graph"` must be set.
+   `from` defaults to `baseBranch`, `to` to `main`, `check` to the repository's `requiredCheck`. `time` is local `HH:MM`. It applies from the next tick, without a restart.
 
-2. Restart if you changed `engine`: `oakgreen restart cambium`.
-3. Each day at `time`, cambium closes promotion PRs older than 24 hours. It then creates `release/YYYY-MM-DD-N` at the newest `from` commit where `check` passed, and opens a PR from it into `to` listing the PRs it carries. The PR carries `q:promote` and replaces any older open promotion PR.
-4. The release branch never changes. Fix a problem on `from`, then run release-prepare again to cut a new one.
-5. Review and approve the promotion PR. cambium merges it through `graft pr merge --auto`, if graft's merge policy allows merges into `to`. Otherwise merge it on GitHub.
+2. Each day at `time`, cambium closes promotion PRs older than 24 hours. It then creates `release/YYYY-MM-DD-N` at the newest `from` commit where `check` passed, and opens a PR from it into `to` listing the PRs it carries. The PR carries `q:promote` and replaces any older open promotion PR.
+3. The release branch never changes. Fix a problem on `from`, then run release-prepare again to cut a new one.
+4. Review and approve the promotion PR. cambium merges it through `graft pr merge --auto`, if graft's merge policy allows merges into `to`. Otherwise merge it on GitHub.
 
 ## Run it now
 

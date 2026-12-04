@@ -41,7 +41,7 @@ const ASK = {
 
 const TP = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'
 const DECIDE = { channel: 'github', answerers: { github: ['james'] }, idleHours: 24 }
-const CONFIG = { engine: 'graph', graft: { botLogin: 'cambium[bot]' }, decide: DECIDE }
+const CONFIG = { graft: { botLogin: 'cambium[bot]' }, decide: DECIDE }
 
 /** The fixture decision's agent: one round, a draft, "y…" accepts. @type {(node: string, s: any) => any} */
 function agent(node, s) {
@@ -374,7 +374,7 @@ test('github channel: replies after the cursor, in order; posts skipped once the
 })
 
 test('config: decide channels and the allowlist', () => {
-  const base = { repos: [{ slug: SLUG, path: '/repo' }], engine: 'graph' }
+  const base = { repos: [{ slug: SLUG, path: '/repo' }] }
   assert.deepEqual(resolveConfig(base).decide, { channel: null, answerers: {}, idleHours: 24 })
   assert.throws(
     () => resolveConfig({ ...base, decide: { channel: 'github' } }),
@@ -406,7 +406,6 @@ test('config: decide channels and the allowlist', () => {
     }).repos[0].decide?.channel,
     'discord',
   )
-  assert.throws(() => resolveConfig({ ...base, engine: 'legacy', decide: DECIDE }), /needs engine "graph"/)
   const per = resolveConfig({
     ...base,
     decide: { answerers: { github: ['james'] } },

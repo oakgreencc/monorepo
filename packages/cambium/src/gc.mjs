@@ -288,7 +288,7 @@ export const describe = (o) =>
  * The daemon's sweep: at most one run at a time, never awaited by the tick (a run checks each worktree
  * with GitHub and can outlast a step). What it removed, archived or pruned is logged.
  *
- * @param {GcDeps} deps @param {import('./tick.mjs').Deps['log']} log
+ * @param {GcDeps} deps @param {import('./tick-ctx.mjs').Deps['log']} log
  * @returns {() => Promise<Outcome[] | null>} null while a run is in flight
  */
 export function gcRunner(deps, log) {
@@ -311,4 +311,20 @@ export function gcRunner(deps, log) {
       })
     return running
   }
+}
+
+// ---- The tick's GC step
+
+/**
+ * Start a worktree sweep ({@link gcRunner}) every `gc.everyMinutes`; 0 switches it off. Not awaited: a sweep asks
+ * GitHub about each worktree and can outlast the step.
+ *
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx
+ */
+export async function gcStep(deps, ctx) {
+  const every = deps.config.gc.everyMinutes
+  const last = Number(deps.store.get('gc.lastRun') ?? 0)
+  if (!every || ctx.now - last < every * MIN) return
+  deps.store.set('gc.lastRun', String(ctx.now))
+  void deps.gc?.()
 }

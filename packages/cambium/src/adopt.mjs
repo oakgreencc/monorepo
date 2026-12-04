@@ -19,7 +19,7 @@ import { REPAIR_LABEL } from './base-health.mjs'
 import { branchIssue } from './github.mjs'
 import { setLabels } from './issue-state.mjs'
 import { move, Q, queueOf, RESCUE_LABEL, RUNNING, STALL_LABEL } from './labels.mjs'
-import { each } from './tick.mjs'
+import { each } from './tick-ctx.mjs'
 import { WATCH_LABEL } from './watch.mjs'
 
 /** Labels cambium puts on issues it files itself: never adopted. */
@@ -46,7 +46,7 @@ export function adoptable(snap, ignore) {
 
 /**
  * The tick step: label each adoptable issue `q:intake` and put it in the snapshot, so triage can take it this tick.
- * @param {import('./tick.mjs').Deps} deps @param {import('./tick.mjs').Ctx} ctx
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx
  */
 export async function adopt(deps, ctx) {
   const { adopt: on, ignoreLabels } = deps.config.intake

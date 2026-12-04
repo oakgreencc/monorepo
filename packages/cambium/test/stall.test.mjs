@@ -31,7 +31,6 @@ const graph = ({ issues = [], prs = [], config = {} }) =>
     issues,
     prs,
     config: {
-      engine: 'graph',
       repos: [{ slug: SLUG, path: '/repo', merge: 'green' }],
       phases: { task: { cap: 0 }, dispatch: { cap: 0 } },
       reaper: { everyMinutes: 0 },

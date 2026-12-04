@@ -40,12 +40,12 @@ import { Q, WHY } from './labels.mjs'
 import { parseMarker } from './marker.mjs'
 import { finalJson, formatZodIssue } from './phases/dispatch.mjs'
 import { iso } from './issue-state.mjs'
-import { each } from './tick.mjs'
+import { each } from './tick-ctx.mjs'
 import { stopOverdue } from './workers.mjs'
 
 /**
- * @typedef {import('./tick.mjs').Deps} Deps
- * @typedef {import('./tick.mjs').Ctx} Ctx
+ * @typedef {import('./tick-ctx.mjs').Deps} Deps
+ * @typedef {import('./tick-ctx.mjs').Ctx} Ctx
  * @typedef {import('./github.mjs').Issue} Issue
  * @typedef {import('./graphs/decide.mjs').DecideState} DecideState
  * @typedef {import('./graphs/decide.mjs').DecideMarker} DecideMarker

@@ -13,7 +13,7 @@ import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '
  *   enabled: boolean, time: string, from: string, to: string, check: string | null, readEveryMinutes: number,
  *   signal: PromotionSignal,
  * }} RepoRelease
- *   The promotion PR (`engine: "graph"`): `from` (default: the repo's `baseBranch`) is promoted into `to`
+ *   The promotion PR: `from` (default: the repo's `baseBranch`) is promoted into `to`
  *   (default `main`) once a day at `time`. `enabled`/`time` default to the top-level `release`. Off when
  *   `from === to`. `check` (default: the repo's `requiredCheck`): the check that must be green on the `from`
  *   commit a release is cut at; `null` cuts at the tip. `readEveryMinutes` (default: the top-level `release`, 5):
@@ -26,7 +26,7 @@ import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '
  * @typedef {'none' | 'green'} MergePolicy
  *   Who merges a Task PR. `none`: not cambium (a merge queue, auto-merge, or a human; past `mergeQueueMinutes`
  *   the issue goes to `q:human`). `green`: cambium, once its checks are green, through `graft pr merge --auto`
- *   (so graft's merge policy still decides). `green` needs `engine: "graph"`.
+ *   (so graft's merge policy still decides).
  * @typedef {{
  *   slug: string, path: string, baseBranch: string, release: RepoRelease, merge: MergePolicy,
  *   requiredCheck: string | null, phases: RepoPhases, watch: Watch[], decide?: DecideConfig,
@@ -42,7 +42,7 @@ import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '
  *   run on a branch must be green (watch.mjs). `decide`: the hosted decide driver for this repo, over the top-level
  *   `decide` (absent: the top-level one).
  * @typedef {{ channel: 'github' | 'discord' | null, answerers: Record<string, string[]>, idleHours: number }} DecideConfig
- *   The hosted decide driver (decide-driver.mjs, `engine: "graph"`). `channel` (default null: off): where cambium's
+ *   The hosted decide driver (decide-driver.mjs). `channel` (default null: off): where cambium's
  *   tick walks a person through a `q:human` + `ask:decide` + `ask:session` issue; `github` posts the rounds and the
  *   draft as issue comments and reads replies from them; `discord` sends them through mycelium's broker to a thread
  *   of its decisions channel and reads replies from there. `answerers`: per channel, the logins whose replies count
@@ -60,7 +60,6 @@ import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '
  *   requested) before it goes to `q:human`. Each rework gets a fresh `maxAttempts`.
  * @typedef {{
  *   host: string,
- *   engine: 'legacy' | 'graph',
  *   tickSeconds: number,
  *   stepTimeoutSeconds: number,
  *   fullReadEvery: number,
@@ -89,11 +88,11 @@ import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '
  *   costFlagUsd: number,
  * }} Config
  *   `fullReadEvery`: a repo whose probe shows no change reuses its last snapshot, but at most `fullReadEvery - 1`
- *   ticks running: every `fullReadEvery`th tick reads it in full regardless (tick.mjs `read`). 1: always read.
+ *   ticks running: every `fullReadEvery`th tick reads it in full regardless (read.mjs `read`). 1: always read.
  *   `mergeStallMinutes`: an agent PR whose auto-merge has been armed this long, with green checks, while GitHub
  *   still reports it BLOCKED (a rule cambium cannot see holds it) goes to `q:human` with GitHub's state. 0: off.
  *   `watchEveryMinutes`: how often each repo's `watch` workflows are read (watch.mjs).
- *   `stall`: the stalled-queue fallback (stall.mjs, `engine: "graph"`): every `everyMinutes` (0: off) it unparks a
+ *   `stall`: the stalled-queue fallback (stall.mjs): every `everyMinutes` (0: off) it unparks a
  *   `wait:blocked` issue whose blockers all closed `graceMinutes` ago and a `wait:deferred` one `overdueMinutes` past
  *   its `deferUntil`, reports blocked-by loops (a chain into `q:human` counts once parked `graceMinutes`), and warns
  *   when nothing has merged for `starvedHours` while only parked issues are queued.
@@ -106,7 +105,7 @@ import { assertMigrated, forestPath, projectsFor, readForest, sectionOf } from '
  *   everyMinutes: number, staleHours: number, graceMinutes: number, cooldownHours: number, maxRescues: number,
  *   causeRepo: string | null,
  * }} RescueConfig
- *   The rescue graph (graphs/rescue.mjs, `engine: "graph"`, on while `phases.rescue.cap > 0`): every
+ *   The rescue graph (graphs/rescue.mjs, on while `phases.rescue.cap > 0`): every
  *   `everyMinutes` it looks for stuck items. A label that breaks the queue rules counts after `graceMinutes`; an
  *   item left waiting counts after `staleHours`. An item rescued in the last `cooldownHours` is left alone, and one
  *   rescued `maxRescues` times in a week goes to `q:human` without another diagnosis. `causeRepo`: a repo (owner/name)
@@ -127,7 +126,6 @@ export const DEFAULT_HOME = join(homedir(), '.oakgreen', 'cambium')
 export function defaults(home = DEFAULT_HOME) {
   return {
     host: hostname(),
-    engine: 'legacy',
     tickSeconds: 30,
     stepTimeoutSeconds: 20,
     fullReadEvery: 4,
@@ -294,6 +292,7 @@ export function reposOf(forest) {
  * @returns {Config}
  */
 export function resolveConfig(raw = {}) {
+  raw = withoutEngine(raw)
   const home = untilde(raw?.paths?.home ?? DEFAULT_HOME)
   /** @type {Config} */
   const config = merge(defaults(home), raw)
@@ -388,16 +387,23 @@ export function resolveConfig(raw = {}) {
     throw new Error(`config: rescue.causeRepo must be owner/name or null, got ${JSON.stringify(causeRepo)}`)
   if (!(typeof config.costFlagUsd === 'number' && config.costFlagUsd >= 0))
     throw new Error(`config: costFlagUsd must be a number, at least 0, got ${JSON.stringify(config.costFlagUsd)}`)
-  if (config.engine !== 'legacy' && config.engine !== 'graph')
-    throw new Error(`config: engine must be "legacy" or "graph", got ${JSON.stringify(config.engine)}`)
   config.decide = decideConfig('decide', config.decide)
-  const hosting = config.repos.filter((r) => (r.decide ?? config.decide).channel)
-  if (hosting.length && config.engine !== 'graph')
-    throw new Error(`config: decide.channel (${hosting.map((r) => r.slug).join(', ')}) needs engine "graph"`)
-  const merging = config.repos.filter((r) => r.merge === 'green')
-  if (merging.length && config.engine !== 'graph')
-    throw new Error(`config: merge "green" (${merging.map((r) => r.slug).join(', ')}) needs engine "graph"`)
   return config
+}
+
+/**
+ * The retired `engine` setting: the task graph is the only engine now. `"graph"` (what a forest.json from before
+ * still says) is ignored; anything else is an error, since that config asked for an engine that is gone.
+ * @param {any} raw
+ */
+function withoutEngine(raw) {
+  if (!raw || typeof raw !== 'object' || !Object.hasOwn(raw, 'engine')) return raw
+  const { engine, ...rest } = raw
+  if (engine !== 'graph')
+    throw new Error(
+      `config: engine ${JSON.stringify(engine)} was removed; the task graph is the only engine. Delete "engine" from the cambium section`,
+    )
+  return rest
 }
 
 /** A repo's `decide` over the top-level one: `answerers` merge per channel. @param {any} base @param {any} over */
@@ -455,10 +461,10 @@ function releaseSignal(slug, raw) {
 }
 
 /**
- * What the daemon bakes in at start: the host its leases name, the engine (switching it under live workers is
- * unsafe, see #42), the db/log/heartbeat paths it opened, and graft's App identity in its children's env.
+ * What the daemon bakes in at start: the host its leases name, the db/log/heartbeat paths it opened, and graft's
+ * App identity in its children's env.
  */
-export const RESTART_KEYS = Object.freeze(['host', 'engine', 'paths', 'logs', 'graft'])
+export const RESTART_KEYS = Object.freeze(['host', 'paths', 'logs', 'graft'])
 
 /**
  * A re-read config applied to the running one in place, since every collaborator holds that object. Keys in

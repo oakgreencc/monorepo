@@ -1,12 +1,13 @@
 // @ts-check
 /**
- * The cheap probe before the snapshot (tick.mjs `read`): conditional REST GETs (If-None-Match). All 304: the repo
+ * The cheap probe before the snapshot (read.mjs `read`): conditional REST GETs (If-None-Match). All 304: the repo
  * reuses its last full read; a 200, an error, settling checks and every `fullReadEvery`th tick read in full. The
  * heartbeat says which.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { tick, readRepo } from '../src/tick.mjs'
+import { tick } from '../src/tick.mjs'
+import { readRepo } from '../src/read.mjs'
 import { graftGitHub, parseIncluded, probeRequests } from '../src/github.mjs'
 import { openStore } from '../src/store.mjs'
 import { resolveConfig } from '../src/config.mjs'

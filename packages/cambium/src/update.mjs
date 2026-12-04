@@ -115,7 +115,7 @@ export const underLaunchd = (env) => env.XPC_SERVICE_NAME === LABEL
  * The daemon's between-ticks check. Returns the version it installed (the caller then exits so launchd restarts
  * it), or null. Never throws: a failed check or install is logged and retried at the next `checkMinutes`.
  *
- * @param {import('./tick.mjs').Deps} deps
+ * @param {import('./tick-ctx.mjs').Deps} deps
  * @param {{ updater: Updater, env: Record<string, string | undefined>, now: number }} o
  * @returns {Promise<string | null>}
  */

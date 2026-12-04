@@ -5,7 +5,7 @@ sidebar:
   order: 11
 ---
 
-Only graph runs are traced, so set `"engine": "graph"` in the cambium config. The doctor does not check tracing; the checks below are the proof.
+Every graph run is traced. The doctor does not check tracing; the checks below are the proof.
 
 ## Run the local collector
 

@@ -1,7 +1,6 @@
 // @ts-check
 /**
- * `engine: "graph"`: the Dispatch-phase steps of the tick, driven through the `dispatch` graph
- * (graphs/dispatch.mjs). The legacy engine keeps the stub (phases/dispatch.mjs) and leaves `q:intake` alone.
+ * The Dispatch-phase steps of the tick, driven through the `dispatch` graph (graphs/dispatch.mjs).
  *
  * - Reconcile: every tracked triage worker's issue at `triaging`.
  * - Sweep: a stale `running` lease on a `q:intake` issue runs `retry-triage`.
@@ -25,12 +24,12 @@ import { byPriorityThenAge, move, Q, RUNNING, WAIT, WHY } from './labels.mjs'
 import { newMarker, withHistory } from './marker.mjs'
 import { botLoginOf } from './config.mjs'
 import { humanReplies, replyAuthor, stateSince } from './human-reply.mjs'
-import { each, eachWorker, staleLeases } from './tick.mjs'
+import { each, eachWorker, staleLeases } from './tick-ctx.mjs'
 import { markerTrace, turnTracer } from './tracing.mjs'
 
 /**
- * @typedef {import('./tick.mjs').Deps} Deps
- * @typedef {import('./tick.mjs').Ctx} Ctx
+ * @typedef {import('./tick-ctx.mjs').Deps} Deps
+ * @typedef {import('./tick-ctx.mjs').Ctx} Ctx
  * @typedef {import('./graphs/task.mjs').Subject} Subject
  * @typedef {import('./graph/advance.mjs').Transition} Transition
  */

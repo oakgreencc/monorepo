@@ -1,23 +1,10 @@
 // @ts-check
 /**
  * The Dispatch phase's parts: the triage worker's prompt, its typed result and how cambium reads it from the
- * worker's stream-json log. The `dispatch` graph (graphs/dispatch.mjs) runs them; the legacy engine keeps the
- * stub below and leaves `q:intake` alone.
+ * worker's stream-json log. The `dispatch` graph (graphs/dispatch.mjs) runs them.
  */
 import { z } from 'zod'
 import { askError, LenientAsk } from '../ask.mjs'
-
-/**
- * @typedef {{ repo: string, intake: import('../github.mjs').Issue[], capacity: number, now: number }} DispatchInput
- * @typedef {(input: DispatchInput) => Promise<{ started: number[] }>} Dispatch
- */
-
-/** @type {Dispatch} */
-export async function dispatchNotBuilt() {
-  return { started: [] }
-}
-
-export const DISPATCH_NOT_BUILT = 'dispatch phase is not built yet; q:intake issues wait'
 
 /** The verdict a triage worker ends with, as the last JSON block of its final message. */
 export const TriageResult = z

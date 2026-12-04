@@ -67,7 +67,7 @@ This needs mycelium's broker: `MYCELIUM_DECISIONS_CHANNEL` set to the decisions 
 
 ## Reply to send it back
 
-With the graph engine and triage on, comment on the issue. A comment from a person (not a bot, not the App) wakes it: cambium moves it back to `q:intake`, and triage reads your reply with the original question. This works for every `why:*` except `why:approve`.
+With triage on, comment on the issue. A comment from a person (not a bot, not the App) wakes it: cambium moves it back to `q:intake`, and triage reads your reply with the original question. This works for every `why:*` except `why:approve`.
 
 The same applies to issues parked as deferred or blocked: a reply gets them triaged now.
 

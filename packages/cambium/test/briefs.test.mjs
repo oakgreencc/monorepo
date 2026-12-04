@@ -18,7 +18,7 @@ const ANTHROPIC = 'sk-ant-api03-abcdefghijklmnopqrstuvwx'
 
 const marker = (/** @type {Partial<import('../src/marker.mjs').Marker>} */ over = {}) =>
   newMarker({
-    stage: 'human',
+    node: 'to-human',
     attempt: 3,
     reworks: 1,
     failedSha: 'deadbeefcafe',

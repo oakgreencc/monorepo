@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Merged, not yet promoted (`engine: "graph"`): for a repo whose `release.from` ≠ `release.to`, an issue whose
+ * Merged, not yet promoted: for a repo whose `release.from` ≠ `release.to`, an issue whose
  * agent PR merged into `from` carries `q:promote` (the issue stays closed) until that PR is no longer ahead of
  * `to`. Runs at the end of Watch, after close-out, whether or not the repo's daily release is on.
  *
@@ -17,7 +17,7 @@
  */
 import { key, setLabels } from './issue-state.mjs'
 import { move, Q } from './labels.mjs'
-import { each } from './tick.mjs'
+import { each } from './tick-ctx.mjs'
 import { verdictOf } from './watch.mjs'
 
 /** How many commits ahead the snapshot's comparison lists (github.mjs `commits(last: 100)`). */
@@ -67,7 +67,7 @@ const prOf = (issue, mergedFor) => issue.stateComment?.marker.pr ?? mergedFor.ge
 /**
  * The unlabel candidates a `{ workflow }` signal lets go: those whose PR's merge commit the newest completed run
  * of the workflow on `to` contains, when that run succeeded. Reads fail closed (logged, nothing let go).
- * @param {import('./tick.mjs').Deps} deps @param {string} slug @param {import('./github.mjs').Snapshot} snap
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {string} slug @param {import('./github.mjs').Snapshot} snap
  * @param {import('./github.mjs').Issue[]} unlabel @param {{ workflow: string }} signal
  * @returns {Promise<import('./github.mjs').Issue[]>}
  */
@@ -105,7 +105,7 @@ export async function deployed(deps, slug, snap, unlabel, signal) {
   return out
 }
 
-/** A merged PR's merge commit, kept in the store once read. @param {import('./tick.mjs').Deps} deps @param {string} slug @param {number} pr */
+/** A merged PR's merge commit, kept in the store once read. @param {import('./tick-ctx.mjs').Deps} deps @param {string} slug @param {number} pr */
 async function mergeSha(deps, slug, pr) {
   const k = `promote.merge:${slug}#${pr}`
   const kept = deps.store.get(k)
@@ -115,7 +115,7 @@ async function mergeSha(deps, slug, pr) {
   return sha
 }
 
-/** @param {import('./tick.mjs').Deps} deps @param {import('./tick.mjs').Ctx} ctx */
+/** @param {import('./tick-ctx.mjs').Deps} deps @param {import('./tick-ctx.mjs').Ctx} ctx */
 export async function trackPromotion(deps, ctx) {
   for (const [slug, snap] of ctx.snaps) {
     const moves = promotionMoves(snap)

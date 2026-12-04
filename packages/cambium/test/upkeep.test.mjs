@@ -1,5 +1,5 @@
 // @ts-check
-/** Upkeep (graph engine): the hourly reaper of untracked agent PRs, and the triage-input fingerprint. */
+/** Upkeep: the hourly reaper of untracked agent PRs, and the triage-input fingerprint. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { branchIssue, unreadCloses } from '../src/github.mjs'
@@ -17,7 +17,6 @@ const graph = ({ issues = [], prs = [], config = {} }) =>
     issues,
     prs,
     config: {
-      engine: 'graph',
       repos: [{ slug: SLUG, path: '/repo', merge: 'green' }],
       phases: { task: { cap: 0 }, dispatch: { cap: 0 } },
       ...config,

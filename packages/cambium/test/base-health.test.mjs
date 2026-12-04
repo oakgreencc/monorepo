@@ -122,7 +122,6 @@ function red(seed = {}) {
   const h = harness({
     ...seed,
     config: {
-      engine: 'graph',
       repos: [{ slug: SLUG, path: '/repo', baseBranch: 'develop' }],
       .../** @type {any} */ (seed).config,
     },
@@ -182,7 +181,7 @@ test('red base: Schedule starts only the repair, which takes no slot', async () 
 })
 
 test('unknown base gates nothing', async () => {
-  const h = harness({ issues: [{ number: 2, labels: ['q:task'] }], config: { engine: 'graph' } })
+  const h = harness({ issues: [{ number: 2, labels: ['q:task'] }], config: {} })
   await tick(h.deps)
   assert.deepEqual(
     h.spawner.started.map((s) => s.issue),
@@ -194,7 +193,7 @@ test('unknown base gates nothing', async () => {
 test('red base: a failed attempt is requeued at the same attempt, never to q:human', async () => {
   const h = harness({
     issues: [{ number: 3, labels: ['q:task'] }],
-    config: { engine: 'graph', phases: { task: { maxAttempts: 1 } } },
+    config: { phases: { task: { maxAttempts: 1 } } },
   })
   await tick(h.deps)
   const w = /** @type {any} */ (h.deps.store.worker(SLUG, 3))

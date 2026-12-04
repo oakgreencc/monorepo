@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The `dispatch` graph (engine: "graph"): triage of `q:intake` issues by a read-only `claude -p` worker whose final
+ * The `dispatch` graph: triage of `q:intake` issues by a read-only `claude -p` worker whose final
  * message carries a typed verdict, and the three outcomes plus an invalid verdict.
  */
 import { test } from 'node:test'
@@ -38,7 +38,7 @@ function intake({
 } = {}) {
   return harness({
     issues,
-    config: { engine: 'graph', phases: { dispatch: { cap }, task: { cap: 0 } }, ...config },
+    config: { phases: { dispatch: { cap }, task: { cap: 0 } }, ...config },
   })
 }
 
@@ -503,41 +503,6 @@ test('run dispatch --issue N: a foreground triage worker, its verdict read on ex
   const again = await runIssue(h.deps, { graph: 'dispatch', slug: SLUG, number: 7, out: () => {} })
   assert.equal(again.ok, false)
   assert.match(again.error ?? '', /nothing to run in the dispatch graph/)
-})
-
-test('engine switched graph → legacy while a triage worker is live: legacy never treats it as a task', async () => {
-  const h = intake()
-  await tick(h.deps)
-  const w = h.deps.store.worker(SLUG, 7)
-  assert.ok(w)
-  h.spawner.logs.set(w.stdout, logWith(verdictMessage({ verdict: 'actionable', reason: 'Clear.' })))
-  const graph = h.deps.config
-  h.deps.config = { ...graph, engine: 'legacy', phases: { ...graph.phases, task: { ...graph.phases.task, cap: 1 } } }
-
-  // Live, then gone: legacy reconcile and sweep leave it, and schedules no task.
-  await tick(h.deps)
-  h.procs.live.delete(w.pid)
-  await tick(h.deps)
-  await tick(h.deps)
-  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:intake', 'running'])
-  assert.equal(h.gh.marker(7)?.node, 'triaging')
-  assert.ok(h.deps.store.worker(SLUG, 7), 'the triage worker row stays for the graph engine')
-  assert.deepEqual(
-    h.spawner.started.map((s) => s.phase),
-    ['dispatch'],
-    'no task worker started',
-  )
-
-  // A lost triage lease (no row) is not requeued into q:task either.
-  h.deps.store.removeWorker(SLUG, 7)
-  await tick(h.deps)
-  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:intake', 'running'])
-
-  // Back on the graph engine: the dispatch sweep retries triage.
-  h.deps.config = graph
-  await tick(h.deps)
-  assert.equal(h.gh.marker(7)?.graph, 'dispatch')
-  assert.equal(h.gh.marker(7)?.attempt, 2)
 })
 
 test('readTriage: the last fenced block, bare JSON, and every way it can be wrong', () => {
