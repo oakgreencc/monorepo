@@ -6,14 +6,14 @@
  */
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { Q, RUNNING, WAIT } from './labels.mjs'
+import { columnOf, Q, WAIT } from './labels.mjs'
 
 export const QUEUES_VERSION = 1
 
 /**
  * @typedef {import('./github.mjs').Snapshot} Snapshot
  * @typedef {import('./github.mjs').Issue} Issue
- * @typedef {'intake' | 'waiting' | 'task' | 'running' | 'human' | 'promote'} Column
+ * @typedef {import('./labels.mjs').Column} Column
  * @typedef {{
  *   repo: string, number: number, title: string, url: string, createdAt: string | null, updatedAt: string | null,
  *   labels: string[], why: string | null, priority: string | null, wait?: Wait, decide?: DecideSummary,
@@ -39,18 +39,13 @@ export const QUEUES_VERSION = 1
 /** @returns {Record<Column, Item[]>} */
 const emptyColumns = () => ({ intake: [], waiting: [], task: [], running: [], human: [], promote: [] })
 
-/** The column an issue belongs in, as canopy places it. @param {string[]} labels @returns {Column | null} */
-export function columnOf(labels) {
-  if (labels.includes(RUNNING)) return 'running'
-  if (labels.includes(Q.intake) && (labels.includes(WAIT.deferred) || labels.includes(WAIT.blocked))) return 'waiting'
-  for (const c of /** @type {const} */ (['human', 'task', 'promote', 'intake'])) if (labels.includes(Q[c])) return c
-  return null
-}
-
 const PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED'])
 const PENDING = new Set(['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED', 'EXPECTED'])
 
-/** Check counts by state → passed, failed and pending (canopy's `tallyOf`). @param {{ state: string, count: number }[] | undefined} rows */
+/**
+ * Check counts by state → passed, failed and pending; null when there are none. A completed check run with no
+ * conclusion yet (`COMPLETED`) is left out rather than guessed at. canopy counts GitHub's rollup with it too.
+ * @param {{ state: string, count: number }[] | undefined} rows */
 export function tallyOf(rows) {
   if (!rows?.length) return null
   const t = { passed: 0, failed: 0, pending: 0 }

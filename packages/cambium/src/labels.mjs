@@ -34,6 +34,25 @@ export const RESCUE_LABEL = 'rescue'
 /** Marks an issue caught in a blocked-by loop (stall.mjs); older cambium versions put it on a report they filed. */
 export const STALL_LABEL = 'stall'
 
+/**
+ * The board's columns, as cambium's queue view (queue-view.mjs) and canopy (`@oakgreencc/cambium/labels`) place
+ * issues in them. `waiting`: in `q:intake`, but triage parked it (`wait:*`).
+ */
+export const COLUMNS = /** @type {const} */ (['intake', 'waiting', 'task', 'running', 'human', 'promote'])
+/** @typedef {(typeof COLUMNS)[number]} Column */
+
+/**
+ * The column an open issue belongs in, by its labels: `running` wins over any queue; a `q:intake` issue with a
+ * `wait:*` label is `waiting`, not awaiting triage; null when it is in no queue.
+ * @param {string[]} labels @returns {Column | null}
+ */
+export function columnOf(labels) {
+  if (labels.includes(RUNNING)) return 'running'
+  if (labels.includes(Q.intake) && (labels.includes(WAIT.deferred) || labels.includes(WAIT.blocked))) return 'waiting'
+  for (const c of /** @type {const} */ (['human', 'task', 'promote', 'intake'])) if (labels.includes(Q[c])) return c
+  return null
+}
+
 /** @param {string[]} labels */
 export const queueOf = (labels) => labels.find((l) => l.startsWith('q:')) ?? null
 
