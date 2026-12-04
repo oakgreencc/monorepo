@@ -42,6 +42,7 @@
     "name": "canopy"
   },
   "dependencies": {
+    "@oakgreencc/cambium": "workspace:*",
     "@oakgreencc/graft": "workspace:*"
   }
 }

@@ -6,13 +6,12 @@ import { LABEL_GUIDE_PATH } from './label-guide.mjs'
 import {
   QUEUE_LABELS,
   configuredRepos,
-  forestConfigPath,
   gitRoot,
   heartbeatFreshness,
   heartbeatPath,
+  loadStackForest,
   myceliumSources,
   projectConfigSource,
-  readForestFile,
 } from './stack.mjs'
 
 /**
@@ -110,24 +109,25 @@ export async function runDoctor(ctx) {
     ),
   )
 
-  const configFile = forestConfigPath(ctx)
-  const cambium = readForestFile(configFile)
-  checks.push(...machineChecks(ctx, configFile, cambium))
+  const loaded = loadStackForest(ctx)
+  const configFile = loaded.path
+  const present = loaded.forest.cambium !== undefined
+  checks.push(...machineChecks(ctx, loaded))
   checks.push(
     check(
       'cambium config',
-      cambium.present,
-      cambium.present ? `"cambium" in ${configFile}` : `no "cambium" section in ${configFile}`,
+      present,
+      present ? `"cambium" in ${configFile}` : `no "cambium" section in ${configFile}`,
       'oakgreen setup',
     ),
   )
 
-  checks.push(await cambiumStatusCheck(ctx, cambium.present && !cambium.error, configFile))
+  checks.push(await cambiumStatusCheck(ctx, present && !loaded.error, configFile))
 
-  const beat = heartbeatFreshness(heartbeatPath(cambium.config, ctx.home), ctx.now)
+  const beat = heartbeatFreshness(heartbeatPath(loaded, ctx.home), ctx.now)
   checks.push(check('cambium heartbeat', beat.ok, beat.detail, 'cambium start --once, or check the launchd agent'))
 
-  checks.push(...(await labelChecks(ctx, cambium.forest)))
+  checks.push(...(await labelChecks(ctx, loaded.projects)))
   checks.push(...myceliumChecks(ctx.env, ctx.myceliumProjects ?? []))
 
   const root = gitRoot(ctx.cwd)
@@ -164,10 +164,14 @@ export async function runDoctor(ctx) {
 }
 
 /**
- * forest.json parses, `~/.oakgreen/env` is the owner's alone (0600), and no pre-forest file is left.
- * @param {Context} ctx @param {string} file @param {ReturnType<typeof readForestFile>} forest @returns {Check[]}
+ * forest.json parses and its projects are valid, `~/.oakgreen/env` is the owner's alone (0600), and no pre-forest
+ * file is left.
+ * @param {Context} ctx @param {import('@oakgreencc/graft/forest').Loaded} loaded @returns {Check[]}
  */
-export function machineChecks(ctx, file, forest) {
+export function machineChecks(ctx, loaded) {
+  const file = loaded.path
+  // The old shape is the shape check's; the old files are the old paths check's.
+  const error = loaded.error && !loaded.error.migrate ? loaded.error.message : null
   const where = { home: ctx.home, env: ctx.env }
   const envFile = envFilePath(where)
   const mode = existsSync(envFile) ? statSync(envFile).mode & 0o777 : null
@@ -177,9 +181,9 @@ export function machineChecks(ctx, file, forest) {
   return [
     check(
       'forest.json',
-      forest.exists && !forest.error,
-      forest.error ? `${file}: ${forest.error}` : forest.exists ? file : `missing ${file}`,
-      forest.error ? `fix the JSON in ${file}` : 'oakgreen setup',
+      loaded.present && !error,
+      error ?? (loaded.present ? file : `missing ${file}`),
+      error ? `fix the JSON in ${file}` : 'oakgreen setup',
     ),
     check(
       'env file',
@@ -188,9 +192,9 @@ export function machineChecks(ctx, file, forest) {
       `chmod 600 ${envFile}`,
     ),
     check('old paths', old.length === 0, old.length ? `still there: ${old.join(', ')}` : 'none left', MIGRATE),
-    ...(forest.forest
+    ...(loaded.present
       ? (() => {
-          const shape = oldShapeOf(forest.forest)
+          const shape = oldShapeOf(loaded.forest)
           return [
             check(
               'forest.json shape',
@@ -228,9 +232,9 @@ async function cambiumStatusCheck(ctx, configured, configFile) {
   return check('cambium status', ok, detail, 'start the daemon: cambium install, then launchctl bootstrap')
 }
 
-/** @param {Context} ctx @param {Record<string, any> | null} forest @returns {Promise<Check[]>} */
-async function labelChecks(ctx, forest) {
-  const repos = configuredRepos({ repo: ctx.repo, forest })
+/** @param {Context} ctx @param {{ slug: string }[]} projects @returns {Promise<Check[]>} */
+async function labelChecks(ctx, projects) {
+  const repos = configuredRepos({ repo: ctx.repo, slugs: projects.map((p) => p.slug) })
   if (!repos.length) {
     return [
       check(

@@ -7,10 +7,9 @@ import {
   cambiumSkeleton,
   configuredRepos,
   projectSkeleton,
-  forestConfigPath,
   gitRoot,
+  loadStackForest,
   myceliumSources,
-  readForestFile,
   slugFromRemote,
 } from './stack.mjs'
 
@@ -49,29 +48,30 @@ export async function runSetup(ctx) {
   const steps = []
   let ok = true
 
-  const file = forestConfigPath(ctx)
-  const existing = readForestFile(file)
-  let config = existing.config
+  const loaded = loadStackForest(ctx)
+  const file = loaded.path
+  const present = loaded.forest.cambium !== undefined
+  let config = present ? loaded.section : null
   /** @type {Record<string, any>} */
-  let forest = existing.forest ?? {}
-  if (existing.error) {
-    print(`! ${file} is not a JSON object (${existing.error}); left as is`)
+  let forest = loaded.forest
+  if (loaded.error) {
+    print(`! ${loaded.error.message}; ${file} left as is`)
     ok = false
   } else {
     const slug = ctx.repo ?? (await originSlug(ctx))
-    const projects = forest.projects && typeof forest.projects === 'object' ? forest.projects : {}
+    const projects = forest.projects ?? {}
     const addProject = slug && !(slug in projects)
-    if (existing.present) print(`= "cambium" section in ${file} exists; left as is`)
+    if (present) print(`= "cambium" section in ${file} exists; left as is`)
     else config = cambiumSkeleton()
     if (!slug && !Object.keys(projects).length)
       steps.push(`Add your repo to ${file}: "projects": { "owner/name": { "path": "<its clone>" } }`)
-    if (!existing.present || addProject) {
+    if (!present || addProject) {
       forest = {
         ...forest,
         ...(addProject ? { projects: { ...projects, [slug]: projectSkeleton(gitRoot(ctx.cwd) ?? ctx.cwd) } } : {}),
         cambium: config,
       }
-      const what = [!existing.present && 'the "cambium" section', addProject && `projects["${slug}"]`]
+      const what = [!present && 'the "cambium" section', addProject && `projects["${slug}"]`]
         .filter(Boolean)
         .join(' and ')
       if (dryRun) print(`+ would write ${what} of ${file}`)
@@ -92,7 +92,7 @@ export async function runSetup(ctx) {
     }
   }
 
-  const repos = configuredRepos({ repo: ctx.repo, forest })
+  const repos = configuredRepos({ repo: ctx.repo, slugs: Object.keys(forest.projects ?? {}) })
   if (!repos.length) steps.push('Re-run `oakgreen setup --repo owner/name` to create the queue labels')
   for (const repo of repos) {
     try {

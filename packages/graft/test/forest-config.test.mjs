@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { appFor, graftHome, loadUserConfig } from '../src/config.mjs'
-import { projectsFor, projectsOf, secretOf } from '../src/forest.mjs'
+import { isSlug, loadForest, projectsFor, projectsOf, secretOf, untilde } from '../src/forest.mjs'
 
 const home = () => mkdtempSync(join(tmpdir(), 'graft-forest-'))
 
@@ -104,4 +104,102 @@ test('forest schema: projectsFor, env refs, a literal credential refused', () =>
     /projects\["a\/one"\]\.mycelium\.ascKeyP8: K is not set/,
   )
   assert.throws(() => secretOf({ ...base, ref: 'literal', values: {} }), /is a credential/)
+})
+
+/** loadForest over an in-memory home: `files` by absolute path, `dirs` the legacy paths that exist. */
+const fake = (/** @type {Record<string, string>} */ files = {}, /** @type {string[]} */ dirs = []) => ({
+  home: '/h',
+  read: (/** @type {string} */ p) => files[p] ?? null,
+  exists: (/** @type {string} */ p) => dirs.includes(p) || p in files,
+})
+const FOREST = '/h/.oakgreen/forest.json'
+
+test('loadForest: the path is --config, then $OAKGREEN_FOREST_CONFIG_PATH, then ~/.oakgreen/forest.json', () => {
+  assert.equal(loadForest('canopy', { ...fake(), env: {} }).path, FOREST)
+  assert.equal(loadForest('canopy', { ...fake(), env: {} }).explicit, false)
+  const env = { OAKGREEN_FOREST_CONFIG_PATH: '~/e.json' }
+  assert.equal(loadForest('canopy', { ...fake(), env }).path, '/h/e.json')
+  assert.equal(loadForest('canopy', { ...fake(), env }).explicit, true)
+  assert.equal(loadForest('canopy', { ...fake(), env, config: '/f.json' }).path, '/f.json')
+  assert.equal(loadForest('canopy', { ...fake(), env: {}, config: 'rel.json', cwd: '/w' }).path, '/w/rel.json')
+})
+
+test('loadForest: each setting is flag, then environment variable, then the section, then the default', () => {
+  const files = { [FOREST]: JSON.stringify({ canopy: { port: 1, host: 'file', state: '~/s.json' } }) }
+  const settings = {
+    port: { env: 'PORT', default: 9 },
+    host: { env: 'HOST', default: 'def' },
+    cache: { env: 'CACHE', default: 5 },
+    state: { default: '~/d.json', path: true },
+  }
+  const at = (/** @type {any} */ flags, /** @type {any} */ env) =>
+    loadForest('canopy', { ...fake(files), env, flags, settings }).settings
+  assert.deepEqual(at({}, {}), { port: 1, host: 'file', cache: 5, state: '/h/s.json' })
+  assert.deepEqual(at({}, { PORT: '2', HOST: '' }), { port: '2', host: 'file', cache: 5, state: '/h/s.json' })
+  assert.deepEqual(at({ port: 3, state: 'x.json' }, { PORT: '2' }).port, 3)
+  assert.equal(at({ state: '/abs.json' }, {}).state, '/abs.json')
+  const none = loadForest('canopy', { ...fake(), env: {}, settings })
+  assert.deepEqual(none.settings, { port: 9, host: 'def', cache: 5, state: '/h/d.json' }, 'no file: the defaults')
+  assert.equal(none.present, false)
+  assert.equal(none.error, null, 'a missing file is not an error')
+})
+
+test("loadForest: the service's section and the projects it acts on, validated", () => {
+  const files = {
+    [FOREST]: JSON.stringify({
+      projects: { 'o/a': { path: '~/a', mycelium: { x: 1 } }, 'o/b': { path: '/b' } },
+      mycelium: { status: 's' },
+    }),
+  }
+  const m = loadForest('mycelium', { ...fake(files), env: {} })
+  assert.deepEqual(m.section, { status: 's' })
+  assert.deepEqual(
+    m.projects.map((p) => p.slug),
+    ['o/a'],
+    'mycelium acts only on projects with its subsection',
+  )
+  assert.deepEqual(
+    loadForest('canopy', { ...fake(files), env: {} }).projects.map((p) => p.slug),
+    ['o/a', 'o/b'],
+  )
+  const bad = loadForest('canopy', { ...fake({ [FOREST]: '{"projects":{"nope":{}}}' }), env: {} })
+  assert.match(String(bad.error?.message), /forest\.json: projects\["nope"\]: the key must be owner\/name/)
+  assert.equal(bad.error?.migrate, false)
+  const broken = loadForest('canopy', { ...fake({ [FOREST]: '{' }), env: {} })
+  assert.match(String(broken.error?.message), /^\/h\/\.oakgreen\/forest\.json: /)
+  const enoent = loadForest('canopy', {
+    home: '/h',
+    env: {},
+    exists: () => false,
+    read: () => {
+      throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+    },
+  })
+  assert.equal(enoent.error, null, 'a reader that throws ENOENT reads as no file')
+})
+
+test('loadForest: an unmigrated machine is refused, naming oakgreen config migrate', () => {
+  const old = loadForest('cambium', { ...fake({}, ['/h/.cambium']), env: {} })
+  assert.equal(old.error?.migrate, true)
+  assert.match(String(old.error?.message), /\/h\/\.cambium.*no "cambium" section.*oakgreen config migrate/)
+  assert.equal(
+    loadForest('cambium', { ...fake({ [FOREST]: '{"cambium":{}}' }, ['/h/.cambium']), env: {} }).error,
+    null,
+    'a section in forest.json: migrated, the old files are left over',
+  )
+  assert.equal(loadForest('cambium', { ...fake({}, ['/h/.cambium']), env: {}, legacy: false }).error, null)
+  const shape = loadForest('canopy', { ...fake({ [FOREST]: '{"cambium":{"repos":[]}}' }), env: {}, legacy: false })
+  assert.equal(shape.error?.migrate, true, 'the old shape is refused even without the legacy check')
+  assert.match(String(shape.error?.message), /cambium\.repos.*oakgreen config migrate/)
+  const both = loadForest('canopy', { ...fake({ [FOREST]: '{' }, ['/h/.canopy']), env: {} })
+  assert.equal(both.error?.migrate, true, 'the migration refusal wins over a parse error')
+})
+
+test('untilde and isSlug', () => {
+  assert.equal(untilde('~', '/h'), '/h')
+  assert.equal(untilde('~/x', '/h'), '/h/x')
+  assert.equal(untilde('x', '/h', '/w'), '/w/x')
+  assert.ok(isSlug('o/r.x-y'))
+  assert.ok(!isSlug('o'))
+  assert.ok(!isSlug(7))
 })

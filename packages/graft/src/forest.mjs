@@ -13,14 +13,17 @@
  * Precedence, in every service: flag > environment variable > forest.json > default.
  *
  * The one home of forest.json's schema: cambium, canopy, mycelium and oakgreen import it as `@oakgreencc/graft/forest`.
- * graft has no dependencies of its own, so depending on it costs the others nothing.
+ * graft has no dependencies of its own, so depending on it costs the others nothing. A service reads its settings
+ * through {@link loadForest}, which finds the file, reads it, refuses an unmigrated machine, picks out the section,
+ * validates the projects and applies the precedence; the primitives below it are for `oakgreen config migrate` and
+ * the writers.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 /** @typedef {Record<string, string | undefined>} Env */
-/** @typedef {{ env?: Env, home?: string }} Where `home` over `env.HOME` over the OS's. */
+/** @typedef {{ env?: Env, home?: string, cwd?: string }} Where `home` over `env.HOME` over the OS's; `cwd` resolves a relative path. */
 
 export const FOREST_PATH_ENV = 'OAKGREEN_FOREST_CONFIG_PATH'
 export const MIGRATE = 'oakgreen config migrate'
@@ -47,8 +50,15 @@ export const serviceDir = (service, w = {}) => join(oakgreenDir(w), service)
 /** `~/.oakgreen/env`. @param {Where} [w] */
 export const envFilePath = (w = {}) => join(oakgreenDir(w), 'env')
 
-/** `~` and `~/…` against `home`; anything else resolved. @param {string} p @param {string} home */
-export const untilde = (p, home) => (p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : resolve(p))
+/**
+ * `~` and `~/…` against `home`; anything else resolved against `cwd` (the process's when not given).
+ * @param {string} p @param {string} home @param {string} [cwd]
+ */
+export const untilde = (p, home, cwd) =>
+  p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : cwd ? resolve(cwd, p) : resolve(p)
+
+/** Is `s` an `owner/name` slug. @param {unknown} s @returns {s is string} */
+export const isSlug = (s) => typeof s === 'string' && SLUG.test(s)
 
 /**
  * forest.json's path: `flag` (a `--config`), then `$OAKGREEN_FOREST_CONFIG_PATH`, then `~/.oakgreen/forest.json`.
@@ -56,7 +66,7 @@ export const untilde = (p, home) => (p === '~' ? home : p.startsWith('~/') ? joi
  */
 export function forestPath(flag, w = {}) {
   const env = w.env ?? process.env
-  return untilde(flag || env[FOREST_PATH_ENV] || join(oakgreenDir(w), 'forest.json'), homeOf(w))
+  return untilde(flag || env[FOREST_PATH_ENV] || join(oakgreenDir(w), 'forest.json'), homeOf(w), w.cwd)
 }
 
 /** @param {string} p @returns {string | null} */
@@ -293,4 +303,107 @@ export function assertMigrated(service, forest, w = {}, exists = existsSync) {
     throw new Error(
       `found ${old.join(', ')} from before forest.json, and forest.json has no "${service}" section; run \`${MIGRATE}\``,
     )
+}
+
+/** A config error: `migrate` when the machine must run `oakgreen config migrate` first. */
+export class ForestError extends Error {
+  /** @param {string} message @param {boolean} [migrate] */
+  constructor(message, migrate = false) {
+    super(message)
+    this.name = 'ForestError'
+    this.migrate = migrate
+  }
+}
+
+/**
+ * @typedef {{ env?: string, default?: unknown, path?: boolean }} Setting
+ *   One setting a service reads: its environment variable, its default, and whether it is a path (`~` and relative
+ *   paths resolved).
+ * @typedef {Where & {
+ *   config?: string,
+ *   flags?: Record<string, unknown>,
+ *   settings?: Record<string, Setting>,
+ *   legacy?: boolean,
+ *   read?: (p: string) => string | null,
+ *   exists?: (p: string) => boolean,
+ * }} LoadOptions
+ *   `config`: the `--config` flag. `flags`: the flags, keyed by setting. `legacy: false` skips the look for the
+ *   service's pre-forest files (the shape is still checked). `read` may return null or throw ENOENT for a missing file.
+ * @typedef {{
+ *   path: string, explicit: boolean, present: boolean, forest: Record<string, any>,
+ *   section: Record<string, any>, projects: Project[], settings: Record<string, any>, error: ForestError | null,
+ * }} Loaded
+ *   `explicit`: the path came from `--config` or `$OAKGREEN_FOREST_CONFIG_PATH`. `forest`: the file as parsed (`{}`
+ *   when absent or unreadable). `section` and `projects`: the service's, validated (`{}`/`[]` when they are not).
+ *   `settings`: each of `settings` by precedence. `error`: the first thing wrong, a migration refusal first; the
+ *   parts that did load are still filled, for a caller that only reports it.
+ */
+
+/**
+ * One service's settings from forest.json: the file (`config`, then `$OAKGREEN_FOREST_CONFIG_PATH`, then
+ * `~/.oakgreen/forest.json`), refused when the machine is not migrated, its section and the projects it acts on
+ * ({@link projectsFor}), and each named setting by precedence: flag > environment variable > section > default.
+ * Never throws for a config problem; it returns it as `error`. A missing file is not an error.
+ * @param {string} service @param {LoadOptions} [o] @returns {Loaded}
+ */
+export function loadForest(service, o = {}) {
+  const env = o.env ?? process.env
+  const where = { env, home: o.home, cwd: o.cwd }
+  const home = homeOf(where)
+  const path = forestPath(o.config, where)
+  const explicit = Boolean(o.config || env[FOREST_PATH_ENV])
+  const read = o.read ?? readIfThere
+  const readOrNull = (/** @type {string} */ p) => {
+    try {
+      return read(p)
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code === 'ENOENT') return null
+      throw err
+    }
+  }
+  /** @type {ForestError | null} */
+  let error = null
+  const fail = (/** @type {unknown} */ err, migrate = false) => {
+    error ??= new ForestError(/** @type {Error} */ (err).message, migrate)
+  }
+  /** @type {Record<string, any>} */
+  let forest = {}
+  let present = false
+  try {
+    ;({ forest, present } = readForest(path, readOrNull))
+  } catch (err) {
+    fail(err)
+  }
+  /** @type {ForestError | null} */
+  let migrateError = null
+  try {
+    if (o.legacy === false) assertCurrentShape(forest)
+    else assertMigrated(service, forest, where, o.exists ?? existsSync)
+  } catch (err) {
+    migrateError = new ForestError(/** @type {Error} */ (err).message, true)
+  }
+  if (migrateError) error = migrateError
+  /** @type {Record<string, any>} */
+  let section = {}
+  /** @type {Project[]} */
+  let projects = []
+  try {
+    section = sectionOf(forest, service)
+  } catch (err) {
+    fail(new Error(`${path}: ${/** @type {Error} */ (err).message}`))
+  }
+  try {
+    projects = projectsFor(forest, service)
+  } catch (err) {
+    fail(new Error(`${path}: ${/** @type {Error} */ (err).message}`))
+  }
+  /** @type {Record<string, any>} */
+  const settings = {}
+  const set = (/** @type {unknown} */ v) => v !== undefined && v !== null && v !== ''
+  for (const [key, spec] of Object.entries(o.settings ?? {})) {
+    const fromEnv = spec.env ? env[spec.env] : undefined
+    const v = [o.flags?.[key], fromEnv, section[key]].find(set) ?? spec.default
+    settings[key] = spec.path && typeof v === 'string' && v ? untilde(v, home, o.cwd) : v
+  }
+  return { path, explicit, present, forest, section, projects, settings, error }
 }

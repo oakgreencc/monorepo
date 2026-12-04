@@ -77,13 +77,6 @@ test("loadRoutes: defaults, overlaid by forest.json's proxy section; null drops 
   assert.deepEqual(r.routes, { canopy: 4400, grafana: 3000 })
   assert.equal(r.errors.length, 2)
   assert.match(loadRoutes({ home: '/h', read: () => '{', exists: none }).errors[0], /forest\.json/)
-  const elsewhere = loadRoutes({
-    home: '/h',
-    env: { OAKGREEN_FOREST_CONFIG_PATH: '/f.json' },
-    exists: none,
-    read: (p) => (p === '/f.json' ? '{"proxy":{"routes":{"x":1}}}' : null),
-  })
-  assert.equal(elsewhere.routes.x, 1)
 })
 
 test('loadRoutes: only the old ~/.oakgreen/proxy.json there is refused, naming oakgreen config migrate', () => {

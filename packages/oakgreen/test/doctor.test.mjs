@@ -147,21 +147,15 @@ test('no configured repository is a failed label check', async () => {
   assert.equal(r.code, 1)
 })
 
-test('--config and $OAKGREEN_FOREST_CONFIG_PATH choose forest.json', async () => {
+test("--config chooses forest.json; its projects and cambium's heartbeat are checked", async () => {
   const { ports } = healthy()
   const dir = tempDir({
     'c.json': JSON.stringify({ projects: { 'a/b': {} }, cambium: { paths: { home: '/nowhere' } } }),
   })
   const gh = fakeGithub({ 'a/b': ALL_LABELS.slice() })
-  const viaEnv = await run(['doctor', '--json'], {
-    ...ports,
-    env: { OAKGREEN_FOREST_CONFIG_PATH: `${dir}/c.json` },
-    github: gh.client,
-  })
-  const names = JSON.parse(viaEnv.out).checks.map((/** @type {any} */ c) => c.name)
-  assert.ok(names.includes('queue labels a/b'))
   const viaFlag = await run(['doctor', '--json', '--config', `${dir}/c.json`], { ...ports, github: gh.client })
   const checks = JSON.parse(viaFlag.out).checks
+  assert.ok(checks.some((/** @type {any} */ c) => c.name === 'queue labels a/b'))
   assert.match(checks.find((/** @type {any} */ c) => c.name === 'cambium heartbeat').detail, /\/nowhere\/state\.json/)
 })
 
