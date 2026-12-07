@@ -12,12 +12,14 @@ import * as inboxView from './inbox-view.mjs'
 import * as intakeView from './intake-view.mjs'
 import * as tracesView from './traces-view.mjs'
 import * as graphsView from './graphs-view.mjs'
+import * as boardView from './board-view.mjs'
+import * as censusView from './census.mjs'
 
 /**
  * The page's pure parts, inlined into its script: the tested functions by their source (`String(fn)`), and the
  * view modules' constants as JSON. Each view module's functions use nothing but their arguments and each other.
  */
-const VIEWS = [format, healthView, queueView, inboxView, intakeView, tracesView, graphsView]
+const VIEWS = [format, healthView, queueView, inboxView, intakeView, tracesView, graphsView, boardView, censusView]
 export const INLINED = [
   ...[
     inboxItems,
@@ -49,26 +51,28 @@ const RING =
   '<path d="M314.416 297.44A80 80 0 0 1 225.033 326.004 80 80 0 0 1 170 250a80 80 0 0 1 55.033-76.004 80 80 0 0 1 89.383 28.565"/></svg>'
 
 const CSS = `
-/* The oakgreen.cc forest (docs/DESIGN.md, "The Forest Manual"): one green family from Forest Black to Mint Ink, flat,
-   hairlines and tonal steps instead of shadows. Dark is the forest at night; light is Moss Paper. Brand Green marks one
-   thing per region (the current tab, the primary action, focus); Mint High is link text. Status hues are the docs'
-   semantic gold and rust. --flow-* steps the green ramp intake to promote; --fam-* tells cambium (green), claude (the
-   docs' semantic blue) and mycelium (bark) spans apart. */
-:root{color-scheme:light dark;--bg:#f6f8f3;--panel:#eef3eb;--raised:#fbfcf9;--line:#d3dfd2;--strong:#0b190f;--text:#15301e;
---muted:#2b4434;--faint:#4a6352;--chip:#e1ebdf;--accent-low:#d5e8d9;--bar:#c6d5c8;--ring:#cfdfd1;
---brand:#2e7547;--accent:#2e7547;--link:#2e7547;--label:#2e7547;--on-brand:#f6f8f3;
---ok:#2e7547;--warn:#8f5f0c;--err:#b73a2c;
---flow-1:#a6cdb0;--flow-2:#6aa77b;--flow-3:#2e7547;--flow-4:#1b4a2b;
---fam-cambium:#3c9057;--fam-claude:#3d6db3;--fam-mycelium:#93774a;--health:var(--faint);
+/* The tracking board: a cool clinical ground, a teal shell, and an acuity scale (red, orange, yellow, green, grey) that
+   only ever marks urgency on an item's leading edge. Every number is tabular; mono is for commands and ids only. Light
+   by day beside an editor, dark by the OS. --flow-* and --fam-* stay data series for the Debug views. */
+:root{color-scheme:light dark;--bg:#f4f6f5;--panel:#ffffff;--raised:#ffffff;--line:#dde3e0;--strong:#0f1a17;--text:#1b2925;
+--muted:#3d4d48;--faint:#5a6a65;--chip:#e8eeeb;--accent-low:#e0eeec;--bar:#c9d3cf;--ring:#d5e2df;
+--brand:#1f6f68;--accent:#1f6f68;--link:#1b6660;--label:#1f6f68;--on-brand:#ffffff;
+--ok:#2f7d4c;--warn:#a2590a;--err:#c2352b;
+--shell:#1f6f68;--shell-ink:#e6f2f0;--shell-faint:#b4d4cf;
+--ac-critical:#d6342c;--ac-high:#e08a1e;--ac-medium:#e3c22b;--ac-low:#3c9057;--ac-none:#c3ccc8;
+--flow-1:#a6cdc6;--flow-2:#5ea99f;--flow-3:#1f6f68;--flow-4:#124741;
+--fam-cambium:#2e8a80;--fam-claude:#3d6db3;--fam-mycelium:#93774a;--health:var(--faint);
 --sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
 --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px}
-@media (prefers-color-scheme:dark){:root{--bg:#0b190f;--panel:#0f2215;--raised:#10241a;--line:#1d3a25;--strong:#eef5ef;--text:#d6e3d8;
---muted:#b4c6b8;--faint:#87a08d;--chip:#142c1c;--accent-low:#173620;--bar:#24412d;--ring:#1d4128;
---brand:#3c9057;--accent:#3c9057;--link:#92d3a6;--label:#56ad70;--on-brand:#0b190f;
---ok:#56ad70;--warn:#d9a640;--err:#e0624f;
---flow-1:#2a5c39;--flow-2:#3c9057;--flow-3:#56ad70;--flow-4:#92d3a6;
---fam-cambium:#56ad70;--fam-claude:#7ea6dc;--fam-mycelium:#c2a874}}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1714;--panel:#141f1b;--raised:#182521;--line:#24332e;--strong:#eef4f1;--text:#d7e2de;
+--muted:#b0bfba;--faint:#8b9b96;--chip:#1c2a26;--accent-low:#16332f;--bar:#2c3c37;--ring:#1d302c;
+--brand:#3fa79b;--accent:#3fa79b;--link:#7fd0c5;--label:#5fbcb0;--on-brand:#0b1512;
+--ok:#5cb37a;--warn:#f0a23a;--err:#ef6a5f;
+--shell:#123f3b;--shell-ink:#e6f2f0;--shell-faint:#94bab4;
+--ac-critical:#ef5a50;--ac-high:#f0a23a;--ac-medium:#e8cd45;--ac-low:#5cb37a;--ac-none:#4a5853;
+--flow-1:#24504a;--flow-2:#2e8a80;--flow-3:#3fa79b;--flow-4:#8fd8cd;
+--fam-cambium:#5fbcb0;--fam-claude:#7ea6dc;--fam-mycelium:#c2a874}}
 body[data-health=ok]{--health:var(--ok)}body[data-health=warn]{--health:var(--warn)}body[data-health=err]{--health:var(--err)}body.down{--health:var(--faint)}
 *{box-sizing:border-box}
 html{scrollbar-color:var(--bar) transparent;caret-color:var(--brand);accent-color:var(--brand)}
@@ -351,6 +355,7 @@ tr.src-row td[data-k]::before{content:attr(data-k) " ";color:var(--faint)}
 table.stack-sm tr.src-err{display:block}table.stack-sm tr.src-err td{display:block;padding:0 0 10px}
 .filings .c-src{grid-row:1;color:var(--strong)}.filings .c-act{grid-column:2;grid-row:1;justify-self:end}
 .filings .c-when{grid-row:2;color:var(--muted)}.filings .c-issue{grid-column:2;grid-row:2;justify-self:end}.filings .c-ext{grid-column:1/-1}}
+@media (max-width:1100px){.flowr{grid-template-columns:130px 70px minmax(0,1fr) 160px}.fl-d{display:none}}
 @media (max-width:900px){.ib{grid-template-columns:minmax(0,1fr)}.ib.open>.figs,.ib.open>.ib-side,.ib:not(.open)>.ib-pane{display:none}
 .ib-pane{position:static;max-height:none;padding:var(--s3) var(--s4) var(--s4)}.back{display:inline-block}
 .dd{position:static}.menu{left:var(--s3);right:var(--s3);max-width:none}.dd-sort .menu{left:auto}}
@@ -500,6 +505,138 @@ a.lv-flag{cursor:pointer;outline:none}a.lv-flag:hover rect{fill:var(--label)}a.l
 .lv-quiet[hidden]{display:none}
 @media (max-width:480px){.lv-head{padding:var(--s3) var(--s3) 0}.lv-about{padding:0 var(--s3)}.lv-canvas{padding:26px var(--s3) var(--s3)}}
 @media (prefers-reduced-motion:reduce){.gx-drawer,.gx.drawer-open .gx-drawer,.gx-scrim,.gx-tip,.mark,.tab,.row,.btn,.dd-btn,.icon-btn{transition:none}}
+/* ---- Shell: a teal rail for the three jobs, then the census and the timeline over whichever view is open. ---- */
+body{font-size:13.5px;display:grid;grid-template-columns:76px minmax(0,1fr);height:100vh;overflow:hidden}
+#rail{background:var(--shell);color:var(--shell-ink);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0 12px;height:100vh;position:relative;z-index:3}
+#rail .mark{width:28px;height:28px;margin-bottom:16px;color:var(--shell-ink)}
+body[data-health=warn] #rail .mark{color:#f6c063}body[data-health=err] #rail .mark{color:#ff9a8f}body.down #rail .mark{color:var(--shell-faint)}
+.nav{appearance:none;border:0;background:none;width:62px;padding:8px 0 7px;border-radius:12px;display:grid;justify-items:center;gap:1px;font:inherit;font-size:11px;color:var(--shell-faint);cursor:pointer;transition:background-color .15s ease-out,color .15s ease-out}
+.nav b{font-size:18px;font-weight:600;line-height:1.2;color:var(--shell-ink);font-variant-numeric:tabular-nums}
+.nav:hover{background:rgba(255,255,255,.08);color:var(--shell-ink)}
+.nav[aria-current=page]{background:rgba(255,255,255,.16);color:#fff}
+.nav:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.nav .lamp{width:12px;height:12px;margin:5px 0 4px;border-radius:50%;background:var(--shell-faint)}
+.nav .lamp.ok{background:#8fdba6}.nav .lamp.warn{background:#f6c063}.nav .lamp.err{background:#ff8a7f}
+.nav b.attn{color:#ffd28a}
+#rail .foot{margin-top:auto;font-size:11px;line-height:1.35;color:var(--shell-faint);text-align:center;padding:0 4px}
+#rail .foot b{display:block;color:var(--shell-ink);font-weight:500}
+#app{min-width:0;height:100vh;display:grid;grid-template-rows:auto auto auto minmax(0,1fr)}
+#top{position:static;border:0}
+/* Census: the verdict sentence, then one cell per number, each with a single definition on hover. */
+.census{display:grid;grid-template-columns:minmax(300px,2.4fr) repeat(7,minmax(92px,1fr));background:var(--panel);border-bottom:1px solid var(--line)}
+.verdict{padding:12px 20px;display:grid;align-content:center;gap:2px;min-width:0}
+.verdict strong{font-size:19px;font-weight:600;letter-spacing:-.012em;line-height:1.2;color:var(--strong);text-wrap:balance}
+.verdict span{color:var(--muted);font-size:12.5px;line-height:1.4}
+.verdict.waiting strong{color:var(--warn)}.verdict.down strong,.verdict.warn strong{color:var(--err)}.verdict.working strong{color:var(--ok)}
+.cell{appearance:none;border:0;border-left:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left;padding:11px 14px 10px;display:grid;align-content:center;gap:1px;min-width:0;cursor:pointer;transition:background-color .15s ease-out}
+.cell:hover{background:color-mix(in srgb,var(--brand) 6%,transparent)}.cell:focus-visible{outline-offset:-2px}
+.cell .k{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .v{font-size:24px;font-weight:600;line-height:1.15;color:var(--strong);white-space:nowrap}
+.cell .v small{font-size:12px;font-weight:400;color:var(--muted);margin-left:4px}
+.cell .s{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell.attn .v{color:var(--err)}.cell.amber .v{color:var(--warn)}.cell.zero .v{color:var(--faint);font-weight:400}
+.truth{display:grid;gap:0}.truth:empty{display:none}
+.truth>div{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;padding:7px 20px;font-size:12.5px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--warn) 9%,var(--panel));color:var(--text)}
+.truth>div.err{background:color-mix(in srgb,var(--err) 10%,var(--panel))}.truth>div.info{background:var(--panel);color:var(--muted)}
+.truth b{font-weight:600}
+/* Timeline: canopy's own record of the last 24 hours, one lane per kind of event; drag across it to set a window. */
+.tl{background:var(--panel);border-bottom:1px solid var(--line);padding:8px 20px 6px}
+.tl-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;font-size:12.5px;color:var(--muted);margin-bottom:5px}
+.tl-h b{color:var(--strong);font-weight:600}.tl-h .tl-sp{margin-left:auto}
+.tl-h .n{color:var(--strong);font-weight:600}.tl-h .n.err{color:var(--err)}
+.tl-body{position:relative;user-select:none;touch-action:none}
+.lane{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;height:19px;font-size:11.5px;color:var(--muted)}
+.track{position:relative;height:13px;background:color-mix(in srgb,var(--bar) 30%,transparent);border-radius:3px;overflow:hidden}
+.track i{position:absolute;top:2px;height:9px;border-radius:2px;min-width:2px}
+.track .tick{top:3px;height:7px;width:1px;min-width:1px;background:color-mix(in srgb,var(--brand) 35%,transparent);border-radius:0}.track .tick.bad{background:var(--err);width:2px;top:1px;height:11px}
+.track .span{background:var(--brand)}.track .span.live{background:var(--flow-2)}
+.track .mk{width:3px;min-width:3px}.track .mk.merged{background:var(--ok)}.track .mk.asked{background:var(--warn)}.track .mk.error{background:var(--err)}.track .mk.warn{background:var(--warn);opacity:.7}
+.track .gh{background:color-mix(in srgb,var(--err) 40%,transparent)}
+.track .unrec{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--bar) 60%,transparent) 0 2px,transparent 2px 6px)}
+.axis{position:relative;margin-left:96px;height:15px;font-size:10.5px;color:var(--faint)}.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.tl-win{position:absolute;top:-3px;bottom:-3px;border:2px solid var(--brand);border-radius:4px;background:color-mix(in srgb,var(--brand) 9%,transparent);pointer-events:none}
+.tl-hit{position:absolute;left:96px;right:0;top:0;bottom:0;cursor:crosshair}
+.tl.closed .tl-body,.tl.closed .axis{display:none}.tl.closed{padding-bottom:7px}.tl.closed .tl-h{margin:0}
+#main{overflow:auto;min-height:0;padding:var(--s4) 20px var(--s5);display:grid;align-content:start;grid-auto-rows:max-content;gap:var(--s4);max-width:none}
+#main.board-view{padding:0;overflow:hidden;display:block}
+section{border-radius:12px}
+/* Debug: the drill-downs, one pill each. */
+.subnav{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.subnav .tab{border:1px solid var(--line);background:var(--panel)}.subnav .tab[aria-selected=true]{background:var(--strong);color:var(--bg);border-color:var(--strong)}
+.subnav .tab .count{background:var(--chip)}
+/* Board: the inbox as rows of acuity edge, item, waiting clock and its one next action, beside the selected item. */
+.ib{display:grid;grid-template-columns:minmax(380px,46%) minmax(0,1fr);height:100%;gap:0}
+.ib-side{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
+.ib-list{display:contents}
+.ib-list>ul{overflow:auto;min-height:0;scrollbar-width:thin}
+.ib-list.attn,.ib-side section{border:0;border-radius:0;padding:0;background:none}
+.ib-tools{padding:8px 14px}
+.ib-group{border-top:0;border-bottom:1px solid var(--line);background:var(--bg);color:var(--label);font-weight:600;padding:7px 16px 5px;position:sticky;top:0;z-index:1}
+.row{display:grid;grid-template-columns:7px minmax(0,1fr) auto auto;gap:0;align-items:center;padding:0;min-height:56px;border-top:0;border-bottom:1px solid var(--line)}
+.row .ac{align-self:stretch;background:var(--ac-none)}
+.ac-critical{background:var(--ac-critical)!important}.ac-high{background:var(--ac-high)!important}.ac-medium{background:var(--ac-medium)!important}.ac-low{background:var(--ac-low)!important}
+.row-main{display:grid;gap:2px;padding:8px 12px 8px 13px;min-width:0}
+.row-t{-webkit-line-clamp:1;font-weight:500}
+.row .meta{font-size:12px}
+.row .clock{font-size:13.5px;font-weight:600;color:var(--text);padding:0 12px;white-space:nowrap;text-align:right;min-width:54px}
+.clock.amber{color:var(--warn)}.clock.red{color:var(--err)}
+.row-act{padding-right:12px}
+.row.acted{opacity:.55}.row.acted .row-t::after{content:" · sent";color:var(--ok);font-weight:500}
+.act{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:4px 13px;border-radius:999px;border:1px solid var(--brand);background:var(--panel);color:var(--brand);font:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;text-decoration:none;transition:background-color .15s ease-out,color .15s ease-out}
+.act:hover{background:color-mix(in srgb,var(--brand) 10%,var(--panel));text-decoration:none}
+.act.pri{background:var(--brand);color:var(--on-brand)}.act.pri:hover{background:color-mix(in srgb,var(--brand) 85%,#000)}
+.act.quiet{border-color:var(--line);color:var(--muted)}.act.quiet:hover{color:var(--strong);border-color:var(--bar)}
+.act.danger{border-color:color-mix(in srgb,var(--err) 50%,var(--line));color:var(--err)}
+.act[disabled]{opacity:.55;cursor:progress}
+.row[aria-selected=true]{background:var(--accent-low)}
+.ib-pane{position:static;max-height:none;height:100%;overflow:auto;padding:22px 28px 32px}
+.keys{padding:7px 16px;border-top:1px solid var(--line);margin:0;background:var(--panel)}
+h2.pane-title{font-size:22px;font-weight:600;letter-spacing:-.015em}.pane-title .faint{font-weight:400}
+/* The act block: what resolves the item, first in the pane. */
+.actbox{margin-top:var(--s4);padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.actbox h3{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--strong)}
+.actbox p{margin:0 0 10px;color:var(--muted);max-width:70ch}
+.actbox textarea{width:100%;min-height:84px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit;line-height:1.5;color:var(--text);background:var(--bg)}
+.actbox textarea:focus{outline:2px solid var(--brand);outline-offset:0;border-color:transparent}
+.actrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.actrow .hint{margin-left:auto;font-size:12px;color:var(--faint)}
+.actmsg{margin-top:10px;font-size:12.5px}.actmsg.ok{color:var(--ok)}.actmsg.err{color:var(--err)}.actmsg.pending{color:var(--muted)}
+/* Status: the loop as a wall display. */
+.st-head h1{margin:0;font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.15;color:var(--strong);text-wrap:balance}
+.st-head p{margin:6px 0 0;color:var(--muted);font-size:14.5px;max-width:78ch}
+.st-head.waiting h1{color:var(--warn)}.st-head.down h1,.st-head.warn h1{color:var(--err)}
+.flow6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:0;overflow:hidden}
+.stage{appearance:none;border:0;border-left:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left;padding:14px 16px;display:grid;gap:2px;align-content:start;cursor:pointer;min-width:0}
+.stage:first-child{border-left:0}.stage:hover{background:color-mix(in srgb,var(--brand) 5%,transparent)}.stage:focus-visible{outline-offset:-2px}
+.stage .k{font-size:12.5px;color:var(--muted)}.stage .v{font-size:36px;font-weight:600;line-height:1.1;color:var(--strong)}.stage .v small{font-size:15px;color:var(--muted);font-weight:400}
+.stage .s{font-size:12px;color:var(--faint)}.stage.hot{background:color-mix(in srgb,var(--warn) 9%,var(--panel))}.stage.hot .v{color:var(--warn)}
+.spark{display:flex;align-items:flex-end;gap:2px;height:30px;margin-top:10px}.spark i{flex:1;min-height:1px;background:color-mix(in srgb,var(--brand) 55%,transparent);border-radius:1px 1px 0 0}
+.stage.hot .spark i{background:color-mix(in srgb,var(--warn) 60%,transparent)}
+.spark-note{font-size:11px;color:var(--faint);margin-top:4px}
+.st-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px}
+section.st-sec{background:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 0 18px}
+.st-sec .fig{padding:0}.st-note{margin:8px 0 0;font-size:12px;color:var(--faint)}
+.flowt{display:grid;border-top:1px solid var(--line)}
+.flowr{appearance:none;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;display:grid;grid-template-columns:150px 90px 170px minmax(160px,240px) minmax(0,1fr);gap:16px;align-items:center;min-height:46px;padding:4px 8px}
+.flowr:hover{background:color-mix(in srgb,var(--brand) 5%,transparent)}.flowr:focus-visible{outline-offset:-2px}
+.flowr.hot{background:color-mix(in srgb,var(--warn) 8%,transparent)}.flowr.hot .fl-n{color:var(--warn)}
+.fl-l{font-weight:600;color:var(--strong)}.fl-n{font-size:22px;font-weight:600;color:var(--strong)}.fl-o{font-size:12.5px;color:var(--muted)}.fl-d{font-size:12px;color:var(--faint)}
+.fl-s .spark{margin:0;height:26px}
+.bars7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:end;height:110px;font-size:11.5px;text-align:center;color:var(--faint)}
+.bars7>div{display:grid;gap:3px;align-content:end;height:100%}.bars7 i{display:block;background:var(--brand);border-radius:3px 3px 0 0;min-height:1px}.bars7 b{font-size:12px;color:var(--strong);font-weight:600}
+.agebar{display:flex;height:26px;border-radius:6px;overflow:hidden;margin:4px 0 10px;background:var(--chip)}.agebar i{display:block}
+.ci-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px}.ci-row:first-of-type{border-top:0}
+@media (max-width:1280px){.census{grid-template-columns:minmax(260px,2fr) repeat(4,minmax(86px,1fr))}.census .cell.c-opt{display:none}}
+@media (max-width:1100px){.flow6{grid-template-columns:repeat(3,minmax(0,1fr))}.stage:nth-child(4){border-left:0}.stage:nth-child(n+4){border-top:1px solid var(--line)}}
+@media (max-width:900px){.ib{grid-template-columns:minmax(0,1fr)}.ib.open>.ib-side,.ib:not(.open)>.ib-pane{display:none}.st-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){.flowr{grid-template-columns:minmax(0,1fr) auto}.fl-o,.fl-s{display:none}
+body{display:block;height:auto;overflow:auto;padding-bottom:64px}
+#rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:58px;flex-direction:row;justify-content:space-around;padding:0 8px}#rail .mark,#rail .foot{display:none}
+.nav{width:auto;flex:1;grid-auto-flow:column;justify-content:center;gap:6px;align-items:center;font-size:12px}.nav b{font-size:15px}.nav .lamp{margin:0}
+#app{height:auto;display:block}.census{grid-template-columns:repeat(2,minmax(0,1fr))}.verdict{grid-column:1/-1;border-bottom:1px solid var(--line)}.cell{border-top:1px solid var(--line)}.census .cell:nth-child(even){border-left:0}
+.tl{display:none}#main{overflow:visible;padding:var(--s3)}#main.board-view{height:auto;overflow:visible}.ib{height:auto}.ib-side{display:block}.ib-pane{height:auto;padding:var(--s4)}
+.row{grid-template-columns:7px minmax(0,1fr) auto}.row-act{grid-column:2/-1;padding:0 12px 10px 13px}.flow6{grid-template-columns:repeat(2,minmax(0,1fr))}.stage:nth-child(odd){border-left:0}.stage:nth-child(n+3){border-top:1px solid var(--line)}}
+@media (prefers-reduced-motion:reduce){.nav,.cell,.act,.stage{transition:none}}
 `
 
 const JS = `
@@ -547,7 +684,8 @@ function summary(d) {
   const steps = h('div', { class: 'steps' }, m.steps.length ? m.steps.map((st) =>
     h('span', { class: 'pill ' + st.tone, title: st.title }, st.name, ' ', h('span', { class: 'faint' }, st.took))) : h('span', { class: 'empty' }, 'no steps recorded for this tick'))
   const errs = m.errors.map((e) => h('div', { class: 'err mono' }, e))
-  return section('Last tick', null, steps, errs, stats)
+  return section('Last tick', null, steps, errs, stats,
+    h('p', { class: 'st-note' }, "cambium's own counts: its intake includes parked (wait:*) issues, which the census counts as Parked."))
 }
 
 // Each repo cambium reads: whether its last read worked, the GraphQL budget left, and its watched workflows.
@@ -555,7 +693,7 @@ function repos(d, now) {
   const rows = repoRows(d, now).map((r) => {
     const b = r.budget
     const watch = r.watch.length ? h('ul', { class: 'watch' }, r.watch.map((w) =>
-      h('li', {}, h('span', { class: 'pill ' + w.tone, title: w.title }, w.word), ' ',
+      h('li', {}, h('span', { class: 'pill ' + w.tone, title: w.title }, { green: 'passing', red: 'failing' }[w.word] || w.word), ' ',
         w.url ? link(w.url, w.name) : h('span', {}, w.name),
         w.issue ? [' · ', link(w.issue.url, w.issue.text)] : null,
         w.checked ? h('span', { class: 'faint' }, w.checked) : null,
@@ -613,8 +751,8 @@ const store = {
   get(k, dflt) { try { const v = localStorage.getItem('canopy.' + k); return v == null ? dflt : JSON.parse(v) } catch { return dflt } },
   set(k, v) { try { localStorage.setItem('canopy.' + k, JSON.stringify(v)) } catch {} },
 }
-const SORTS = [['newest', 'Newest'], ['oldest', 'Oldest'], ['priority', 'Priority']]
-let ibSort = SORTS.some(([k]) => k === store.get('inbox.sort')) ? store.get('inbox.sort') : 'newest'
+const SORTS = [['board', 'Acuity · wait'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['priority', 'Priority']]
+let ibSort = SORTS.some(([k]) => k === store.get('inbox.sort')) ? store.get('inbox.sort') : 'board'
 let ibTags = new Set([].concat(store.get('inbox.tags', [])).filter((t) => typeof t === 'string'))
 let ibSel = null, ibOpen = false, ibShown = [], ibMenu = null
 const details = new Map()
@@ -646,17 +784,20 @@ async function loadDetail(it, force) {
     next = { data: prev.data || null, fetchedAt: prev.fetchedAt, stale: null, error: (err && err.message) || 'no answer' }
   }
   details.set(it.key, { ...next, loading: false, at: Date.now(), forV: versionOf(it) })
-  if (last && tab === 'inbox') render(last)
+  // Only the item on screen redraws the page; a prefetched neighbour waits quietly in the cache.
+  if (last && tab === 'inbox' && it.key === ibSel) render(last)
 }
 
+// Read the selected item, then at most the next two, so moving down the list rarely waits. Never the whole list:
+// each read is a graft call and GraphQL points.
 let pumping = false
 async function pump() {
   if (pumping) return
   pumping = true
   try {
-    for (;;) {
-      const sel = ibShown.find((x) => x.key === ibSel)
-      const next = tab === 'inbox' ? [sel, ...ibShown].find((it) => it && wantDetail(it)) : null
+    for (let i = 0; i < 3; i++) {
+      const at = Math.max(0, ibShown.findIndex((x) => x.key === ibSel))
+      const next = tab === 'inbox' ? ibShown.slice(at, at + 3).find((it) => it && wantDetail(it)) : null
       if (!next) break
       await loadDetail(next)
     }
@@ -687,14 +828,28 @@ const selectedUrl = () => {
 
 const PRIO = { critical: 'prio-critical', high: 'prio-high' }
 const prio = (p) => (p ? h('span', { class: PRIO[p] || null }, 'priority:' + p) : null)
-const why = (it) => { const [cls, text] = whyOf(it); return h('span', { class: cls }, text) }
+// Rows and the pane say what the label means; the label itself stays on hover and in the filters.
+const WHY_WORD = { triage: 'triage asked', budget: 'budget spent', approve: 'merge refused', rescue: 'rescue stuck' }
+const why = (it) => { const [cls, text] = whyOf(it); const w = it.why && WHY_WORD[it.why]; return h('span', { class: cls, title: text }, w || text) }
+// In a row: say why only when the group header doesn't already (a budget beside decisions, a decision among sessions).
+const rowWhy = (it, g) => {
+  const has = (l) => (it.labels || []).includes(l)
+  if (it.why === 'budget' || it.why === 'rescue' || it.kind === 'stranded') return why(it)
+  if (g === 'session' && has('ask:decide')) { const l = lensOf(it); return h('span', { class: 'why', title: whyOf(it)[1] }, (l ? l.replace(/^lens:/, '') + ' ' : '') + 'decision') }
+  if (g === 'session' && it.cost && it.cost.flagged) return h('span', { class: 'why', title: 'Task spend over the cost flag with no merged PR' }, 'over budget')
+  if (g === 'other') return why(it)
+  return null
+}
 // A decision's lens (product | technical), shown next to its why:.
-const lens = (it) => { const t = lensOf(it); return t ? h('span', { class: 'muted', title: 'What kind of decision: the lens /oakgreen:decide frames it with' }, t) : null }
+const lens = (it) => { const t = lensOf(it); return t ? h('span', { class: 'muted', title: t + ': the lens /oakgreen:decide frames it with' }, t.replace(/^lens:/, '') + ' decision') : null }
 
 function inboxSplit(gh, multi, now) {
   const all = inboxItems(gh)
   // Grouped by what answering takes (inbox.mjs inboxGroups); the sort holds within each group.
-  const groups = inboxGroups(viewOf(all, { sort: ibSort, tags: ibTags }))
+  let viewed = viewOf(all, { sort: ibSort === 'board' ? 'newest' : ibSort, tags: ibTags })
+  if (ibSort === 'board') viewed = boardOrder(viewed)
+  if (tlWin && tlAsked) viewed = viewed.filter((it) => tlAsked.has(it.key))
+  const groups = inboxGroups(viewed)
   const shown = groups.flatMap((g) => g.items)
   ibShown = shown
   const pick = pickSelected(all, shown, ibSel, !!(details.get(ibSel) && details.get(ibSel).data))
@@ -727,29 +882,38 @@ function inboxSplit(gh, multi, now) {
       h('button', { class: 'linkish', type: 'button', 'data-clear': '', 'data-fk': 'clear' }, 'Clear'))) : null
 
   const focusable = sel ? sel.key : shown[0] && shown[0].key
-  const row = (it) => h('li', { class: 'row', role: 'option', 'data-key': it.key, 'data-fk': 'row:' + it.key,
-      'aria-selected': String(it.key === ibSel), tabindex: it.key === focusable ? 0 : -1 },
-    h('span', { class: 'row-t', title: it.title }, h('span', { class: 'faint' }, '#' + it.number + ' '), it.title),
-    h('span', { class: 'meta' }, why(it), lens(it), prio(it.priority), costChip(it.cost), multi ? h('span', {}, it.repo.split('/')[1]) : null,
-      h('span', { class: 'faint age', title: it.at || '' }, ago(it.at, now))))
+  const row = (it) => {
+    const c = waitClock(it.at, now, it.createdAt), g = groupOf(it), a = actionsOf(g, it)[0], st = acted.get(it.key)
+    return h('li', { class: 'row' + (st && st.status === 'ok' ? ' acted' : ''), role: 'option', 'data-key': it.key, 'data-fk': 'row:' + it.key,
+        'aria-selected': String(it.key === ibSel), tabindex: it.key === focusable ? 0 : -1 },
+      h('span', { class: 'ac ac-' + acuityOf(it), title: it.priority ? 'priority:' + it.priority : 'no priority' }),
+      h('span', { class: 'row-main' },
+        h('span', { class: 'row-t', title: it.title }, h('span', { class: 'faint' }, '#' + it.number + ' '), it.title),
+        h('span', { class: 'meta' }, rowWhy(it, g), g === 'session' && (it.labels || []).includes('ask:decide') ? null : lens(it), costChip(it.cost), multi ? h('span', {}, it.repo.split('/')[1]) : null, traceLink(it.repo, it.number))),
+      h('span', { class: 'clock ' + c.tone, title: c.title }, c.text),
+      h('span', { class: 'row-act' }, a ? actButton(a, it, true) : null))
+  }
   const rows = groups.flatMap((g) => [
     h('li', { class: 'ib-group', role: 'presentation', title: g.hint }, h('span', {}, g.label), h('span', { class: 'n' }, g.items.length)),
     ...g.items.map(row)])
   const side = h('div', { class: 'ib-side' },
     h('section', { class: 'ib-list attn' }, tools, active, rows.length
-      ? h('ul', { role: 'listbox', 'aria-label': 'Inbox' }, rows)
+      ? h('ul', { class: 'ib-rows', role: 'listbox', 'aria-label': 'Inbox' }, rows)
       : h('div', { class: 'calm' }, h('p', {}, h('b', {}, 'Nothing matches these tags.')),
           h('p', {}, h('button', { class: 'linkish', type: 'button', 'data-clear': '', 'data-fk': 'clear-empty' }, 'Clear filters')))),
-    rows.length ? h('div', { class: 'keys' }, h('kbd', {}, 'j'), ' ', h('kbd', {}, 'k'), ' move · ', h('kbd', {}, 'o'), ' open on GitHub') : null)
+    rows.length ? h('div', { class: 'keys' }, h('kbd', {}, 'j'), ' ', h('kbd', {}, 'k'), ' move · ', h('kbd', {}, 'r'), ' answer · ', h('kbd', {}, 'o'), ' open on GitHub') : null)
 
   const d = sel || gone ? details.get(sel ? sel.key : ibSel) : null
-  const sig = JSON.stringify([ibSel, sel, gone && gone.updatedAt, traceIdx[ibSel], ago(sel && sel.at, now),
+  const sig = JSON.stringify([ibSel, sel, gone && gone.updatedAt, traceIdx[ibSel], ago(sel && sel.at, now), acted.get(ibSel) || null,
     d && [d.loading && !d.data, d.error, d.stale, d.data,
       d.data && [ago(d.data.createdAt, now), d.data.status && ago(d.data.status.updatedAt, now), d.data.comments.map((c) => ago(c.createdAt, now))]]])
   const old = $('ib-pane')
   const pane = sel || gone ? (old && old.dataset.sig === sig ? null : issuePane(sel, gone, d, multi, now, sig)) : h('section', { class: 'ib-pane calm', id: 'ib-pane' }, ring('wm'), h('p', { class: 'muted' }, 'Pick an item to read it here.'))
-  const stats = inboxFigs(inboxStats(all, now), multi, now)
-  return { ib: h('div', { class: 'ib' + (ibOpen ? ' open' : ''), id: 'ib' }, stats, side, pane), stats, side, pane }
+  if (tlWin && tlAsked) side.querySelector('.ib-tools')?.after(h('div', { class: 'ib-active' },
+    h('button', { type: 'button', class: 'chip', 'data-tlclear': '', 'data-fk': 'tlclear', 'aria-label': 'Stop filtering by the timeline window' },
+      'Asked you ' + tlWinText(), h('span', { class: 'x', 'aria-hidden': 'true' })),
+    h('span', { class: 'ib-count' }, shown.length + ' of ' + all.length)))
+  return { ib: h('div', { class: 'ib' + (ibOpen ? ' open' : ''), id: 'ib' }, side, pane), side, pane }
 }
 
 // Figures. A stacked bar is a part-to-whole; its key below names every part with its count.
@@ -805,12 +969,12 @@ function issuePane(sel, gone, d, multi, now, sig) {
     h('button', { class: 'linkish back', type: 'button', 'data-back': '', 'data-fk': 'back' }, 'Back to the inbox'),
     h('h2', { class: 'pane-title', id: 'pane-title' }, h('span', { class: 'faint' }, '#' + base.number + ' '), base.title),
     h('div', { class: 'meta' },
-      h('span', { class: m.why[0] }, m.why[1]), m.lens ? lens(sel) : null, prio(sel ? sel.priority : null), costChip(sel && sel.cost),
+      sel ? why(sel) : h('span', { class: m.why[0] }, m.why[1]), m.lens ? lens(sel) : null, prio(sel ? sel.priority : null), costChip(sel && sel.cost),
       multi ? h('span', {}, repo) : null,
       m.opened ? h('span', {}, 'opened by ', h('b', {}, m.opened.author), ' ', h('span', { class: 'faint', title: m.opened.at }, m.opened.ago)) : null,
       m.moved ? h('span', { class: 'faint', title: m.moved.at }, m.moved.text) : null),
     h('div', { class: 'actions' },
-      /^https:\\/\\//.test(url || '') ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, 'Open on GitHub') : null,
+      /^https:\\/\\//.test(url || '') ? h('a', { class: 'act quiet', href: url, target: '_blank', rel: 'noopener' }, 'Open on GitHub') : null,
       m.pr ? h('span', { class: 'muted' }, 'closed PR ', link(m.pr.url, m.pr.text), ' ', h('span', { class: 'faint mono' }, m.pr.branch)) : null,
       traceLink(repo, base.number)))
 
@@ -833,7 +997,74 @@ function issuePane(sel, gone, d, multi, now, sig) {
       data.comments.map((c) => comment(c, edited(c)))),
   }
   const parts = paneParts(sel, gone, d, costFlagUsd, now).map((p) => PART[p.kind](p))
-  return h('section', { class: 'ib-pane', id: 'ib-pane', tabindex: -1, 'aria-labelledby': 'pane-title', 'data-sig': sig, 'data-key': base.repo + '#' + base.number }, head, parts)
+  return h('section', { class: 'ib-pane', id: 'ib-pane', tabindex: -1, 'aria-labelledby': 'pane-title', 'data-sig': sig, 'data-key': base.repo + '#' + base.number },
+    head, sel ? actBox(sel) : null, parts)
+}
+
+// ---- Actions: what resolves an item, sent to canopy's server, which writes through graft. ----
+// acted: key -> { kind, status: 'pending' | 'ok' | 'err', message, at }; drafts: key -> the answer being written.
+const acted = new Map(), drafts = new Map()
+let sessionP = null
+const session = () => (sessionP ||= fetch('/api/session', { cache: 'no-store' }).then((r) => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).catch((e) => { sessionP = null; throw e }))
+const ACT_WORD = { answer: 'Answer sent', done: 'Marked done', approve: 'Approved', requeue: 'Requeued', close: 'Closed' }
+const ACT_NEXT = { answer: 'cambium reads it on its next tick and re-triages.', done: 'cambium wakes it on its next tick.', approve: 'cambium closes it out once the merge lands.', requeue: 'a worker picks it up from q:task.', close: 'it leaves the loop.' }
+
+function actButton(a, it, primary) {
+  const st = acted.get(it.key), busy = st && st.status === 'pending'
+  const cls = 'act' + (primary && a.kind !== 'close' ? ' pri' : a.kind === 'close' ? ' danger' : primary ? '' : ' quiet')
+  if (a.kind === 'session') {
+    const cmd = it.decideCommand || (it.brief && it.brief.command), link = it.decideLink || (it.brief && it.brief.link)
+    return link ? h('a', { class: cls, href: link, title: a.title + ' (opens a terminal)' }, a.label)
+      : h('button', { type: 'button', class: cls, 'data-copy': cmd, title: 'Copy the command: ' + cmd }, 'Copy session')
+  }
+  return h('button', { type: 'button', class: cls, 'data-act': a.kind, 'data-act-key': it.key, 'data-fk': 'act:' + a.kind + ':' + it.key, title: a.title, disabled: busy ? '' : null }, a.label)
+}
+
+function actBox(it) {
+  const g = groupOf(it), as = actionsOf(g, it), st = acted.get(it.key)
+  const compose = as.some((a) => a.kind === 'compose')
+  const LEAD = {
+    session: ['Sit down with it', 'A decision or a spent budget that needs a live session; or answer here and let triage try again.'],
+    comment: ['Answer the decision', 'Your reply goes on the issue as an answer; cambium re-triages with it on the next tick.'],
+    chores: ['Do it, then mark it done', 'A check or chore away from the keyboard. Mark it done, or reply with what you found.'],
+    approvals: ['Approve the merge', 'Only a person may make this merge. Approve merges the PR; reply to push back instead.'],
+    other: ['Read the state, then answer', 'No ask to go by: the cambium status below says what stopped it.'],
+    stranded: ['Send it back or let it go', 'Its agent PR closed unmerged, so no queue holds it. Requeue it for a worker, or close it.'],
+  }[g] || ['Resolve it', '']
+  const ta = compose ? h('textarea', { id: 'answer', 'data-fk': 'answer', 'data-key': it.key, placeholder: 'Your answer, as cambium should read it…', 'aria-label': 'Answer for #' + it.number }) : null
+  if (ta) ta.value = drafts.get(it.key) || ''
+  const buttons = as.map((a, i) => a.kind === 'compose'
+    ? h('button', { type: 'button', class: 'act' + (i === 0 ? ' pri' : ''), 'data-act': 'answer', 'data-act-key': it.key, 'data-fk': 'act:answer:' + it.key, title: a.title, disabled: st && st.status === 'pending' ? '' : null }, 'Send answer')
+    : actButton(a, it, i === 0))
+  const msg = st ? h('div', { class: 'actmsg ' + st.status, role: 'status' }, st.message) : null
+  return h('div', { class: 'actbox part' }, h('h3', {}, LEAD[0]), h('p', {}, LEAD[1]), ta,
+    h('div', { class: 'actrow' }, buttons, compose ? h('span', { class: 'hint' }, h('kbd', {}, '⌘'), ' ', h('kbd', {}, '↵'), ' sends') : null), msg)
+}
+
+async function runAct(kind, key) {
+  const it = ibShown.find((x) => x.key === key)
+  if (!it) return
+  const a = actionsOf(groupOf(it), it).find((x) => x.kind === kind)
+  if (a && a.confirm && !confirm(a.confirm)) return
+  const text = kind === 'answer' ? (drafts.get(key) || '').trim() : ''
+  if (kind === 'answer' && !text) { acted.set(key, { kind, status: 'err', message: 'Write an answer first.' }); if (last) render(last); return $('answer')?.focus() }
+  acted.set(key, { kind, status: 'pending', message: 'Sending…' })
+  if (last) render(last)
+  const [repo, n] = key.split('#')
+  try {
+    const { token } = await session()
+    const r = await fetch('/api/action', { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-canopy-token': token },
+      body: JSON.stringify({ repo, number: Number(n), kind, text: text || undefined, pr: it.pr && it.pr.number ? it.pr.number : undefined }) })
+    const j = await r.json().catch(() => ({}))
+    if (r.status === 403) sessionP = null
+    if (!r.ok || j.ok === false) throw new Error(j.error || 'HTTP ' + r.status)
+    acted.set(key, { kind, status: 'ok', message: (ACT_WORD[kind] || 'Done') + ' — ' + (ACT_NEXT[kind] || '') + (j.message ? ' (' + j.message + ')' : ''), at: Date.now() })
+    if (kind === 'answer') drafts.delete(key)
+    pollSoon(500)
+  } catch (err) {
+    acted.set(key, { kind, status: 'err', message: 'Not done: ' + ((err && err.message) || 'no answer') + '. Check the issue on GitHub before trying again.' })
+  }
+  if (last) render(last)
 }
 
 // Queue tab. The top row is work cambium has in hand (triage, task workers, agent PRs) with how far each has got;
@@ -1928,10 +2159,168 @@ new ResizeObserver(() => {
   })
 }).observe($('main'))
 
-const TABS = ['inbox', 'queue', 'live', 'graphs', 'traces', 'intake', 'health']
+// ---- Census: one count of the loop that every part of the page agrees on (census.mjs, computed by the server). ----
+const censusOf = (s, now) => s.census || census(s, now)
+function censusBand(s, now) {
+  const c = censusOf(s, now), v = c.verdict
+  const cell = (k, label, val, sub, go, tone, opt) => h('button', { type: 'button', class: 'cell' + (tone ? ' ' + tone : '') + (opt ? ' ' + opt : '') + (val === 0 ? ' zero' : ''), 'data-go': go, title: DEFS[k] || '' },
+    h('span', { class: 'k' }, label), h('span', { class: 'v' }, val, sub && sub.small ? h('small', {}, sub.small) : null), h('span', { class: 's' }, sub && sub.s ? sub.s : ' '))
+  const oldest = (t) => (t ? 'opened ' + ago(t, now) : ' ')
+  const ci = c.ci || { passing: 0, failing: 0, unknown: 0, total: 0 }
+  return h('div', { class: 'census', role: 'region', 'aria-label': 'The loop now' },
+    h('div', { class: 'verdict ' + v.tone, title: DEFS.verdict }, h('strong', {}, v.text), h('span', {}, v.detail)),
+    cell('needsYou', 'Needs you', c.needsYou.n, { s: oldest(c.needsYou.oldestAt) }, 'inbox', c.needsYou.n ? 'attn' : ''),
+    cell('working', 'Working', c.working.n, { small: c.working.cap != null ? 'of ' + c.working.cap : '', s: 'worker slots' }, 'status'),
+    cell('ready', 'Ready to work', c.ready.n, { s: 'intake + task' }, 'status'),
+    cell('parked', 'Parked', c.parked.n, { s: 'deferred / blocked' }, 'status', '', 'c-opt'),
+    cell('review', 'In review', c.review.n, { s: 'agent PRs' }, 'status', '', 'c-opt'),
+    cell('release', 'Awaiting release', c.release.n, { s: c.release.oldestAt ? 'closed ' + ago(c.release.oldestAt, now) : ' ' }, 'status'),
+    cell('ci', 'CI', ci.total ? ci.failing ? ci.failing : ci.passing + '/' + ci.total : '–', { s: ci.failing ? 'failing' : ci.total ? 'passing' : 'none watched' }, 'health', ci.failing ? 'attn' : '', 'c-opt'))
+}
+
+// The truth strip: whatever makes a number above less than the whole story, said plainly (health-view bannersOf,
+// plus GitHub and tracing from the census).
+function truthStrip(s, now) {
+  const c = censusOf(s, now), out = []
+  for (const b of bannersOf(s, now)) out.push(h('div', { class: b.tone || 'info' }, b.lead ? h('b', {}, b.lead) : null, b.parts.map(part)))
+  if (c.github && !c.github.ok) out.push(h('div', { class: 'err' }, h('b', {}, 'GitHub reads failing: '), (c.github.failing || []).join(', ') || 'a repository',
+    c.github.lastError ? ' — ' + String(c.github.lastError).slice(0, 160) : '', '. Counts below may be out of date.'))
+  if (c.tracing && !c.tracing.on) out.push(h('div', { class: 'info' }, h('b', {}, 'Tracing is off: '),
+    c.tracing.lastSpanAt ? 'cambium has sent no spans since ' + ago(c.tracing.lastSpanAt, now) + '.' : 'cambium has sent no spans.',
+    ' Live, Graphs and Traces only show what was traced. Set OTEL_EXPORTER_OTLP_ENDPOINT for cambium to turn it on.'))
+  return out
+}
+
+// ---- Timeline: canopy's own record of the last day (/api/history), one lane per kind of event. ----
+let hist = null, histAt = 0, tlWin = null, tlAsked = null, tlDrag = null
+let tlClosed = store.get('timeline.closed', false) === true
+const TL_HOURS = 24
+async function loadHistory(force) {
+  if (!force && Date.now() - histAt < 30000) return
+  histAt = Date.now()
+  try {
+    const r = await fetch('/api/history?hours=' + TL_HOURS, { cache: 'no-store' })
+    if (r.ok) hist = await r.json()
+  } catch {}
+  drawTimeline()
+  // Status draws its history bars and merges from it: redraw once it lands.
+  if (last && tab === 'status') render(last)
+}
+const tlRange = () => { const to = Date.now(); return [to - TL_HOURS * 36e5, to] }
+const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+const tlWinText = () => (tlWin ? hhmm(tlWin[0]) + '–' + hhmm(tlWin[1]) : '')
+function setWindow(win) {
+  tlWin = win
+  tlAsked = null
+  if (win && hist) tlAsked = new Set((hist.asked || []).filter((a) => { const t = Date.parse(a.at); return t >= win[0] && t <= win[1] }).map((a) => a.key))
+  drawTimeline()
+  if (last) render(last)
+}
+function drawTimeline() {
+  const el = $('tl')
+  if (!el) return
+  const [from, to] = tlRange()
+  const m = timelineModel(hist, from, to)
+  const pct = (f) => (f * 100).toFixed(3) + '%'
+  const lane = (L) => {
+    const kids = []
+    if (m.recordedFrom > 0 && L.sampled) kids.push(h('span', { class: 'unrec', style: 'width:' + pct(m.recordedFrom), title: 'Before canopy started recording' }))
+    for (const t of L.ticks || []) kids.push(h('i', { class: 'tick' + (t.ok ? '' : ' bad'), style: 'left:' + pct(t.x) }))
+    for (const sp of L.spans || []) kids.push(h('i', { class: L.id === 'github' ? 'gh' : 'span' + (sp.live ? ' live' : ''), style: 'left:' + pct(sp.x) + ';width:' + pct(sp.w), title: sp.title || (L.id === 'github' ? 'GitHub reads failing' : '') }))
+    for (const k of L.marks || []) kids.push(h('i', { class: 'mk ' + (L.id === 'errors' ? k.level : L.id), style: 'left:' + pct(k.x), title: k.title }))
+    return h('div', { class: 'lane' }, h('span', {}, L.label), h('div', { class: 'track' }, kids))
+  }
+  const n = m.counts, partial = m.recordedFrom > 0, since = hist && hist.recordingSince ? ' since ' + hhmm(Date.parse(hist.recordingSince)) : ''
+  // Counts canopy samples itself only cover the time it has been recording: say so rather than claim a day of zeros.
+  const sampled = (v, what) => h('span', { title: partial ? 'canopy has only recorded' + since + '; earlier ' + what + ' are not known' : '' }, h('span', { class: 'n' }, v), ' ' + what + (partial ? since : ''))
+  const head = h('div', { class: 'tl-h' }, h('b', {}, 'Last ' + TL_HOURS + ' hours'),
+    hist ? [h('span', {}, h('span', { class: 'n' }, n.merged), ' merged'), sampled(n.workers, 'worker runs'),
+      sampled(n.asked, 'new asks for you'), h('span', {}, h('span', { class: 'n' + (n.errors ? ' err' : '') }, n.errors), ' errors'),
+      n.failedTicks ? h('span', {}, h('span', { class: 'n err' }, n.failedTicks), ' failed ticks') : null,
+      null]
+      : h('span', { class: 'faint' }, 'Reading canopy’s history…'),
+    h('span', { class: 'tl-sp' }, tlWin ? [h('span', {}, 'window ' + tlWinText() + ' · '), h('button', { type: 'button', class: 'linkish', 'data-tlclear': '' }, 'clear')] : h('span', { class: 'faint' }, 'drag across to set a window'),
+      ' · ', h('button', { type: 'button', class: 'linkish', 'data-tltoggle': '', 'aria-expanded': String(!tlClosed) }, tlClosed ? 'show' : 'hide')))
+  const win = tlWin ? h('div', { class: 'tl-win', style: 'left:calc(96px + (100% - 96px) * ' + ((tlWin[0] - from) / (to - from)).toFixed(4) + ');width:calc((100% - 96px) * ' + ((tlWin[1] - tlWin[0]) / (to - from)).toFixed(4) + ')' }) : null
+  el.className = 'tl' + (tlClosed ? ' closed' : '')
+  el.replaceChildren(head, h('div', { class: 'tl-body' }, m.lanes.map(lane), win, h('div', { class: 'tl-hit', id: 'tl-hit', role: 'presentation' })),
+    h('div', { class: 'axis', 'aria-hidden': 'true' }, axisTicks(from, to, 3).map((t) => h('span', { style: 'left:' + pct(t.x) }, t.text))))
+}
+const tlAt = (e) => { const r = $('tl-hit').getBoundingClientRect(), [from, to] = tlRange(); return from + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (to - from) }
+$('tl').addEventListener('pointerdown', (e) => { if (e.target.id !== 'tl-hit') return; e.preventDefault(); e.target.setPointerCapture(e.pointerId); tlDrag = tlAt(e) })
+$('tl').addEventListener('pointermove', (e) => { if (tlDrag == null) return; const t = tlAt(e); if (Math.abs(t - tlDrag) > 6e4) { tlWin = [Math.min(t, tlDrag), Math.max(t, tlDrag)]; drawTimeline() } })
+$('tl').addEventListener('pointerup', (e) => {
+  if (tlDrag == null) return
+  const t = tlAt(e), a = tlDrag
+  tlDrag = null
+  // A click without a drag picks the hour around it.
+  setWindow(Math.abs(t - a) > 6e4 ? [Math.min(t, a), Math.max(t, a)] : [t - 18e5, t + 18e5])
+})
+$('tl').addEventListener('click', (e) => {
+  if (e.target.closest('[data-tlclear]')) return setWindow(null)
+  if (e.target.closest('[data-tltoggle]')) { tlClosed = !tlClosed; store.set('timeline.closed', tlClosed); drawTimeline() }
+})
+
+// ---- Status: the loop as a wall display — the verdict, the stages, what shipped, CI, backlog age and spend. ----
+function statusTab(s, now) {
+  const c = censusOf(s, now), gh = s.github
+  const samples = (hist && hist.samples) || []
+  const [from, to] = tlRange()
+  const inDay = samples.filter((x) => { const t = Date.parse(x.at); return t >= from && t <= to })
+  // History bars only once there is an hour of samples to draw; before that they would be a picture of nothing.
+  const enough = inDay.length >= 6 && Date.parse(inDay[inDay.length - 1].at) - Date.parse(inDay[0].at) >= 36e5
+  const spark = (k) => {
+    if (!enough || !k) return h('span', { class: 'faint' }, '–')
+    const N = 24, bins = Array(N).fill(null)
+    for (const x of inDay) { const i = Math.min(N - 1, Math.floor((Date.parse(x.at) - from) / (to - from) * N)); bins[i] = Math.max(bins[i] ?? 0, x[k] ?? 0) }
+    const max = Math.max(1, ...bins.map((v) => v ?? 0))
+    return h('div', { class: 'spark', role: 'img', 'aria-label': 'Hourly peak over the last 24 hours' }, bins.map((v) => h('i', { style: 'height:' + (v == null ? 0 : Math.max(6, (v / max) * 100)) + '%' })))
+  }
+  const oldestOf = (xs, f) => { const ts = xs.map((i) => Date.parse(f(i))).filter(Number.isFinite); return ts.length ? new Date(Math.min(...ts)).toISOString() : null }
+  const STAGES = [
+    ['Awaiting triage', gh.columns.intake.length, null, 'q:intake: filed, not yet triaged', 'status', oldestOf(gh.columns.intake, (i) => i.createdAt), 'opened'],
+    ['Parked', c.parked.n, 'parked', DEFS.parked, 'status', oldestOf(gh.columns.waiting, (i) => i.createdAt), 'opened'],
+    ['Ready to work', gh.columns.task.length, 'ready', 'q:task: triaged, waiting for a worker slot', 'status', oldestOf(gh.columns.task, (i) => i.createdAt), 'opened'],
+    ['Working', c.working.n + (c.working.cap != null ? ' / ' + c.working.cap : ''), 'working', DEFS.working, 'live', null, ''],
+    ['Needs you', c.needsYou.n, 'needsYou', DEFS.needsYou, 'inbox', c.needsYou.oldestAt, 'opened'],
+    ['In review', c.review.n, null, DEFS.review, 'status', oldestOf(gh.prs || [], (p) => p.createdAt), 'opened'],
+    ['Awaiting release', c.release.n, 'release', DEFS.release, 'status', c.release.oldestAt, 'closed'],
+  ]
+  const flow = h('section', { class: 'st-sec' }, h('h2', {}, 'Where work is', h('span', { class: 'n' }, enough ? 'last 24 hours, hourly peak' : 'history bars appear after an hour of recording')),
+    h('div', { class: 'flowt', role: 'table', 'aria-label': 'Where work is' },
+      STAGES.map(([label, n, k, def, go, oldest, verb]) => h('button', { type: 'button', class: 'flowr' + (label === 'Needs you' && c.needsYou.n ? ' hot' : ''), role: 'row', 'data-go': go },
+        h('span', { class: 'fl-l', role: 'cell' }, label), h('span', { class: 'fl-n', role: 'cell' }, n),
+        h('span', { class: 'fl-o', role: 'cell' }, oldest ? 'oldest ' + verb + ' ' + ago(oldest, now) : ''),
+        h('span', { class: 'fl-s', role: 'cell' }, spark(k)), h('span', { class: 'fl-d', role: 'cell' }, def)))))
+  const days = mergedPerDay(hist, gh.columns.promote, now, 7), dmax = Math.max(1, ...days.map((d) => d.n)), dsum = days.reduce((a, d) => a + d.n, 0)
+  const merged = h('section', { class: 'st-sec' }, h('h2', {}, 'Merged per day', h('span', { class: 'n' }, dsum + ' in 7 days')),
+    h('div', { class: 'bars7', role: 'img', 'aria-label': days.map((d) => d.day + ' ' + d.n).join(', ') },
+      days.map((d) => h('div', { title: d.n + ' merged' }, h('b', {}, d.n || '–'), h('i', { style: 'height:' + (d.n / dmax) * 76 + 'px' }), h('span', {}, d.day)))),
+    h('p', { class: 'st-note' }, 'By when each issue closed on a merged PR, from GitHub, plus merges canopy saw happen.'))
+  const age = backlogAge(gh.columns, now), AC = ['var(--flow-1)', 'var(--flow-2)', 'var(--flow-3)', 'var(--flow-4)']
+  const backlog = h('section', { class: 'st-sec' }, h('h2', {}, 'Backlog age', h('span', { class: 'n' }, age.total + ' open in the loop')),
+    h('div', { class: 'agebar', role: 'img', 'aria-label': age.parts.map((p) => p.label + ' ' + p.n).join(', ') }, age.parts.map((p, i) => p.n ? h('i', { style: 'flex:' + p.n + ';background:' + AC[i], title: p.label + ': ' + p.n }) : null)),
+    h('div', { class: 'key' }, age.parts.map((p, i) => h('span', {}, h('i', { style: '--c:' + AC[i] }), p.label, h('b', {}, p.n)))),
+    h('p', { class: 'st-note' }, 'By when each open issue was opened: awaiting triage, parked, ready, working and needs you. Merged work is not backlog.'))
+  const d = s.heartbeat.data, rows = d ? repoRows(d, now) : []
+  const watches = rows.flatMap((r) => r.watch.map((w) => ({ r, w })))
+  const WORD = { green: 'passing', red: 'failing', unknown: 'unknown' }
+  const ci = h('section', { class: 'st-sec' }, h('h2', {}, 'CI', h('span', { class: 'n' }, watches.length ? watches.length + ' watched workflows' : 'none watched')), watches.length
+    ? watches.map(({ r, w }) => h('div', { class: 'ci-row' }, h('span', {}, r.slug + ' · ', w.url ? link(w.url, w.name) : w.name, w.checked ? h('span', { class: 'faint' }, w.checked) : null), h('span', { class: 'pill ' + w.tone, title: w.title }, WORD[w.word] || w.word)))
+    : h('p', { class: 'st-note' }, 'cambium watches no workflows; set watch in its config to see CI here.'))
+  const spend = h('section', { class: 'st-sec' }, costFig(s.cost))
+  return [flow, h('div', { class: 'st-grid' }, merged, ci, backlog, spend), ...queues(s, now).slice(1)]
+}
+
+const TABS = ['inbox', 'status', 'health', 'live', 'graphs', 'traces', 'intake']
+const DEBUG = ['health', 'live', 'graphs', 'traces', 'intake']
+const viewOfTab = (t) => (t === 'inbox' || t === 'status' ? t : 'debug')
 // #inbox/<owner>/<name>/<n> selects an inbox item; #traces/<id> opens a trace; #graphs/<name> picks a graph.
+// #queue (the old Queue tab) opens Status.
 const parseHash = () => {
-  const [t, id, name, n] = location.hash.slice(1).split('/')
+  let [t, id, name, n] = location.hash.slice(1).split('/')
+  if (t === 'queue') t = 'status'
+  if (t === 'debug') t = 'health'
   if (!TABS.includes(t)) return ['inbox', null, null, null]
   let graph = null
   try { graph = t === 'graphs' && id ? decodeURIComponent(id) : null } catch {}
@@ -1978,61 +2367,89 @@ function setIcon(tone) {
   el.href = cv.toDataURL('image/png')
 }
 
-function tabs(s) {
-  const m = tabsOf(s), human = m.human, [tone, why] = m.health
+// The rail: Inbox with what needs you, Status with the loop's lamp, Debug with what has gone wrong lately.
+function tabs(s, now) {
+  const m = tabsOf(s), c = censusOf(s, now), [tone, why] = m.health, n = c.needsYou.n
   document.body.dataset.health = tone
   setIcon(tone)
-  $('n-inbox').textContent = human
-  $('n-inbox').className = 'count' + (human ? ' attn' : '')
-  $('tab-inbox').setAttribute('aria-label', 'Inbox: ' + plural(human, 'issue needs', 'issues need') + ' you')
-  $('n-queue').textContent = m.queued
-  $('tab-queue').setAttribute('aria-label', 'Queue: ' + plural(m.queued, 'issue', 'issues') + ' queued')
-  $('d-health').className = 'dot ' + tone
-  $('d-health').title = why
-  $('tab-health').setAttribute('aria-label', 'Health: ' + why)
-  $('n-traces').textContent = m.traces.n
-  $('n-traces').className = 'count' + (m.traces.attn ? ' attn' : '')
-  $('tab-traces').title = m.traces.why
-  $('tab-traces').setAttribute('aria-label', 'Traces: ' + m.traces.why)
-  $('n-live').textContent = m.live.n
-  $('tab-live').setAttribute('aria-label', 'Live: ' + m.live.why)
-  $('n-intake').textContent = m.intake.n
-  $('n-intake').className = 'count' + (m.intake.attn ? ' attn' : '')
-  $('tab-intake').title = m.intake.why
-  $('tab-intake').setAttribute('aria-label', 'Intake: ' + m.intake.why)
-  for (const t of TABS) {
-    const b = $('tab-' + t), on = t === tab
-    b.setAttribute('aria-selected', on)
-    b.tabIndex = on ? 0 : -1
+  $('n-inbox').textContent = n
+  $('n-inbox').className = n ? 'attn' : ''
+  $('nav-inbox').setAttribute('aria-label', 'Inbox: ' + plural(n, 'item needs', 'items need') + ' you')
+  const lamp = { working: 'ok', idle: 'ok', waiting: 'warn', warn: 'warn', down: 'err' }[c.verdict.tone] || ''
+  $('l-status').className = 'lamp ' + lamp
+  $('nav-status').title = 'The loop: ' + c.verdict.text
+  $('nav-status').setAttribute('aria-label', 'Status: ' + c.verdict.text)
+  const errs = hist ? timelineModel(hist, Date.now() - 36e5, Date.now()).counts.errors : 0
+  $('n-debug').textContent = errs
+  $('n-debug').className = errs ? 'attn' : ''
+  $('nav-debug').title = plural(errs, 'error', 'errors') + ' in the last hour · health: ' + why
+  $('nav-debug').setAttribute('aria-label', 'Debug: ' + $('nav-debug').title)
+  const view = viewOfTab(tab)
+  for (const v of ['inbox', 'status', 'debug']) $('nav-' + v).removeAttribute('aria-current')
+  $('nav-' + view).setAttribute('aria-current', 'page')
+  const d = s.heartbeat.data
+  $('foot').replaceChildren(d ? h('b', {}, d.mode) : h('b', {}, 'no heartbeat'), d && d.tick ? 'tick ' + (d.tick.n ?? '') : '', h('br'), s.heartbeat.ageMs != null ? dur(s.heartbeat.ageMs) + ' ago' : '')
+  subnavBadges = m
+}
+let subnavBadges = null
+function subnav() {
+  const m = subnavBadges, LABEL = { health: 'Health', live: 'Live', graphs: 'Graphs', traces: 'Traces', intake: 'Intake' }
+  const badge = (t) => {
+    if (!m) return null
+    if (t === 'health') return h('span', { class: 'dot ' + m.health[0], title: m.health[1] })
+    if (t === 'live') return h('span', { class: 'count' }, m.live.n)
+    // The count is cambium's runs only when cambium is tracing; other services' traces would read as loop activity.
+    if (t === 'traces') return last && censusOf(last, Date.now()).tracing && !censusOf(last, Date.now()).tracing.on
+      ? h('span', { class: 'count', title: 'cambium is not tracing; ' + m.traces.why + ' from other services' }, 'off')
+      : h('span', { class: 'count' + (m.traces.attn ? ' attn' : ''), title: m.traces.why }, m.traces.n)
+    if (t === 'intake') return h('span', { class: 'count' + (m.intake.attn ? ' attn' : ''), title: m.intake.why }, m.intake.n)
+    return null
   }
-  $('main').setAttribute('aria-labelledby', 'tab-' + tab)
+  return h('nav', { class: 'subnav', role: 'tablist', 'aria-label': 'Debug views' }, DEBUG.map((t) =>
+    h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tab-' + t, 'data-tab': t, 'aria-selected': String(t === tab), tabindex: t === tab ? 0 : -1, 'data-fk': 'tab:' + t }, LABEL[t], badge(t))))
 }
 
 async function go(t, focus) {
+  if (t === 'queue') t = 'status'
+  if (t === 'debug') t = 'health'
   if (!TABS.includes(t)) return
   tab = t
   traceSel = null
   history.replaceState(null, '', t === 'inbox' && ibSel ? ibHash(ibSel) : t === 'graphs' && gxSel ? '#graphs/' + encodeURIComponent(gxSel) : '#' + t)
-  window.scrollTo(0, 0)
+  $('main').scrollTo(0, 0)
   if (last) render(last)
-  if (focus) $('tab-' + t).focus()
+  if (focus) ($('tab-' + t) || $('nav-' + viewOfTab(t)))?.focus()
   if (t === 'traces') {
     await loadTraces()
     if (last) render(last)
   }
 }
 
-$('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab) })
-$('tabs').addEventListener('keydown', (e) => {
+$('rail').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-nav]')
+  if (!b) return
+  const v = b.dataset.nav
+  go(v === 'debug' ? (DEBUG.includes(tab) ? tab : store.get('debug.tab', 'health')) : v)
+})
+$('top').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go) })
+// Debug's pills: arrows move between them, as a tab list.
+$('main').addEventListener('keydown', (e) => {
+  if (!e.target.closest || !e.target.closest('.subnav')) return
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
-  if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); return go(e.key === 'Home' ? TABS[0] : TABS[TABS.length - 1], true) }
   if (!step) return
   e.preventDefault()
-  go(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true)
+  go(DEBUG[(DEBUG.indexOf(tab) + step + DEBUG.length) % DEBUG.length], true)
 })
+$('main').addEventListener('input', (e) => { if (e.target.id === 'answer') drafts.set(e.target.dataset.key, e.target.value) })
 $('main').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-go]')
   if (b) return go(b.dataset.go, true)
+  const tb = e.target.closest('.subnav [data-tab]')
+  if (tb) { store.set('debug.tab', tb.dataset.tab); return go(tb.dataset.tab, true) }
+  const ab = e.target.closest('[data-act]')
+  if (ab) { e.stopPropagation(); return runAct(ab.dataset.act, ab.dataset.actKey) }
+  if (e.target.closest('[data-tlclear]')) return setWindow(null)
+  if (e.target.closest('.row a')) return
   if (tab === 'live') {
     const n = e.target.closest('.lv .g-node')
     if (n) return lvJump(n.closest('[data-lv]').dataset.lv, n.dataset.node)
@@ -2120,6 +2537,14 @@ document.addEventListener('click', (e) => {
   ibMenu = null
   if (last) render(last)
 })
+// The answer box: ⌘/Ctrl-Enter sends. r jumps to it from the list.
+document.addEventListener('keydown', (e) => {
+  if (tab !== 'inbox' || e.defaultPrevented) return
+  if (e.target.id === 'answer' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); return runAct('answer', e.target.dataset.key) }
+  if (e.key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) && $('answer')) {
+    e.preventDefault(); ibOpen = true; return $('answer').focus()
+  }
+})
 // Inbox keys: j/k (and arrows in the list) move, Enter reads, o opens on GitHub, Escape goes back on narrow screens.
 document.addEventListener('keydown', (e) => {
   if (tab !== 'inbox' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
@@ -2179,10 +2604,12 @@ function render(s) {
   costFlagUsd = s.cost && s.cost.flagUsd != null ? s.cost.flagUsd : null
   const now = Date.parse(s.now) || Date.now()
   const d = s.heartbeat.data
-  const body = [...banners(s, now)]
+  const body = []
   let split = null
+  const view = viewOfTab(tab)
+  if (view === 'debug') body.push(subnav())
   if (tab === 'inbox') for (const x of inbox(s, now)) if (x instanceof Node) body.push(x); else body.push((split = x).ib)
-  if (tab === 'queue') body.push(...queues(s, now))
+  if (tab === 'status') body.push(...statusTab(s, now))
   if (tab === 'live') body.push(...liveTab(s, now))
   if (tab === 'graphs') body.push(...graphsTab(s))
   if (tab === 'traces') body.push(tracesTab(now))
@@ -2191,23 +2618,26 @@ function render(s) {
     if (d) body.push(summary(d), repos(d, now), h('div', { class: 'detail' }, workers(d, s.heartbeat.ageMs), events(d)))
     else body.push(section('Health', null, h('div', { class: 'empty' }, 'Ticks, workers and events appear once cambium writes a readable heartbeat; see the message above.')))
   }
-  tabs(s)
+  tabs(s, now)
+  for (let i = body.length - 1; i >= 0; i--) if (!body[i]) body.splice(i, 1)
   const focused = document.activeElement, href = focused && focused.getAttribute && focused.getAttribute('href')
   const fk = focused && focused.dataset && focused.dataset.fk
-  const scrolled = [...document.querySelectorAll('.events,.scroll,.menu')].map((el) => [el.className, el.scrollTop, el.scrollLeft])
-  $('head').replaceChildren(header(s, now))
+  const caret = focused && focused.id === 'answer' ? [focused.selectionStart, focused.selectionEnd] : null
+  const scrolled = [...document.querySelectorAll('.events,.scroll,.menu,.ib-rows,#main')].map((el) => [el.id ? '#' + el.id : el.className, el.scrollTop, el.scrollLeft])
+  $('census').replaceChildren(censusBand(s, now))
+  $('truth').replaceChildren(...truthStrip(s, now))
+  $('main').className = tab === 'inbox' && split ? 'board-view' : ''
   const ib = $('ib'), oldPane = $('ib-pane')
   const paneWas = oldPane && { key: oldPane.dataset.key, top: oldPane.scrollTop, open: [...oldPane.querySelectorAll('details')].map((x) => x.open) }
   if (split && !split.pane && ib && $('ib-pane')) {
-    // The pane hasn't changed: patch around it so a selection, scroll position or open <details> in it survive the poll.
+    // The pane hasn't changed: patch around it so a selection, scroll position, a draft or open <details> survive the poll.
     ib.className = split.ib.className
-    ib.querySelector(':scope > .figs').replaceWith(split.stats)
     ib.querySelector(':scope > .ib-side').replaceWith(split.side)
     for (const c of [...$('main').children]) if (c !== ib) c.remove()
     ib.before(...body.filter((x) => x !== split.ib))
-  } else if (body.includes($('gx')) || body.includes($('lv'))) {
+  } else if (($('gx') && body.includes($('gx'))) || ($('lv') && body.includes($('lv')))) {
     // The graph drawing is kept (graphsTab or liveTab patched it): swap what sits around it, leave it in place.
-    const gxEl = $('gx') || $('lv')
+    const gxEl = body.includes($('gx')) ? $('gx') : $('lv')
     for (const c of [...$('main').children]) if (c !== gxEl) c.remove()
     gxEl.before(...body.filter((x) => x !== gxEl))
   } else if (tab === 'traces' && traceSel && traceSig() === lastTraceSig && $('main').querySelector('.trace-head') && !$('down')) {
@@ -2221,41 +2651,70 @@ function render(s) {
       p.scrollTop = paneWas.top
     }
   }
-  document.documentElement.style.setProperty('--top-h', $('top').offsetHeight + 'px')
   document.body.classList.remove('down')
-  for (const [cls, top, left] of scrolled) {
-    const el = document.getElementsByClassName(cls)[0]
+  $('down')?.remove()
+  for (const [sel, top, left] of scrolled) {
+    const el = sel[0] === '#' ? $(sel.slice(1)) : document.getElementsByClassName(sel)[0]
     if (el) Object.assign(el, { scrollTop: top, scrollLeft: left })
   }
-  if (fk) document.querySelector('[data-fk="' + CSS.escape(fk) + '"]')?.focus({ preventScroll: true })
-  else if (href) [...document.querySelectorAll('a')].find((a) => a.getAttribute('href') === href)?.focus({ preventScroll: true })
-  else if (focused && focused.classList && (focused.classList.contains('events') || focused.classList.contains('scroll'))) document.getElementsByClassName(focused.className)[0]?.focus({ preventScroll: true })
+  if (fk) {
+    const el = document.querySelector('[data-fk="' + CSS.escape(fk) + '"]')
+    el?.focus({ preventScroll: true })
+    if (el && caret && el.setSelectionRange) el.setSelectionRange(caret[0], caret[1])
+  } else if (href) [...document.querySelectorAll('a')].find((a) => a.getAttribute('href') === href)?.focus({ preventScroll: true })
   if (tab === 'inbox') pump()
-  const human = needsYou(s.github)
-  document.title = (human ? '(' + human + ') ' : '') + 'canopy' + (d ? ' · ' + d.mode : '') + (s.heartbeat.stale ? ' · stale' : '')
+  const n = censusOf(s, now).needsYou.n
+  document.title = (n ? '(' + n + ') ' : '') + 'canopy' + (d ? ' · ' + d.mode : '') + (s.heartbeat.stale ? ' · stale' : '')
 }
 
-let pollMs = 5000
+// Poll /api/state. A request that takes longer than POLL_TIMEOUT_MS is abandoned and the page says the server is
+// slow, rather than freezing on old data; an answer identical to the last one (bar its clock) is not redrawn more
+// than every 30 s, so the page does nothing while nothing changes.
+let pollMs = 5000, pollTimer = 0, lastText = '', lastDrawn = 0
+const POLL_TIMEOUT_MS = 12000
+function pollSoon(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, ms) }
 async function poll() {
+  clearTimeout(pollTimer)
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), POLL_TIMEOUT_MS)
   try {
-    const r = await fetch('/api/state', { cache: 'no-store' })
-    const s = await r.json()
+    const r = await fetch('/api/state', { cache: 'no-store', signal: ctl.signal })
+    const text = await r.text()
+    const s = JSON.parse(text)
     if (!r.ok) throw new Error(s.error || r.status)
     pollMs = s.pollMs || pollMs
     await loadTraces()
-    render(s)
+    loadHistory()
+    const sig = text.replace(/"now":"[^"]*"/, '')
+    if (sig !== lastText || Date.now() - lastDrawn > 30000 || $('down') || $('bug') || tab === 'traces') {
+      lastText = sig
+      lastDrawn = Date.now()
+      try {
+        render(s)
+        $('bug')?.remove()
+      } catch (bug) {
+        // A bug in the page, not an outage: say which, keep what is on screen, and try again on the next poll.
+        console.error(bug)
+        $('bug')?.remove()
+        $('truth').prepend(h('div', { id: 'bug', class: 'err' }, h('b', {}, 'canopy hit a bug drawing ' + tab + ': '), String((bug && bug.message) || bug),
+          '. The data is fine; other views still work. Retrying on the next poll.'))
+      }
+    }
   } catch (err) {
     $('down')?.remove()
     document.body.classList.add('down')
     setIcon('down')
     document.title = 'canopy · unreachable'
-    const banner = h('div', { id: 'down', class: 'banner err' }, h('b', {}, "Can't reach the canopy server: "), (err && err.message) || 'no answer',
-      (last ? '. Showing the last data it sent; retrying' : '. Nothing read yet; retrying') + ' every ' + dur(pollMs) + '. Is canopy still running?')
-    if (last) $('main').prepend(banner)
-    else $('main').replaceChildren(banner)
+    const why = err && err.name === 'AbortError' ? 'no answer in ' + dur(POLL_TIMEOUT_MS) : (err && err.message) || 'no answer'
+    $('truth').prepend(h('div', { id: 'down', class: 'err' }, h('b', {}, "Can't reach the canopy server: "), why,
+      (last ? '. Showing the last data it sent, from ' + ago(last.now, Date.now()) + '; retrying' : '. Nothing read yet; retrying') + ' every ' + dur(pollMs) + '.'))
+    if (!last) $('main').replaceChildren(h('section', { class: 'calm' }, h('p', {}, h('b', {}, 'No answer from canopy yet.')), h('p', { class: 'muted' }, 'Is it still running? oakgreen restart canopy starts it again.')))
+  } finally {
+    clearTimeout(timer)
   }
-  setTimeout(poll, pollMs)
+  pollTimer = setTimeout(poll, pollMs)
 }
+addEventListener('focus', () => pollSoon(0))
+drawTimeline()
 poll()
 `
 
@@ -2265,23 +2724,25 @@ export const PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f6f8f3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b190f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#1f6f68" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#123f3b" media="(prefers-color-scheme: dark)">
 <title>canopy</title>
 <style>${CSS}</style>
 </head>
 <body>
-<div id="top"><div id="head"><header><h1><span class="mark" aria-hidden="true">${RING}</span>canopy</h1></header></div>
-<nav class="tabs" id="tabs" role="tablist" aria-label="Views">
-<button class="tab" role="tab" type="button" id="tab-inbox" data-tab="inbox" aria-controls="main">Inbox <span class="count" id="n-inbox">–</span></button>
-<button class="tab" role="tab" type="button" id="tab-queue" data-tab="queue" aria-controls="main" tabindex="-1">Queue <span class="count" id="n-queue">–</span></button>
-<button class="tab" role="tab" type="button" id="tab-live" data-tab="live" aria-controls="main" tabindex="-1">Live <span class="count" id="n-live">–</span></button>
-<button class="tab" role="tab" type="button" id="tab-graphs" data-tab="graphs" aria-controls="main" tabindex="-1">Graphs</button>
-<button class="tab" role="tab" type="button" id="tab-traces" data-tab="traces" aria-controls="main" tabindex="-1">Traces <span class="count" id="n-traces">–</span></button>
-<button class="tab" role="tab" type="button" id="tab-intake" data-tab="intake" aria-controls="main" tabindex="-1">Intake <span class="count" id="n-intake">–</span></button>
-<button class="tab" role="tab" type="button" id="tab-health" data-tab="health" aria-controls="main" tabindex="-1">Health <span class="dot" id="d-health"></span></button>
-</nav></div>
-<main id="main" role="tabpanel" aria-labelledby="tab-inbox"><section class="calm"><span class="wm" aria-hidden="true">${RING}</span><p><b>Reading cambium and GitHub…</b></p><p class="muted">The first read of each repo's queues can take a few seconds.</p></section></main>
+<nav id="rail" aria-label="canopy">
+<span class="mark" aria-hidden="true">${RING}</span>
+<button class="nav" type="button" id="nav-inbox" data-nav="inbox" aria-current="page"><b id="n-inbox">–</b>Inbox</button>
+<button class="nav" type="button" id="nav-status" data-nav="status"><span class="lamp" id="l-status"></span>Status</button>
+<button class="nav" type="button" id="nav-debug" data-nav="debug"><b id="n-debug">–</b>Debug</button>
+<div class="foot" id="foot"></div>
+</nav>
+<div id="app">
+<div id="top"><div id="census"><div class="census"><div class="verdict"><strong>Reading cambium and GitHub…</strong><span>The first read of each repo's queues can take a few seconds.</span></div></div></div></div>
+<div id="truth" class="truth" aria-live="polite"></div>
+<div id="tl" class="tl" aria-label="The last 24 hours"></div>
+<main id="main" aria-live="off"><section class="calm"><span class="wm" aria-hidden="true">${RING}</span><p><b>Reading cambium and GitHub…</b></p></section></main>
+</div>
 <script>${JS}</script>
 </body>
 </html>

@@ -34,7 +34,7 @@ Blocked and deferred issues carry `wait:blocked` and `wait:deferred`, so canopy 
 
 ## A reply wakes it
 
-canopy's inbox is read-only; a person answers by commenting on the issue on GitHub. cambium treats a comment as a **human reply** when it came after the issue entered its current state and was written by neither cambium's App nor any other bot.
+A person answers by commenting on the issue on GitHub, or from canopy's inbox, which posts the comment through graft with an answer marker naming them (below). cambium treats a comment as a **human reply** when it came after the issue entered its current state and was written by neither cambium's App nor any other bot.
 
 A decision made in a `decide` session is the one exception. graft posts it as the App, so it carries an answer marker naming the person who decided: `<!-- cambium:answer {"graph":"decide","decideAt":"…","answerer":"<login>"} -->`. That comment counts as a reply, and triage sees it as from the answerer. A decision that comes with acceptance checks normally becomes a task with those checks.
 

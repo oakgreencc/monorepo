@@ -6,7 +6,7 @@ sidebar:
   order: 6
 ---
 
-canopy is a local, read-only page over cambium's heartbeat, the GitHub queues, cambium's traces and mycelium's intake sources. It holds no credentials and writes nothing.
+canopy is a local page over cambium's heartbeat, the GitHub queues, cambium's traces and mycelium's intake sources. It holds no credentials. It reads freely and writes only through five [inbox actions](#actions).
 
 Package: `@oakgreencc/canopy`. Node ≥ 22, no runtime dependencies. GitHub is read through `graft graphql`; `graft` must be on `PATH`. While cambium runs, the queues come from its [queue view](#queue-view) instead.
 
@@ -19,7 +19,7 @@ Package: `@oakgreencc/canopy`. Node ≥ 22, no runtime dependencies. GitHub is r
 
 ## Flags
 
-Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `cache`, `graft`, `deeplink`). A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section.
+Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `cache`, `graft`, `deeplink`). The section may also set `login`, your GitHub login for the replies canopy posts. A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section.
 
 The repositories are the entries of `forest.json`'s `projects` map, with or without a `canopy` subsection. A project whose subsection says `"canopy": { "hidden": true }` is left off the page.
 
@@ -40,19 +40,34 @@ canopy exits 2 and names `oakgreen config migrate` when `forest.json` still list
 | `--graft <cmd>`       | `graft`                                                                                         |
 | `--deeplink <url>`    | `ghostty://run?command={command}`. URL behind each command's **Open** button: `{command}` becomes the URL-encoded command, else it is appended. `''` hides **Open**. |
 
-## Tabs
+## Views
 
-The header always shows mode and last tick. The tab is kept in the URL hash.
+A rail holds three views. The census line and the 24-hour timeline sit over all of them. The view is kept in the URL hash.
 
-| Tab    | Hash                                  | Shows                                                                                                                                     |
-| ------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Inbox  | `#inbox`, `#inbox/<owner>/<name>/<n>` | `q:human` items, stranded issues and session candidates, grouped, in a list beside a reading pane.                                        |
-| Queue  | `#queue`                              | Triage, Running and Pull requests; the `q:intake`, `q:task` and `q:promote` lanes; a band of every issue by stage; cost per day by phase. |
-| Live   | `#live`                               | Every graph holding work, drawn whole: the node each live worker is on, issues resting at each node, the last 30 minutes' moves.         |
-| Graphs | `#graphs`, `#graphs/<name>`           | Each cambium graph drawn, with the last 24 hours of moves replayed.                                                                       |
-| Traces | `#traces`, `#traces/<trace id>`       | One row per traced run; per run, each worker's session log and a span waterfall.                                                          |
-| Intake | `#intake`                             | mycelium's sources: which are configured, each one's state, last pass and filings; what the rest lack; recent filings.                    |
-| Health | `#health`                             | Last tick, repositories, workers, events.                                                                                                 |
+| View   | Hash                                                     | Shows                                                                                                                                         |
+| ------ | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inbox  | `#inbox`, `#inbox/<owner>/<name>/<n>`                    | `q:human` items, stranded issues and session candidates, grouped, most urgent first, beside a reading pane with [actions](#actions).          |
+| Status | `#status` (`#queue` too)                                 | The verdict; intake, needs you, ready, working, in review, awaiting release; merges per day; CI; backlog age; spend per day; the queue lanes. |
+| Debug  | `#health`, `#live`, `#graphs`, `#traces`, `#intake`      | Health (last tick, repositories, workers, events), Live, Graphs, Traces and Intake, one pill each.                                            |
+
+### Census
+
+One line over every view, from `/api/state`'s `census`. Hover a number for its definition.
+
+| Figure           | Counts                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| Verdict          | `down` (no fresh heartbeat), `warn` (a step, a GitHub read or a recent error failed), `working`, `waiting` (only you can move it) or `idle`. |
+| Needs you        | `q:human` items, stranded issues and session candidates.                                         |
+| Working          | Live workers on this host, against cambium's task cap.                                           |
+| Ready to work    | `q:intake` (awaiting triage) and `q:task`.                                                       |
+| Parked           | `q:intake` with `wait:deferred` or `wait:blocked`.                                               |
+| In review        | Open `agent/*` pull requests.                                                                    |
+| Awaiting release | `q:promote`: merged, not yet released.                                                           |
+| CI               | cambium's watched workflows: passing of total, or the number failing.                            |
+
+### Timeline
+
+canopy's own record (`/api/history`), one lane each: ticks (failed ones red), workers, merges, new asks for you, GitHub read failures and error or warning events. Lanes canopy samples itself are hatched before it started recording. Drag across the timeline to set a window; the Inbox then lists only items that became asks inside it.
 
 ### Inbox groups
 
@@ -75,6 +90,8 @@ Approvals are matched before the other groups.
 | --------------------- | --------------------------------- |
 | `j` / `k`, arrow keys | Move                              |
 | `Enter`               | Read                              |
+| `r`                   | Jump to the answer box            |
+| `⌘`/`Ctrl` `Enter`    | Send the answer                   |
 | `o`                   | Open on GitHub                    |
 | `Escape`              | Back to the list (narrow screens) |
 
@@ -116,9 +133,9 @@ From the heartbeat's [`repos[]`](/reference/cambium/heartbeat/#top-level). One r
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | last read         | `read`, `read failed` (error on hover) or `paused`.                                                                                                       |
 | GraphQL budget    | Points left after the last read and when the budget resets. `spent` with the reset time while paused. `not reported` for a heartbeat without `rateLimit`. |
-| watched workflows | Each workflow and branch: `green`, `red` or `unknown`. The name links to the newest completed run; `#<n>` links to the open `watch` issue.                |
+| watched workflows | Each workflow and branch: `passing`, `failing` or `unknown`. The name links to the newest completed run; `#<n>` links to the open `watch` issue.                |
 
-A paused repository is one whose reads cambium stopped until the budget resets. It gets a neutral banner, not a failure banner, and turns the health dot amber. A `red` workflow gets a red banner linking to the run and the `watch` issue, and turns the health dot red. Heartbeats without `watch` or `rateLimit` show no workflows and an unreported budget.
+A paused repository is one whose reads cambium stopped until the budget resets. It gets a neutral banner, not a failure banner, and turns the health dot amber. A failing workflow gets a red banner linking to the run and the `watch` issue, and turns the health dot red. Heartbeats without `watch` or `rateLimit` show no workflows and an unreported budget.
 
 ### Cost
 
@@ -127,17 +144,20 @@ From the heartbeat's [`repos[].cost`](/reference/cambium/heartbeat/#reposcost).
 | Where                                                   | Shows                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Inbox rows, reading pane, lane and Triage/Running cards | What the issue has cost so far; per phase on hover. Red when flagged.                                                                                                                                                                                                                                                                        |
-| Queue figures                                           | The last 7 UTC days, each a column stacked by phase (triage, task, rescue), summed over repositories.                                                                                                                                                                                                                                        |
+| Status (Spend)                                          | The last 7 UTC days, each a column stacked by phase (triage, task, rescue), summed over repositories.                                                                                                                                                                                                                                        |
 | Inbox                                                   | A flagged issue (task spend over cambium's `costFlagUsd`, no merged PR) is a **session candidate**: tagged `flag:cost` (filter "Flag", "over budget"), and listed with kind "session candidate" if it is not already in `q:human` or stranded, and grouped under "Needs a session" (unless it awaits an approval). Its reading pane says so. |
 
 ## HTTP endpoints
 
-Only `GET` and `HEAD` are answered, and only for a loopback `Host` (or the `--host` given).
+Only for a loopback `Host` (or the `--host` given). Every endpoint is `GET`/`HEAD` except `POST /api/action`.
 
 | Endpoint                                           | Returns                                                                                                                                                                                |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /`                                            | One self-contained HTML page; polls `/api/state` every 5 s.                                                                                                                            |
-| `GET /api/state`                                   | `{ now, pollMs, cacheMs, notes, heartbeat, github, traces, intake, cost }`                                                                                                             |
+| `GET /api/state`                                   | `{ now, pollMs, cacheMs, notes, heartbeat, github, traces, intake, cost, census }`                                                                                                     |
+| `GET /api/history?hours=<1-168>`                   | canopy's own timeline: `{ since, recordingSince, samples, ticks, events, asked, merged, workers }`. Default 24 hours. |
+| `GET /api/session`                                 | `{ token, login }`: the token actions must carry, new at each start, and your GitHub login.                       |
+| `POST /api/action`                                 | One [inbox action](#actions). `{ ok, message, at }`, or `{ ok: false, error }` with a 4xx or 5xx status.           |
 | `GET /api/traces`                                  | Trace file fields plus `traces`: the newest 200 runs.                                                                                                                                  |
 | `GET /api/traces/<trace id>`                       | `{ summary, spans }`, spans in tree order with `depth`. 404 for an unknown id.                                                                                                         |
 | `GET /api/traces/<trace id>/sessions/<session id>` | One worker's session log: prompt, thinking, text and tool calls with results. Read from cambium's worker logs, else Claude Code's transcript. 404 unless the trace names that session. |
@@ -151,6 +171,7 @@ Only `GET` and `HEAD` are answered, and only for a loopback `Host` (or the `--ho
 | `github`    | `{ repos, columns: { intake, waiting, task, running, human, promote }, prs, stranded, flagged, fetchedAt, cached, source, fallback }`. `source`: `cambium`, `github` or `mixed`. `fallback`: why canopy read GitHub itself, or `null`. A `human` item with a session brief carries `brief: { path, command }`. Each column and stranded item has `cost`: `{ usd, triage, task, rescue, runs, flagged }`, or `null`. `flagged`: session candidates not in `q:human` or stranded. |
 | `traces`    | `{ status, path, message, files, malformed, total, errored, byIssue, progress, recent, flow }`. `status`: `ok`, `missing`, `unreadable`.                                                                                                                                                                                                                                                                                                                                        |
 | `intake`    | `{ status, path, message, running, data, activity }`. `status`: `ok`, `missing`, `unreadable`, `unknown-version`. `data.repos` lists the projects; `data.sources[]` is every project's sources, each with `project` and `state` added; `data.notify` joins the projects' notifiers. `activity`: `{ bySource: { <source>: { day, week, lastAt } }, recent }`, or `null` without traces.                                                                                                                                                                                                  |
+| `census`    | `{ verdict, needsYou, working, ready, parked, review, release, ci, github, tracing, spend }`: the counts every tab uses. `verdict`: `{ tone, text, detail }`, `tone` one of `down`, `warn`, `working`, `waiting`, `idle`. |
 | `cost`      | `{ days, flagUsd }`. `days`: the last 7 UTC days, oldest first, each `{ day, triage, task, rescue, total }` in US dollars. `flagUsd`: the heartbeat's `costFlagUsd`, or `null`.                                                                                                                                                                                                                                                                                                 |
 
 ## Inputs
@@ -158,11 +179,26 @@ Only `GET` and `HEAD` are answered, and only for a loopback `Host` (or the `--ho
 | Input          | Source                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Heartbeat      | cambium's `state.json`, schema [`version: 1`](/reference/cambium/heartbeat/). Any other version is reported, not parsed.                                                              |
-| Traces         | The local collector's OTLP/JSON file and rotated backups (`traces-<time>.jsonl`), newest first, up to 64 MB. Re-parsed only when size or mtime changes.                               |
+| Traces         | The local collector's OTLP/JSON file and rotated backups (`traces-<time>.jsonl`), newest first, while they fit in 64 MB. A file is parsed once per size and mtime; when the live file only grew, only the new bytes are.                               |
 | Intake         | mycelium's status file, schema `version: 2`. Any other version is reported, not parsed.                                                                                               |
 | Session briefs | `<paths.home>/briefs/` from cambium's section, else `~/.oakgreen/cambium/briefs/`. Checked for each `q:human` item on every `/api/state`.                                                     |
-| Queues         | cambium's [queue view](#queue-view). Else GitHub labels, through `graft graphql`, each repository's answer cached for `--cache` seconds; a failed refresh keeps the last good answer. |
+| Queues         | cambium's [queue view](#queue-view). Else GitHub labels, through `graft graphql`, each repository's answer cached for `--cache` seconds, then served while a refresh runs behind it; a failed refresh keeps the last good answer. |
 | Issue pane     | GitHub, through `graft graphql`, cached per issue for `--cache` seconds.                                                                                                              |
+| History        | `~/.oakgreen/canopy/history.jsonl`, written by canopy itself: 7 days of samples, ticks, events and actions.                                                                           |
+
+## Actions
+
+Each is one `graft` call as the App, for an issue in a watched repository. A request needs a loopback `Origin` (or none), `content-type: application/json` and the `x-canopy-token` header from `/api/session`. Body: `{ repo, number, kind, text?, pr? }`.
+
+| `kind`    | Effect                                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `answer`  | Comments `text` with an answer marker naming you, so cambium counts it as your reply.                                                      |
+| `done`    | The same, with `text` or `Done.`.                                                                                                          |
+| `approve` | `graft pr merge` on `pr`, else the open agent PR that closes the issue. With no PR, an answer saying `Approved.`.                           |
+| `requeue` | Removes `q:human` and the issue's `why:*` labels, adds `q:task`.                                                                           |
+| `close`   | Closes the issue as not planned, commenting `text` or a default line.                                                                      |
+
+Your login is the `canopy` section's `login`, else `$GITHUB_USER`, else the first of cambium's `decide.answerers.github`, else `gh api user`, else `$USER`.
 
 ## Queue view
 

@@ -11,9 +11,11 @@ import * as intakeView from '../src/intake-view.mjs'
 import { INLINED, PAGE } from '../src/page.mjs'
 import * as queueView from '../src/queue-view.mjs'
 import * as tracesView from '../src/traces-view.mjs'
+import * as boardView from '../src/board-view.mjs'
+import * as censusView from '../src/census.mjs'
 import { viewState, T0 } from './fixtures.mjs'
 
-const VIEWS = { format, healthView, queueView, inboxView, intakeView, tracesView, graphsView }
+const VIEWS = { format, healthView, queueView, inboxView, intakeView, tracesView, graphsView, boardView, censusView }
 const script = PAGE.split('<script>')[1].split('</script>')[0]
 
 test('the page is one self-contained document: inline CSS and JS, no outside requests', () => {
@@ -22,8 +24,9 @@ test('the page is one self-contained document: inline CSS and JS, no outside req
   assert.doesNotMatch(PAGE, /<(script|link)[^>]+(src|href)=/)
   assert.doesNotMatch(PAGE, /https?:\/\/(?!github\.com)[a-z]/i)
   assert.doesNotThrow(() => new Function(script))
-  for (const t of ['inbox', 'queue', 'live', 'graphs', 'traces', 'intake', 'health'])
-    assert.ok(PAGE.includes(`id="tab-${t}" data-tab="${t}"`), t)
+  // The rail holds the three jobs; Debug's views are pills drawn into the page.
+  for (const v of ['inbox', 'status', 'debug']) assert.ok(PAGE.includes(`id="nav-${v}" data-nav="${v}"`), v)
+  for (const t of ['health', 'live', 'graphs', 'traces', 'intake']) assert.ok(script.includes(`'${t}'`), t)
 })
 
 test('every view module function and constant is inlined into the page script', () => {
@@ -60,6 +63,10 @@ test('the inlined view functions run on their own, with nothing from the page ar
     ['sourceRows', [s, T0]],
     ['filingRows', [s, T0]],
     ['loopIssues', [s.github]],
+    ['census', [s, T0]],
+    ['timelineModel', [{ ticks: [{ at: new Date(T0 - 6e4).toISOString(), ok: true }] }, T0 - 864e5, T0]],
+    ['backlogAge', [s.github.columns, T0]],
+    ['actionsOf', ['comment', { labels: ['q:human'] }]],
   ])
   for (const [name, args] of calls) {
     const mod = Object.values(VIEWS).find((m) => name in m)

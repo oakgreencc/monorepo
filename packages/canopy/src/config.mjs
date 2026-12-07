@@ -23,7 +23,11 @@ export { isSlug }
  *   configPath: string,
  *   configError: string | null,
  *   serve: { port?: unknown, host?: unknown, cache?: unknown, graft?: unknown, deeplink?: unknown },
- *   briefs: { dir: string, paths: Record<string, string> } }}
+ *   briefs: { dir: string, paths: Record<string, string> }, login: string | null, answerers: unknown[],
+ *   historyPath: string }}
+ *   `login`: the `canopy` section's `login`, the person's GitHub login for their replies (actions.mjs `resolveLogin`).
+ *   `answerers`: cambium's `decide.answerers.github`, the next guess at that login.
+ *   `historyPath`: canopy's timeline, `<oakgreen home>/canopy/history.jsonl` (history.mjs).
  *   `queuesPath`: cambium's queue view (snapshot.mjs): `--queues`, then `canopy.queues`, then cambium's
  *   `paths.queues`, then `<paths.home>/queues.json`.
  *   `logsPath`: cambium's worker logs: `--logs`, then `canopy.logs`, then cambium's `paths.logs`, then
@@ -80,6 +84,9 @@ export function resolveSettings(
     configError,
     serve: { port: own.port, host: own.host, cache: own.cache, graft: own.graft, deeplink: own.deeplink },
     briefs: { dir: layout.briefs, paths },
+    login: str(own.login) ?? null,
+    answerers: Array.isArray(cambium.section?.decide?.answerers?.github) ? cambium.section.decide.answerers.github : [],
+    historyPath: join(serviceDir('canopy', { env, home }), 'history.jsonl'),
   }
 }
 

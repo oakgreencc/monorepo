@@ -128,7 +128,7 @@ oakgreen start cambium canopy
 oakgreen services
 ```
 
-Both show as running with a pid. Open [http://127.0.0.1:4317/](http://127.0.0.1:4317/): this is canopy. The header shows the mode and the last tick.
+Both show as running with a pid. Open [http://127.0.0.1:4317/](http://127.0.0.1:4317/): this is canopy. The line across the top says what the loop is doing; the rail on the left shows the mode and the last tick.
 
 ## 9. Do it again, hands off
 
@@ -143,7 +143,7 @@ EOF
 graft issue create --title "Add an acorn haiku" --body-file issue.md --labels q:task
 ```
 
-Watch canopy's **Queue** tab. Within a tick (30 seconds) the issue moves from the `q:task` lane to **Running**, then its pull request appears. Merge it, and within another tick the issue closes.
+Watch canopy's **Status** page. Within a tick (30 seconds) the issue moves from the `q:task` lane to **Running**, then its pull request appears. Merge it, and within another tick the issue closes.
 
 ## What you did
 

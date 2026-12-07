@@ -1,5 +1,5 @@
 // @ts-check
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { graphFlow } from './flow.mjs'
 
@@ -178,9 +178,61 @@ export function summarize(id, spans) {
 const TRAIL_KEPT = 6
 
 /**
+ * Spans in a chunk of JSONL bytes. A last line without its newline is parsed only when `whole` (a file that no longer
+ * grows) or when it already parses; otherwise it is left for the next read. `used` is how many bytes were consumed.
+ *
+ * @param {Buffer} buf @param {boolean} whole
+ */
+export function parseChunk(buf, whole) {
+  /** @type {Span[]} */
+  const spans = []
+  let malformed = 0
+  let used = 0
+  let at = 0
+  while (at < buf.length) {
+    const nl = buf.indexOf(10, at)
+    const last = nl < 0
+    const line = buf.subarray(at, last ? buf.length : nl).toString('utf8')
+    const next = last ? buf.length : nl + 1
+    if (line.trim()) {
+      try {
+        spans.push(...spansOf(line))
+      } catch {
+        // A partial last line of a growing file: try again once the rest is written.
+        if (last && !whole) break
+        malformed++
+      }
+    }
+    at = next
+    used = next
+  }
+  return { spans, malformed, used }
+}
+
+/** Every byte of `p` from `start`. @param {string} p @param {number} start @returns {Promise<Buffer>} */
+async function readFrom(p, start) {
+  const h = await open(p, 'r')
+  try {
+    const { size } = await h.stat()
+    const len = Math.max(0, size - start)
+    const buf = Buffer.alloc(len)
+    let off = 0
+    while (off < len) {
+      const { bytesRead } = await h.read(buf, off, len - off, start + off)
+      if (!bytesRead) break
+      off += bytesRead
+    }
+    return buf.subarray(0, off)
+  } finally {
+    await h.close()
+  }
+}
+
+/**
  * The collector's trace file plus its rotated backups (`traces-<time>.jsonl`
- * next to it), newest first, within a byte budget. Re-read only when a file
- * changes size or mtime.
+ * next to it), newest first, as many as fit in a byte budget (the live file
+ * always). Each file is parsed once per size and mtime; when the live file only
+ * grew, just the new bytes are parsed.
  *
  * @param {{
  *   path: string,
@@ -188,14 +240,15 @@ const TRAIL_KEPT = 6
  *   fs?: {
  *     stat: (p: string) => Promise<{ size: number, mtimeMs: number }>,
  *     readdir: (p: string) => Promise<string[]>,
- *     readFile: (p: string) => Promise<string>,
+ *     readFile: (p: string) => Promise<string | Buffer>,
+ *     readFrom?: (p: string, start: number) => Promise<Buffer>,
  *   },
  * }} opts
  */
 export function traceStore({
   path,
   budget = DEFAULT_BUDGET,
-  fs = { stat, readdir, readFile: (p) => readFile(p, 'utf8') },
+  fs = { stat, readdir, readFile: (p) => readFile(p), readFrom },
 }) {
   const dir = dirname(path)
   const ext = extname(path)
@@ -204,6 +257,31 @@ export function traceStore({
   let cache = null
   /** @type {Promise<TraceFile> | null} */
   let inflight = null
+  /** @type {Map<string, { size: number, mtimeMs: number, offset: number, spans: Span[], malformed: number }>} */
+  const parsed = new Map()
+  const bytesFrom = async (/** @type {string} */ p, /** @type {number} */ start) =>
+    fs.readFrom ? fs.readFrom(p, start) : Buffer.from(await fs.readFile(p)).subarray(start)
+
+  /** One file's spans, parsing only what is new. @param {{ p: string, size: number, mtimeMs: number }} f @param {boolean} live */
+  async function spansIn(f, live) {
+    const prev = parsed.get(f.p)
+    if (prev && prev.size === f.size && prev.mtimeMs === f.mtimeMs && (!live || prev.offset === f.size)) return prev
+    const grew = live && prev && f.size >= prev.size && prev.offset <= f.size
+    const start = grew && prev ? prev.offset : 0
+    const chunk = parseChunk(await bytesFrom(f.p, start), !live)
+    const entry =
+      grew && prev
+        ? {
+            size: f.size,
+            mtimeMs: f.mtimeMs,
+            offset: start + chunk.used,
+            spans: chunk.spans.length ? prev.spans.concat(chunk.spans) : prev.spans,
+            malformed: prev.malformed + chunk.malformed,
+          }
+        : { size: f.size, mtimeMs: f.mtimeMs, offset: chunk.used, spans: chunk.spans, malformed: chunk.malformed }
+    parsed.set(f.p, entry)
+    return entry
+  }
 
   /** @returns {Promise<TraceFile>} */
   async function load() {
@@ -212,6 +290,7 @@ export function traceStore({
       head = await fs.stat(path)
     } catch (err) {
       const missing = /** @type {any} */ (err)?.code === 'ENOENT'
+      parsed.clear()
       return {
         status: missing ? 'missing' : 'unreadable',
         path,
@@ -234,9 +313,10 @@ export function traceStore({
     } catch {}
     let total = head.size
     for (const n of names) {
-      if (total >= budget) break
       try {
         const st = await fs.stat(join(dir, n))
+        // Stop before the budget is passed, not after: the next backup is often as big as all the rest.
+        if (total + st.size > budget) break
         files.push({ p: join(dir, n), size: st.size, mtimeMs: st.mtimeMs })
         total += st.size
       } catch {}
@@ -244,10 +324,27 @@ export function traceStore({
     const key = files.map((f) => `${f.p}:${f.size}:${f.mtimeMs}`).join('|')
     if (cache?.key === key) return cache.file
     try {
-      const texts = await Promise.all(files.map((f) => fs.readFile(f.p)))
-      const { traces, malformed } = parseTraces(texts.reverse())
+      const parts = []
+      for (const [i, f] of files.entries()) parts.push(await spansIn(f, i === 0))
+      for (const p of parsed.keys()) if (!files.some((f) => f.p === p)) parsed.delete(p)
+      /** @type {Map<string, Map<string, Span>>} */
+      const byTrace = new Map()
+      // Oldest file first, so a span written again later wins.
+      for (const part of parts.reverse())
+        for (const s of part.spans) {
+          const t = byTrace.get(s.traceId) ?? new Map()
+          byTrace.set(s.traceId, t)
+          t.set(s.spanId, s)
+        }
       /** @type {TraceFile} */
-      const file = { status: 'ok', path, message: null, files: files.length, malformed, traces }
+      const file = {
+        status: 'ok',
+        path,
+        message: null,
+        files: files.length,
+        malformed: parts.reduce((n, p) => n + p.malformed, 0),
+        traces: new Map([...byTrace].map(([id, m]) => [id, [...m.values()]])),
+      }
       cache = { key, file }
       return file
     } catch (err) {
@@ -359,6 +456,10 @@ export function traceIndex(f, now = Date.now()) {
     ...describe(f),
     total: all.length,
     errored: all.filter((t) => t.errors).length,
+    lastCambiumAt: all.reduce(
+      (m, t) => (t.services.includes('cambium') && t.end > (m ?? -Infinity) ? t.end : m),
+      /** @type {number | null} */ (null),
+    ),
     byIssue,
     progress,
     recent: {

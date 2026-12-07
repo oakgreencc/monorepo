@@ -15,7 +15,8 @@ import { intakeBadge } from './intake-view.mjs'
 
 /**
  * The page's one health word: the worst of no heartbeat, a failed step, a killed worker, a red watched workflow
- * (all `err`), then a stale tick, a mode other than running, a paused read (`warn`).
+ * (all `err`), then a stale tick, a mode other than running, a paused read, a failed GitHub read (canopy's or
+ * cambium's), an error event in the last 15 minutes (`warn`).
  * @param {any} s /api/state
  * @returns {[tone: 'ok' | 'warn' | 'err', why: string]}
  */
@@ -34,6 +35,24 @@ export function healthOf(s) {
   if (d.mode !== 'running') return ['warn', 'cambium is ' + d.mode]
   const paused = d.repos.filter((/** @type {any} */ r) => r.pausedUntil).map((/** @type {any} */ r) => r.slug)
   if (paused.length) return ['warn', 'reads paused for ' + paused.join(', ')]
+  const failed = [
+    ...new Set([
+      ...((s.github && s.github.repos) || [])
+        .filter((/** @type {any} */ r) => !r.ok)
+        .map((/** @type {any} */ r) => r.slug),
+      ...d.repos.filter((/** @type {any} */ r) => !r.ok && !r.pausedUntil).map((/** @type {any} */ r) => r.slug),
+    ]),
+  ]
+  if (failed.length) return ['warn', 'GitHub read failed for ' + failed.join(', ')]
+  const now = Date.parse(s.now) || Date.now()
+  const errors = d.events.filter(
+    (/** @type {any} */ e) => e && e.level === 'error' && now - Date.parse(e.at) <= 15 * 60_000,
+  )
+  if (errors.length)
+    return [
+      'warn',
+      plural(errors.length, 'error', 'errors') + ' in the last 15 min: ' + (errors[errors.length - 1].msg || ''),
+    ]
   return ['ok', 'healthy']
 }
 

@@ -14,7 +14,7 @@ oakgreen runs coding agents against a GitHub repository. It is a handful of smal
 | graft    | The only way an agent writes to GitHub: Verified commits, PRs, merges, issue comments.   |
 | cambium  | The scheduler. Reads the queues, starts agent workers, moves issues between queues.      |
 | mycelium | Intake. Turns Discord posts, store reviews and crash reports into issues.                |
-| canopy   | A local, read-only page over cambium and the queues.                                     |
+| canopy   | A local page over cambium and the queues, with five inbox actions.                       |
 | canker   | A quality gate: fails functions that are both complex and untested.                      |
 | deadwood | A prose gate: keeps stray Markdown and comment-heavy code out of the repository.         |
 | oakgreen | The umbrella CLI: checks a machine, sets up what is missing, runs the services.          |

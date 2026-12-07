@@ -1,6 +1,6 @@
 ---
 title: Set up tracing
-description: Record cambium's workflow runs with a local OpenTelemetry collector, so canopy's Traces and Graphs tabs fill in.
+description: Record cambium's workflow runs with a local OpenTelemetry collector, so canopy's Traces, Graphs and Live views fill in.
 sidebar:
   order: 11
 ---
@@ -47,7 +47,7 @@ oakgreen reload cambium
 
 `cambium install` rewrites the plist without these. Repeat this step after any reinstall. `cambium update` leaves the plist alone.
 
-Check: `~/.oakgreen/cambium/otel/traces.jsonl` grows after the next graph run, and canopy's **Traces** tab lists it.
+Check: `~/.oakgreen/cambium/otel/traces.jsonl` grows after the next graph run, and canopy's **Debug › Traces** lists it. Until then canopy says tracing is off.
 
 ## Point mycelium at it
 
