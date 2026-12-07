@@ -173,7 +173,7 @@ test('/api/state carries intake with its activity; the page has the Intake tab',
   })
   assert.equal(s.intake?.status, 'ok')
   assert.equal(s.intake?.activity?.bySource.discord.day.created, 1)
-  assert.match(PAGE, /id="tab-intake"/)
+  assert.match(PAGE, /intake: 'Intake'/)
 })
 
 test('judgeIntake: two projects in one status file; sources carry their project, notifiers merge', () => {

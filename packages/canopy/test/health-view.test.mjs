@@ -37,8 +37,15 @@ test('healthOf: the worst of heartbeat, failed step, killed worker, red workflow
   assert.deepEqual(healthOf(s), ['warn', 'cambium is draining'])
   d.mode = 'running'
   assert.deepEqual(healthOf(s), ['warn', 'reads paused for oakgreencc/other'])
+  d.repos = d.repos.filter((/** @type {any} */ r) => !r.pausedUntil)
+  assert.deepEqual(healthOf(s), ['warn', 'GitHub read failed for o/third'], 'a read cambium could not make')
   d.repos = []
-  assert.deepEqual(healthOf(s), ['ok', 'healthy'])
+  s.github.repos = [{ slug: 'o/gql', ok: false, error: 'GraphQL 502', fetchedAt: null }]
+  assert.deepEqual(healthOf(s), ['warn', 'GitHub read failed for o/gql'], 'a read canopy could not make')
+  s.github.repos = []
+  assert.deepEqual(healthOf(s), ['warn', '1 error in the last 15 min: bad'])
+  d.events = d.events.map((/** @type {any} */ e) => ({ ...e, at: iso(T0 - 16 * 60_000) }))
+  assert.deepEqual(healthOf(s), ['ok', 'healthy'], 'an older error is history')
   assert.deepEqual(healthOf(withState((x) => (x.heartbeat = { status: 'missing', data: null }))), [
     'err',
     'no readable heartbeat',

@@ -1,0 +1,680 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T23:23:47.812Z",
+  "title": "Design System: canopy",
+  "extensions": {
+    "colorMeta": {
+      "clinical-ground": {
+        "role": "neutral",
+        "displayName": "Clinical Ground",
+        "canonical": "oklch(97.1% 0.002 165)",
+        "dark": "#0f1714",
+        "cssVar": "--bg",
+        "tonalRamp": [
+          "oklch(15% 0.001 165)",
+          "oklch(26% 0.001 165)",
+          "oklch(37% 0.002 165)",
+          "oklch(48% 0.002 165)",
+          "oklch(59% 0.002 165)",
+          "oklch(70% 0.002 165)",
+          "oklch(82% 0.001 165)",
+          "oklch(95% 0.001 165)"
+        ]
+      },
+      "panel-white": {
+        "role": "neutral",
+        "displayName": "Panel White",
+        "canonical": "oklch(100.0% 0.000 90)",
+        "dark": "#141f1b",
+        "cssVar": "--panel",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(37% 0.000 90)",
+          "oklch(48% 0.000 90)",
+          "oklch(59% 0.000 90)",
+          "oklch(70% 0.000 90)",
+          "oklch(82% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "rule-line": {
+        "role": "neutral",
+        "displayName": "Rule Line",
+        "canonical": "oklch(91.0% 0.008 165)",
+        "dark": "#24332e",
+        "cssVar": "--line",
+        "tonalRamp": [
+          "oklch(15% 0.002 165)",
+          "oklch(26% 0.004 165)",
+          "oklch(37% 0.005 165)",
+          "oklch(48% 0.007 165)",
+          "oklch(59% 0.007 165)",
+          "oklch(70% 0.006 165)",
+          "oklch(82% 0.004 165)",
+          "oklch(95% 0.002 165)"
+        ]
+      },
+      "board-ink": {
+        "role": "neutral",
+        "displayName": "Board Ink",
+        "canonical": "oklch(26.7% 0.021 175)",
+        "dark": "#d7e2de",
+        "cssVar": "--text",
+        "tonalRamp": [
+          "oklch(15% 0.006 175)",
+          "oklch(26% 0.010 175)",
+          "oklch(37% 0.014 175)",
+          "oklch(48% 0.018 175)",
+          "oklch(59% 0.019 175)",
+          "oklch(70% 0.015 175)",
+          "oklch(82% 0.010 175)",
+          "oklch(95% 0.006 175)"
+        ]
+      },
+      "strong-ink": {
+        "role": "neutral",
+        "displayName": "Strong Ink",
+        "canonical": "oklch(20.6% 0.017 176)",
+        "dark": "#eef4f1",
+        "cssVar": "--strong",
+        "tonalRamp": [
+          "oklch(15% 0.005 176)",
+          "oklch(26% 0.008 176)",
+          "oklch(37% 0.011 176)",
+          "oklch(48% 0.015 176)",
+          "oklch(59% 0.016 176)",
+          "oklch(70% 0.012 176)",
+          "oklch(82% 0.009 176)",
+          "oklch(95% 0.005 176)"
+        ]
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "oklch(40.5% 0.022 174)",
+        "dark": "#b0bfba",
+        "cssVar": "--muted",
+        "tonalRamp": [
+          "oklch(15% 0.006 174)",
+          "oklch(26% 0.010 174)",
+          "oklch(37% 0.015 174)",
+          "oklch(48% 0.019 174)",
+          "oklch(59% 0.020 174)",
+          "oklch(70% 0.016 174)",
+          "oklch(82% 0.011 174)",
+          "oklch(95% 0.006 174)"
+        ]
+      },
+      "faint-ink": {
+        "role": "neutral",
+        "displayName": "Faint Ink",
+        "canonical": "oklch(50.9% 0.021 175)",
+        "dark": "#8b9b96",
+        "cssVar": "--faint",
+        "tonalRamp": [
+          "oklch(15% 0.006 175)",
+          "oklch(26% 0.010 175)",
+          "oklch(37% 0.014 175)",
+          "oklch(48% 0.018 175)",
+          "oklch(59% 0.019 175)",
+          "oklch(70% 0.015 175)",
+          "oklch(82% 0.011 175)",
+          "oklch(95% 0.006 175)"
+        ]
+      },
+      "chip-wash": {
+        "role": "neutral",
+        "displayName": "Chip Wash",
+        "canonical": "oklch(94.4% 0.008 165)",
+        "dark": "#1c2a26",
+        "cssVar": "--chip",
+        "tonalRamp": [
+          "oklch(15% 0.002 165)",
+          "oklch(26% 0.004 165)",
+          "oklch(37% 0.005 165)",
+          "oklch(48% 0.007 165)",
+          "oklch(59% 0.007 165)",
+          "oklch(70% 0.005 165)",
+          "oklch(82% 0.004 165)",
+          "oklch(95% 0.002 165)"
+        ]
+      },
+      "selection-wash": {
+        "role": "neutral",
+        "displayName": "Selection Wash",
+        "canonical": "oklch(93.8% 0.015 187)",
+        "dark": "#16332f",
+        "cssVar": "--accent-low",
+        "tonalRamp": [
+          "oklch(15% 0.004 187)",
+          "oklch(26% 0.007 187)",
+          "oklch(37% 0.010 187)",
+          "oklch(48% 0.013 187)",
+          "oklch(59% 0.014 187)",
+          "oklch(70% 0.011 187)",
+          "oklch(82% 0.008 187)",
+          "oklch(95% 0.004 187)"
+        ]
+      },
+      "track-grey": {
+        "role": "neutral",
+        "displayName": "Track Grey",
+        "canonical": "oklch(85.8% 0.012 170)",
+        "dark": "#2c3c37",
+        "cssVar": "--bar",
+        "tonalRamp": [
+          "oklch(15% 0.003 170)",
+          "oklch(26% 0.006 170)",
+          "oklch(37% 0.008 170)",
+          "oklch(48% 0.011 170)",
+          "oklch(59% 0.011 170)",
+          "oklch(70% 0.009 170)",
+          "oklch(82% 0.006 170)",
+          "oklch(95% 0.003 170)"
+        ]
+      },
+      "shell-teal": {
+        "role": "primary",
+        "displayName": "Shell Teal",
+        "canonical": "oklch(49.3% 0.076 187)",
+        "dark": "#3fa79b (as --brand); #123f3b (as --shell)",
+        "cssVar": "--brand / --shell / --accent / --label",
+        "tonalRamp": [
+          "oklch(15% 0.021 187)",
+          "oklch(26% 0.036 187)",
+          "oklch(37% 0.051 187)",
+          "oklch(48% 0.066 187)",
+          "oklch(59% 0.070 187)",
+          "oklch(70% 0.055 187)",
+          "oklch(82% 0.039 187)",
+          "oklch(95% 0.021 187)"
+        ]
+      },
+      "shell-ink": {
+        "role": "primary",
+        "displayName": "Shell Ink",
+        "canonical": "oklch(95.2% 0.013 185)",
+        "dark": "#e6f2f0",
+        "cssVar": "--shell-ink",
+        "tonalRamp": [
+          "oklch(15% 0.004 185)",
+          "oklch(26% 0.006 185)",
+          "oklch(37% 0.009 185)",
+          "oklch(48% 0.011 185)",
+          "oklch(59% 0.012 185)",
+          "oklch(70% 0.009 185)",
+          "oklch(82% 0.007 185)",
+          "oklch(95% 0.004 185)"
+        ]
+      },
+      "shell-faint": {
+        "role": "primary",
+        "displayName": "Shell Faint",
+        "canonical": "oklch(84.5% 0.035 185)",
+        "dark": "#94bab4",
+        "cssVar": "--shell-faint",
+        "tonalRamp": [
+          "oklch(15% 0.009 185)",
+          "oklch(26% 0.016 185)",
+          "oklch(37% 0.023 185)",
+          "oklch(48% 0.030 185)",
+          "oklch(59% 0.032 185)",
+          "oklch(70% 0.025 185)",
+          "oklch(82% 0.018 185)",
+          "oklch(95% 0.009 185)"
+        ]
+      },
+      "link-teal": {
+        "role": "primary",
+        "displayName": "Link Teal",
+        "canonical": "oklch(46.4% 0.072 187)",
+        "dark": "#7fd0c5",
+        "cssVar": "--link",
+        "tonalRamp": [
+          "oklch(15% 0.020 187)",
+          "oklch(26% 0.034 187)",
+          "oklch(37% 0.048 187)",
+          "oklch(48% 0.062 187)",
+          "oklch(59% 0.066 187)",
+          "oklch(70% 0.052 187)",
+          "oklch(82% 0.036 187)",
+          "oklch(95% 0.020 187)"
+        ]
+      },
+      "ok-green": {
+        "role": "status",
+        "displayName": "OK Green",
+        "canonical": "oklch(52.8% 0.109 153)",
+        "dark": "#5cb37a",
+        "cssVar": "--ok",
+        "tonalRamp": [
+          "oklch(15% 0.030 153)",
+          "oklch(26% 0.051 153)",
+          "oklch(37% 0.073 153)",
+          "oklch(48% 0.095 153)",
+          "oklch(59% 0.101 153)",
+          "oklch(70% 0.079 153)",
+          "oklch(82% 0.055 153)",
+          "oklch(95% 0.030 153)"
+        ]
+      },
+      "warn-amber": {
+        "role": "status",
+        "displayName": "Warn Amber",
+        "canonical": "oklch(53.9% 0.124 59)",
+        "dark": "#f0a23a",
+        "cssVar": "--warn",
+        "tonalRamp": [
+          "oklch(15% 0.034 59)",
+          "oklch(26% 0.059 59)",
+          "oklch(37% 0.084 59)",
+          "oklch(48% 0.109 59)",
+          "oklch(59% 0.115 59)",
+          "oklch(70% 0.091 59)",
+          "oklch(82% 0.063 59)",
+          "oklch(95% 0.034 59)"
+        ]
+      },
+      "err-red": {
+        "role": "status",
+        "displayName": "Err Red",
+        "canonical": "oklch(54.3% 0.179 29)",
+        "dark": "#ef6a5f",
+        "cssVar": "--err",
+        "tonalRamp": [
+          "oklch(15% 0.049 29)",
+          "oklch(26% 0.085 29)",
+          "oklch(37% 0.121 29)",
+          "oklch(48% 0.157 29)",
+          "oklch(59% 0.166 29)",
+          "oklch(70% 0.131 29)",
+          "oklch(82% 0.091 29)",
+          "oklch(95% 0.049 29)"
+        ]
+      },
+      "acuity-critical": {
+        "role": "acuity",
+        "displayName": "Acuity Critical",
+        "canonical": "oklch(57.7% 0.200 28)",
+        "dark": "#ef5a50",
+        "cssVar": "--ac-critical",
+        "tonalRamp": [
+          "oklch(15% 0.054 28)",
+          "oklch(26% 0.094 28)",
+          "oklch(37% 0.134 28)",
+          "oklch(48% 0.174 28)",
+          "oklch(59% 0.185 28)",
+          "oklch(70% 0.145 28)",
+          "oklch(82% 0.102 28)",
+          "oklch(95% 0.054 28)"
+        ]
+      },
+      "acuity-high": {
+        "role": "acuity",
+        "displayName": "Acuity High",
+        "canonical": "oklch(70.8% 0.151 65)",
+        "dark": "#f0a23a",
+        "cssVar": "--ac-high",
+        "tonalRamp": [
+          "oklch(15% 0.041 65)",
+          "oklch(26% 0.071 65)",
+          "oklch(37% 0.101 65)",
+          "oklch(48% 0.132 65)",
+          "oklch(59% 0.140 65)",
+          "oklch(70% 0.110 65)",
+          "oklch(82% 0.077 65)",
+          "oklch(95% 0.041 65)"
+        ]
+      },
+      "acuity-medium": {
+        "role": "acuity",
+        "displayName": "Acuity Medium",
+        "canonical": "oklch(81.9% 0.158 96)",
+        "dark": "#e8cd45",
+        "cssVar": "--ac-medium",
+        "tonalRamp": [
+          "oklch(15% 0.043 96)",
+          "oklch(26% 0.075 96)",
+          "oklch(37% 0.106 96)",
+          "oklch(48% 0.138 96)",
+          "oklch(59% 0.147 96)",
+          "oklch(70% 0.115 96)",
+          "oklch(82% 0.081 96)",
+          "oklch(95% 0.043 96)"
+        ]
+      },
+      "acuity-low": {
+        "role": "acuity",
+        "displayName": "Acuity Low",
+        "canonical": "oklch(58.7% 0.119 152)",
+        "dark": "#5cb37a",
+        "cssVar": "--ac-low",
+        "tonalRamp": [
+          "oklch(15% 0.033 152)",
+          "oklch(26% 0.056 152)",
+          "oklch(37% 0.080 152)",
+          "oklch(48% 0.104 152)",
+          "oklch(59% 0.111 152)",
+          "oklch(70% 0.087 152)",
+          "oklch(82% 0.061 152)",
+          "oklch(95% 0.033 152)"
+        ]
+      },
+      "acuity-none": {
+        "role": "acuity",
+        "displayName": "Acuity None",
+        "canonical": "oklch(83.7% 0.011 168)",
+        "dark": "#4a5853",
+        "cssVar": "--ac-none",
+        "tonalRamp": [
+          "oklch(15% 0.003 168)",
+          "oklch(26% 0.005 168)",
+          "oklch(37% 0.008 168)",
+          "oklch(48% 0.010 168)",
+          "oklch(59% 0.010 168)",
+          "oklch(70% 0.008 168)",
+          "oklch(82% 0.006 168)",
+          "oklch(95% 0.003 168)"
+        ]
+      },
+      "rail-lamp-ok": {
+        "role": "status",
+        "displayName": "Rail Lamp OK",
+        "canonical": "oklch(82.8% 0.106 153)",
+        "dark": "same in both schemes",
+        "cssVar": "literal in .nav .lamp.ok",
+        "tonalRamp": [
+          "oklch(15% 0.029 153)",
+          "oklch(26% 0.050 153)",
+          "oklch(37% 0.072 153)",
+          "oklch(48% 0.093 153)",
+          "oklch(59% 0.099 153)",
+          "oklch(70% 0.077 153)",
+          "oklch(82% 0.054 153)",
+          "oklch(95% 0.029 153)"
+        ]
+      },
+      "rail-lamp-warn": {
+        "role": "status",
+        "displayName": "Rail Lamp Warn",
+        "canonical": "oklch(83.8% 0.127 79)",
+        "dark": "same in both schemes",
+        "cssVar": "literal in .nav .lamp.warn, #rail .mark",
+        "tonalRamp": [
+          "oklch(15% 0.035 79)",
+          "oklch(26% 0.060 79)",
+          "oklch(37% 0.085 79)",
+          "oklch(48% 0.110 79)",
+          "oklch(59% 0.117 79)",
+          "oklch(70% 0.092 79)",
+          "oklch(82% 0.064 79)",
+          "oklch(95% 0.035 79)"
+        ]
+      },
+      "rail-lamp-err": {
+        "role": "status",
+        "displayName": "Rail Lamp Err",
+        "canonical": "oklch(75.9% 0.144 27)",
+        "dark": "same in both schemes",
+        "cssVar": "literal in .nav .lamp.err",
+        "tonalRamp": [
+          "oklch(15% 0.039 27)",
+          "oklch(26% 0.068 27)",
+          "oklch(37% 0.097 27)",
+          "oklch(48% 0.125 27)",
+          "oklch(59% 0.133 27)",
+          "oklch(70% 0.105 27)",
+          "oklch(82% 0.073 27)",
+          "oklch(95% 0.039 27)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "Census values. The largest type on any view; there is no display size."
+      },
+      "flow-figure": {
+        "displayName": "Flow Figure",
+        "purpose": "The count in each \"Where work is\" row on Status."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The selected item's title in the board pane."
+      },
+      "verdict": {
+        "displayName": "Verdict",
+        "purpose": "The census sentence, tinted by loop tone."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Panel h2 and the act block heading."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All running text; tabular figures on."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Census keys and subs, meta lines, rail labels."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Commands, ids, graph and node names only."
+      }
+    },
+    "shadows": [],
+    "overlays": [
+      {
+        "name": "drawer-scrim",
+        "value": "rgb(7 17 10 / .6)",
+        "purpose": "Behind the Graphs drawer below 900px. The only overlay; there are no drop shadows."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": ".15s ease-out",
+        "purpose": "Hover and selection washes on rows, cells, actions, rail items."
+      },
+      {
+        "name": "health",
+        "value": ".4s ease-out",
+        "purpose": "Health colour changes on the mark and top rule."
+      },
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(.16,1,.3,1)",
+        "purpose": "Mark rotation (.6s), mobile drawer slide (.28s), the live ring breathe."
+      },
+      {
+        "name": "sheen",
+        "value": "2.4s ease-in-out infinite",
+        "purpose": "Opacity pulse on a worker stage in progress and the live beat (Debug views); phase-locked to the shared clock."
+      },
+      {
+        "name": "breathe",
+        "value": "2.6s cubic-bezier(.16,1,.3,1) infinite",
+        "purpose": "Ring around a node a worker is on now."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce",
+        "purpose": "Removes transitions on rail, cells, actions, stages, rows; loops only run under no-preference."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "census-compact",
+        "value": "1280px"
+      },
+      {
+        "name": "flow-3col",
+        "value": "1100px"
+      },
+      {
+        "name": "board-single-pane",
+        "value": "900px"
+      },
+      {
+        "name": "rail-to-bottom-bar",
+        "value": "760px"
+      },
+      {
+        "name": "phone",
+        "value": "640px"
+      },
+      {
+        "name": "small-phone",
+        "value": "480px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "action-primary",
+      "description": "A row's one next action, and the first action in the pane.",
+      "html": "<button class=\"ds-act ds-act-pri\" type=\"button\">Answer</button>",
+      "css": ".ds-act{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:4px 13px;border-radius:999px;border:1px solid var(--brand,#1f6f68);background:var(--panel,#fff);color:var(--brand,#1f6f68);font:600 12.5px/1.5 ui-sans-serif,system-ui,sans-serif;white-space:nowrap;cursor:pointer;transition:background-color .15s ease-out,color .15s ease-out}.ds-act-pri{background:var(--brand,#1f6f68);color:var(--on-brand,#fff)}.ds-act-pri:hover{background:color-mix(in srgb,var(--brand,#1f6f68) 85%,#000)}.ds-act:focus-visible{outline:2px solid var(--brand,#1f6f68);outline-offset:2px}"
+    },
+    {
+      "name": "Outline, Quiet and Danger Actions",
+      "kind": "button",
+      "refersTo": "action-outline",
+      "description": "Secondary actions in the pane: outline teal, quiet grey, danger for Close only.",
+      "html": "<div style=\"display:flex;gap:8px\"><button class=\"ds-act\" type=\"button\">Send answer</button><button class=\"ds-act ds-act-quiet\" type=\"button\">Requeue</button><button class=\"ds-act ds-act-danger\" type=\"button\">Close</button></div>",
+      "css": ".ds-act{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:4px 13px;border-radius:999px;border:1px solid var(--brand,#1f6f68);background:var(--panel,#fff);color:var(--brand,#1f6f68);font:600 12.5px/1.5 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color .15s ease-out,color .15s ease-out}.ds-act:hover{background:color-mix(in srgb,var(--brand,#1f6f68) 10%,var(--panel,#fff))}.ds-act-quiet{border-color:var(--line,#dde3e0);color:var(--muted,#3d4d48)}.ds-act-quiet:hover{color:var(--strong,#0f1a17);border-color:var(--bar,#c9d3cf);background:var(--panel,#fff)}.ds-act-danger{border-color:color-mix(in srgb,var(--err,#c2352b) 50%,var(--line,#dde3e0));color:var(--err,#c2352b)}.ds-act:focus-visible{outline:2px solid var(--brand,#1f6f68);outline-offset:2px}"
+    },
+    {
+      "name": "Board Row",
+      "kind": "custom",
+      "refersTo": "board-row",
+      "description": "Signature: square acuity edge cell, item, waiting clock, one primary action.",
+      "html": "<div class=\"ds-row\" tabindex=\"0\"><span class=\"ds-ac ds-ac-high\"></span><div class=\"ds-row-main\"><div class=\"ds-row-t\">#124 Trace import UI for mobile</div><div class=\"ds-meta\"><span class=\"ds-why\">why:triage</span><span>$1.36</span><span>monorepo</span></div></div><span class=\"ds-clock\">14 d</span><span class=\"ds-row-act\"><button class=\"ds-btn\" type=\"button\">Answer</button></span></div>",
+      "css": ".ds-row{display:grid;grid-template-columns:7px minmax(0,1fr) auto auto;align-items:center;min-height:56px;background:var(--panel,#fff);border-bottom:1px solid var(--line,#dde3e0);font:13.5px/1.5 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--text,#1b2925);cursor:pointer;transition:background-color .15s ease-out}.ds-row:hover{background:color-mix(in srgb,var(--brand,#1f6f68) 7%,var(--panel,#fff))}.ds-row:focus-visible{outline:2px solid var(--brand,#1f6f68);outline-offset:-2px}.ds-ac{align-self:stretch;background:var(--ac-none,#c3ccc8)}.ds-ac-high{background:var(--ac-high,#e08a1e)}.ds-row-main{display:grid;gap:2px;padding:8px 12px 8px 13px;min-width:0}.ds-row-t{font-weight:500;color:var(--strong,#0f1a17);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-meta{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:12px;color:var(--muted,#3d4d48)}.ds-why{padding:0 8px;border-radius:999rem;font-weight:600;color:var(--warn,#a2590a);background:color-mix(in srgb,var(--warn,#a2590a) 14%,transparent)}.ds-clock{padding:0 12px;font-weight:600;color:var(--warn,#a2590a);text-align:right;min-width:54px}.ds-row-act{padding-right:12px}.ds-btn{padding:4px 13px;border-radius:999px;border:1px solid var(--brand,#1f6f68);background:var(--brand,#1f6f68);color:var(--on-brand,#fff);font:600 12.5px ui-sans-serif,system-ui,sans-serif;cursor:pointer}"
+    },
+    {
+      "name": "Census Line",
+      "kind": "custom",
+      "refersTo": "census-cell",
+      "description": "Signature: the loop verdict sentence, then one ruled cell per number with one definition each.",
+      "html": "<div class=\"ds-census\"><div class=\"ds-verdict\"><strong>Idle, the loop is waiting on you</strong><span>Nothing is ready to work; 57 items need an answer.</span></div><button class=\"ds-cell ds-attn\" type=\"button\" title=\"Items labelled q:human, plus issues stranded by a closed agent PR.\"><span class=\"ds-k\">Needs you</span><span class=\"ds-v\">57</span><span class=\"ds-s\">oldest 129d</span></button><button class=\"ds-cell\" type=\"button\" title=\"Workers running against the slot cap.\"><span class=\"ds-k\">Working</span><span class=\"ds-v\">3<small>of 10</small></span><span class=\"ds-s\">worker slots</span></button><button class=\"ds-cell ds-zero\" type=\"button\" title=\"Issues in q:intake or q:task.\"><span class=\"ds-k\">Ready to work</span><span class=\"ds-v\">0</span><span class=\"ds-s\">intake + task</span></button></div>",
+      "css": ".ds-census{display:grid;grid-template-columns:minmax(260px,2.4fr) repeat(3,minmax(92px,1fr));background:var(--panel,#fff);border-bottom:1px solid var(--line,#dde3e0);font-family:ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums}.ds-verdict{padding:12px 20px;display:grid;gap:2px;align-content:center}.ds-verdict strong{font-size:19px;font-weight:600;letter-spacing:-.012em;line-height:1.2;color:var(--warn,#a2590a)}.ds-verdict span{font-size:12.5px;color:var(--muted,#3d4d48)}.ds-cell{appearance:none;border:0;border-left:1px solid var(--line,#dde3e0);background:none;font:inherit;text-align:left;padding:11px 14px 10px;display:grid;gap:1px;cursor:pointer;transition:background-color .15s ease-out}.ds-cell:hover{background:color-mix(in srgb,var(--brand,#1f6f68) 6%,transparent)}.ds-cell:focus-visible{outline:2px solid var(--brand,#1f6f68);outline-offset:-2px}.ds-k,.ds-s{font-size:11.5px;color:var(--muted,#3d4d48);white-space:nowrap}.ds-s{color:var(--faint,#5a6a65)}.ds-v{font-size:24px;font-weight:600;line-height:1.15;color:var(--strong,#0f1a17)}.ds-v small{font-size:12px;font-weight:400;color:var(--muted,#3d4d48);margin-left:4px}.ds-attn .ds-v{color:var(--err,#c2352b)}.ds-zero .ds-v{color:var(--faint,#5a6a65);font-weight:400}"
+    },
+    {
+      "name": "Where Work Is Row",
+      "kind": "custom",
+      "refersTo": "flow-row",
+      "description": "Signature (Status): one ruled row per stage with count, oldest, 24h hourly-peak spark and definition.",
+      "html": "<div class=\"ds-flowt\"><button class=\"ds-flowr\" type=\"button\"><span class=\"ds-fl-l\">Parked</span><span class=\"ds-fl-n\">20</span><span class=\"ds-fl-o\">oldest opened 97d ago</span><span class=\"ds-spark\"><i style=\"height:30%\"></i><i style=\"height:60%\"></i><i style=\"height:100%\"></i><i style=\"height:80%\"></i><i style=\"height:40%\"></i></span><span class=\"ds-fl-d\">Deferred or blocked; cambium rechecks them.</span></button><button class=\"ds-flowr ds-hot\" type=\"button\"><span class=\"ds-fl-l\">Needs you</span><span class=\"ds-fl-n\">57</span><span class=\"ds-fl-o\">oldest opened 129d ago</span><span class=\"ds-spark\"><i style=\"height:50%\"></i><i style=\"height:70%\"></i><i style=\"height:90%\"></i><i style=\"height:100%\"></i><i style=\"height:100%\"></i></span><span class=\"ds-fl-d\">Items only a person can move.</span></button></div>",
+      "css": ".ds-flowt{display:grid;border-top:1px solid var(--line,#dde3e0);font:13.5px/1.5 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums}.ds-flowr{appearance:none;border:0;border-bottom:1px solid var(--line,#dde3e0);background:none;font:inherit;color:var(--text,#1b2925);text-align:left;cursor:pointer;display:grid;grid-template-columns:110px 50px 150px 120px minmax(0,1fr);gap:16px;align-items:center;min-height:46px;padding:4px 8px;transition:background-color .15s ease-out}.ds-flowr:hover{background:color-mix(in srgb,var(--brand,#1f6f68) 5%,transparent)}.ds-flowr:focus-visible{outline:2px solid var(--brand,#1f6f68);outline-offset:-2px}.ds-hot{background:color-mix(in srgb,var(--warn,#a2590a) 8%,transparent)}.ds-hot .ds-fl-n{color:var(--warn,#a2590a)}.ds-fl-l{font-weight:600;color:var(--strong,#0f1a17)}.ds-fl-n{font-size:22px;font-weight:600;color:var(--strong,#0f1a17)}.ds-fl-o{font-size:12.5px;color:var(--muted,#3d4d48)}.ds-fl-d{font-size:12px;color:var(--faint,#5a6a65)}.ds-spark{display:flex;align-items:flex-end;gap:2px;height:26px}.ds-spark i{flex:1;min-height:1px;background:color-mix(in srgb,var(--brand,#1f6f68) 55%,transparent);border-radius:1px 1px 0 0}"
+    },
+    {
+      "name": "Rail",
+      "kind": "nav",
+      "refersTo": "rail-nav",
+      "description": "The teal shell: three jobs, a count or lamp over each label.",
+      "html": "<nav class=\"ds-rail\"><button class=\"ds-nav\" aria-current=\"page\" type=\"button\"><b class=\"ds-attn\">57</b>Inbox</button><button class=\"ds-nav\" type=\"button\"><span class=\"ds-lamp ds-warn\"></span>Status</button><button class=\"ds-nav\" type=\"button\"><b>2</b>Debug</button></nav>",
+      "css": ".ds-rail{display:flex;flex-direction:column;align-items:center;gap:6px;width:76px;padding:14px 0 12px;background:var(--shell,#1f6f68);font-family:ui-sans-serif,system-ui,sans-serif}.ds-nav{appearance:none;border:0;background:none;width:62px;padding:8px 0 7px;border-radius:12px;display:grid;justify-items:center;gap:1px;font-size:11px;color:var(--shell-faint,#b4d4cf);cursor:pointer;transition:background-color .15s ease-out,color .15s ease-out}.ds-nav b{font-size:18px;font-weight:600;line-height:1.2;color:var(--shell-ink,#e6f2f0);font-variant-numeric:tabular-nums}.ds-nav b.ds-attn{color:#ffd28a}.ds-nav:hover{background:rgba(255,255,255,.08);color:var(--shell-ink,#e6f2f0)}.ds-nav[aria-current=page]{background:rgba(255,255,255,.16);color:#fff}.ds-nav:focus-visible{outline:2px solid #fff;outline-offset:-2px}.ds-lamp{width:12px;height:12px;margin:5px 0 4px;border-radius:50%;background:var(--shell-faint,#b4d4cf)}.ds-lamp.ds-warn{background:#f6c063}"
+    },
+    {
+      "name": "Filter Disclosure and Chip",
+      "kind": "chip",
+      "refersTo": "filter-chip",
+      "description": "Inbox toolbar filters as pill disclosures; an active filter as a removable chip.",
+      "html": "<div style=\"display:flex;gap:6px;align-items:center\"><button class=\"ds-dd\" type=\"button\" aria-expanded=\"false\">Reason</button><button class=\"ds-dd ds-on\" type=\"button\" aria-expanded=\"false\">Priority <b>high</b></button><button class=\"ds-chip\" type=\"button\">why:triage<span class=\"ds-x\"></span></button></div>",
+      "css": ".ds-dd{appearance:none;font:12px ui-sans-serif,system-ui,sans-serif;color:var(--muted,#3d4d48);background:var(--panel,#fff);border:1px solid var(--line,#dde3e0);border-radius:999rem;padding:3px 10px 3px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:color .15s ease-out,border-color .15s ease-out}.ds-dd::after{content:\"\";width:5px;height:5px;margin:-3px 1px 0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.7}.ds-dd:hover{color:var(--strong,#0f1a17);border-color:var(--label,#1f6f68)}.ds-dd.ds-on{color:var(--strong,#0f1a17);border-color:color-mix(in srgb,var(--brand,#1f6f68) 60%,var(--line,#dde3e0));background:var(--accent-low,#e0eeec)}.ds-dd b{font-weight:600}.ds-chip{appearance:none;font:500 12px ui-sans-serif,system-ui,sans-serif;display:inline-flex;align-items:center;gap:6px;padding:1px 6px 1px 9px;border-radius:999px;cursor:pointer;color:var(--strong,#0f1a17);border:1px solid color-mix(in srgb,var(--brand,#1f6f68) 60%,var(--line,#dde3e0));background:var(--accent-low,#e0eeec)}.ds-chip:hover{border-color:var(--label,#1f6f68)}.ds-x{position:relative;width:10px;height:10px;opacity:.6}.ds-x::before,.ds-x::after{content:\"\";position:absolute;left:4px;top:0;width:1.5px;height:10px;background:currentColor;transform:rotate(45deg)}.ds-x::after{transform:rotate(-45deg)}.ds-chip:hover .ds-x{opacity:1}.ds-dd:focus-visible,.ds-chip:focus-visible{outline:2px solid var(--brand,#1f6f68);outline-offset:2px}"
+    },
+    {
+      "name": "Answer Field",
+      "kind": "input",
+      "refersTo": "answer-field",
+      "description": "The act block textarea: ground fill, 8px radius, teal outline on focus.",
+      "html": "<textarea class=\"ds-field\" placeholder=\"Your answer, as cambium should read it…\"></textarea>",
+      "css": ".ds-field{width:100%;min-height:84px;resize:vertical;border:1px solid var(--line,#dde3e0);border-radius:8px;padding:9px 11px;font:13.5px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--text,#1b2925);background:var(--bg,#f4f6f5)}.ds-field:focus{outline:2px solid var(--brand,#1f6f68);outline-offset:0;border-color:transparent}"
+    },
+    {
+      "name": "Truth Banner",
+      "kind": "card",
+      "refersTo": null,
+      "description": "Plain statement of stale, failed or missing data under the census.",
+      "html": "<div class=\"ds-truth\"><b>GitHub reads failed.</b> Showing the last good answer from 2m ago; retrying every 15s.</div>",
+      "css": ".ds-truth{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;padding:7px 20px;font:12.5px/1.5 ui-sans-serif,system-ui,sans-serif;border-bottom:1px solid var(--line,#dde3e0);background:color-mix(in srgb,var(--err,#c2352b) 10%,var(--panel,#fff));color:var(--text,#1b2925)}.ds-truth b{font-weight:600}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Tracking Board",
+    "overview": "canopy is the board on the ward wall, not a dashboard. Everything that waits on the human is a ruled row with an acuity cell on its leading edge, a waiting clock, and the one action that resolves it. Above the board sits the census: one sentence that says whether the loop is moving or waiting on you, then one cell per number, each with a single definition and a click through to its source. Below the census, a 24-hour timeline of canopy's own record. The view it refuses is the KPI-tile dashboard and the tab-per-subsystem console.\n\nThe ground is cool and clinical: an off-white (#f4f6f5) by day beside an editor, a deep green-black (#0f1714) when the OS goes dark. A teal shell (the rail) frames the three jobs, Inbox, Status and Debug, and the same teal is the colour of acting. The density is high and calm: 13.5px system sans, tabular figures everywhere, 1px rules instead of cards, so a glance from peripheral vision reads state before text.\n\nColour is rationed by meaning. The acuity scale (red, orange, yellow, green, grey) marks only an item's urgency. Loop health speaks in its own ok/warn/err set. Teal means the shell, acting, and the loop's own activity. Nothing is coloured for decoration.",
+    "keyCharacteristics": [
+      "Dense, ruled rows; square acuity edge cells, never bars on rounded cards.",
+      "Census line with a one-sentence verdict over every view.",
+      "Tabular figures on the whole page; mono only for commands, ids and machine names.",
+      "Flat: depth by ground/panel tone and 1px rules, no drop shadows.",
+      "System font stacks only; nothing is fetched from outside the page.",
+      "Light and dark follow the OS, with no in-page toggle."
+    ],
+    "rules": [
+      {
+        "name": "The Acuity-Only Rule",
+        "body": "Red, orange, yellow, green and grey from the acuity scale mark one thing: how urgent an item is, on its leading edge. They never decorate, never report loop health, and never colour text.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Scales Rule",
+        "body": "Loop health uses `--ok`, `--warn`, `--err`; item urgency uses `--ac-*`. The two sets are distinct values and stay distinct in use.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Teal Rule",
+        "body": "Teal is the shell, the action, and the loop's own activity (timeline worker spans, Status sparks and day bars). Multi-series data in the Debug views uses the `--flow-*` ramp and `--fam-*` span families, never a second brand hue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Everywhere Rule",
+        "body": "`font-variant-numeric: tabular-nums` is set on `body`. Every figure on the page aligns.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono-for-Machines Rule",
+        "body": "Mono is for what a machine reads back: commands, ids, branch, graph and node names. Prose and labels are sans.",
+        "section": "typography"
+      },
+      {
+        "name": "The System Faces Rule",
+        "body": "System stacks only. No web fonts: the page makes zero external requests.",
+        "section": "typography"
+      },
+      {
+        "name": "The Ruled-Not-Lifted Rule",
+        "body": "Rows, cells and panels separate by 1px `--line` rules and tone. A surface never rises to show state.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Square Edge Rule",
+        "body": "The acuity mark is a full-height 7px cell in the row's first grid column, square, flush to the row's rules. It is never a bar inset on a rounded card.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** put an item's urgency in its square 7px acuity edge cell and nowhere else.",
+      "**Do** give every board row exactly one filled primary action; secondary actions are outline or quiet pills.",
+      "**Do** keep tabular figures on; right-align clocks and counts.",
+      "**Do** separate surfaces with 1px `--line` rules and tone, and show state with a teal wash (6-7% hover, `--accent-low` selected).",
+      "**Do** give every census number one definition (its `title`) and a path to its source.",
+      "**Do** set Status content as ruled sections and ruled rows (a 1px top rule, no card) rather than boxed panels.",
+      "**Do** define both light and dark values for any new token, switched by `prefers-color-scheme`.",
+      "**Do** respect `prefers-reduced-motion`: state transitions are .15s ease-out, health colour .4s, and the sheen/breathe loops stop."
+    ],
+    "donts": [
+      "**Don't** use acuity hues for loop health, decoration, text or charts; health has its own ok/warn/err values.",
+      "**Don't** draw the acuity mark as a bar or border on a rounded card.",
+      "**Don't** build KPI tiles or a tab per subsystem; numbers live in the census line and in ruled rows such as the Status flow table.",
+      "**Don't** add drop shadows or lift surfaces on hover.",
+      "**Don't** load web fonts, icon fonts, CDNs or remote images; system stacks and inline SVG only.",
+      "**Don't** set prose or labels in mono."
+    ]
+  }
+}

@@ -5,22 +5,24 @@ sidebar:
   order: 7
 ---
 
-1. Open canopy (`http://127.0.0.1:4317/`) on the **Inbox** tab. It lists `q:human` issues and issues stranded when their PR closed unmerged, grouped by what answering takes. `j`/`k` move, `Enter` reads, `o` opens the issue on GitHub.
+1. Open canopy (`http://127.0.0.1:4317/`) on **Inbox**. It lists `q:human` issues and issues stranded when their PR closed unmerged, grouped by what answering takes, most urgent first. Each row shows how long it has been quiet and its next action. `j`/`k` move, `Enter` reads, `r` jumps to the answer box, `o` opens the issue on GitHub.
 2. Pick a group to suit where you are:
    - **Needs a session**: open the code and work it through.
    - **Answer in a comment**: the state comment lists the options and a recommendation; reply with your choice.
    - **Offline chores**: checks and chores away from the keyboard; comment when each is done.
    - **Approvals**: review and merge.
 3. Read the reason: the `why:*` label, the ask, and the last failure in cambium's state comment.
-4. Act on it:
+4. Act on it from the reading pane, or on GitHub:
 
-   | Label | Meaning | What to do |
-   | --- | --- | --- |
-   | `why:triage` | triage could not decide, or needs an answer | reply on the issue |
-   | `why:budget` | attempts or reworks ran out | fix the cause, then reply or requeue |
-   | `why:approve` | the PR needs a merge only a person may make | review and approve or merge the PR |
-   | `why:rescue` | the rescue graph could not unstick it | read rescue's report comment, fix by hand |
-   | **PR closed** | the agent PR closed unmerged; no queue holds the issue | requeue it, or close it |
+   | Label | Meaning | What to do | In canopy |
+   | --- | --- | --- | --- |
+   | `why:triage` | triage could not decide, or needs an answer | reply on the issue | **Send answer**, or **Mark done** for a chore or check |
+   | `why:budget` | attempts or reworks ran out | fix the cause, then reply or requeue | **Start session**, **Send answer** or **Requeue** |
+   | `why:approve` | the PR needs a merge only a person may make | review and approve or merge the PR | **Approve** merges the PR |
+   | `why:rescue` | the rescue graph could not unstick it | read rescue's report comment, fix by hand | **Send answer** once fixed |
+   | **PR closed** | the agent PR closed unmerged; no queue holds the issue | requeue it, or close it | **Requeue** or **Close** |
+
+   canopy writes through graft, as the App. An answer or **Mark done** carries an answer marker naming you, so cambium counts it as your reply. **Requeue** swaps `q:human` and its `why:*` for `q:task`. **Close** closes the issue as not planned.
 
 ## Work it in an interactive session
 

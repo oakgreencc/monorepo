@@ -1,6 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -331,4 +332,56 @@ test('resolveSettings: --traces, else <paths.home>/otel/traces.jsonl', () => {
   assert.equal(resolveSettings({}, deps).tracesPath, '/home/me/.oakgreen/cambium/otel/traces.jsonl')
   assert.equal(resolveSettings({ config: '/c/home.json' }, deps).tracesPath, '/srv/cambium/otel/traces.jsonl')
   assert.equal(resolveSettings({ traces: '~/t.jsonl' }, deps).tracesPath, '/home/me/t.jsonl')
+})
+
+test('traceStore: growth of the live file parses only the new bytes; a partial last line waits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'canopy-traces-'))
+  const path = join(dir, 'traces.jsonl')
+  writeFileSync(path, FILE)
+  /** @type {[string, number][]} */
+  const reads = []
+  const fs = {
+    stat,
+    readdir,
+    readFile: (/** @type {string} */ p) => readFile(p),
+    readFrom: async (/** @type {string} */ p, /** @type {number} */ start) => {
+      reads.push([p, start])
+      return (await readFile(p)).subarray(start)
+    },
+  }
+  const store = traceStore({ path, fs })
+  const a = await store.read()
+  assert.deepEqual(reads, [[path, 0]])
+  const size = Buffer.byteLength(FILE)
+  const next = line([{ spanId: '07', parent: '01', name: 'cambium.node', start: 70_000, end: 70_001 }])
+  writeFileSync(path, `${FILE}${next.slice(0, 40)}`)
+  const b = await store.read()
+  assert.deepEqual(reads[1], [path, size], 'only the tail is read')
+  assert.equal(b.malformed, a.malformed, 'a half-written line is not malformed')
+  assert.equal(b.traces.get(TRACE)?.length, a.traces.get(TRACE)?.length)
+  writeFileSync(path, `${FILE}${next}\n`)
+  const c = await store.read()
+  assert.deepEqual(reads[2], [path, size], 'the half line is read again, whole')
+  assert.equal(c.traces.get(TRACE)?.length, (a.traces.get(TRACE)?.length ?? 0) + 1)
+  // Rotated away: the new live file is smaller, so it is read whole.
+  writeFileSync(path, `${next}\n`)
+  await store.read()
+  assert.deepEqual(reads[3], [path, 0])
+})
+
+test('traceStore: the budget stops before a backup that would pass it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'canopy-traces-'))
+  const path = join(dir, 'traces.jsonl')
+  writeFileSync(path, FILE)
+  const small = `${line([{ traceId: OTHER, spanId: '31', name: 'small', start: 0, end: 1 }])}\n`
+  writeFileSync(join(dir, 'traces-2026-11-16T00-00-00.000.jsonl'), small)
+  writeFileSync(join(dir, 'traces-2026-11-15T00-00-00.000.jsonl'), small.repeat(50))
+  const budget = Buffer.byteLength(FILE) + Buffer.byteLength(small) * 10
+  const f = await traceStore({ path, budget }).read()
+  assert.equal(f.files, 2, 'the big older backup is left out rather than read past the budget')
+})
+
+test('traceIndex: when a cambium span last landed', () => {
+  const f = { status: /** @type {const} */ ('ok'), path: 'x', message: null, files: 1, ...parseTraces([FILE]) }
+  assert.equal(typeof traceIndex(f, T0).lastCambiumAt, 'number')
 })

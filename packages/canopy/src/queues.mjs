@@ -27,7 +27,7 @@ export const QUEUES_QUERY = `query($owner: String!, $name: String!, $labels: [St
       nodes { number comments(first: 100) { nodes { body } } }
     }
     awaiting: issues(labels: ["${Q.promote}"], states: CLOSED, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
-      nodes { number title url createdAt updatedAt labels(first: 30) { nodes { name } } }
+      nodes { number title url createdAt updatedAt closedAt labels(first: 30) { nodes { name } } }
     }
     pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
       nodes {
@@ -71,7 +71,9 @@ export const queryVars = (/** @type {string} */ slug) => {
  * @typedef {{ repo: string, number: number, title: string, url: string, createdAt: string | null,
  *   updatedAt: string | null, labels: string[], why: string | null, priority: string | null, wait?: Wait | null,
  *   brief?: { path: string, command: string }, decide?: import('./decide.mjs').DecideSummary,
- *   decideCommand?: string }} Item
+ *   decideCommand?: string, closedAt?: string }} Item
+ *   `closedAt`: when a closed `promote` issue closed (its merge), from canopy's own GitHub read; cambium's queue view
+ *   does not carry it.
  *   `brief`: added by the server (server.mjs `briefOf`) to a `q:human` item cambium wrote a session brief for.
  *   `decide`: how far a decision has got, from cambium's queue view (cambium queue-view.mjs `decideOf`): on an
  *   `ask:decide` item or one with a `cambium:decide` marker; GitHub's answer never carries it.
@@ -134,6 +136,7 @@ export function group(answer, repo) {
       why: labels.find((/** @type {string} */ l) => l.startsWith('why:'))?.slice(4) ?? null,
       priority: labels.find((/** @type {string} */ l) => l.startsWith('priority:'))?.slice(9) ?? null,
       ...(col === 'waiting' ? { wait: waitOf(n, labels, markers.get(n.number), repo) } : {}),
+      ...(n.closed && n.closedAt ? { closedAt: n.closedAt } : {}),
     })
   }
   /** @type {Pr[]} */

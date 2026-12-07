@@ -54,7 +54,10 @@ export const DEFAULT_TTL_MS = 60_000
 /**
  * Server-side cache in front of a client, per repo: at most one fetch per
  * `ttlMs` however many tabs poll, one in flight at a time, and the last good
- * answer kept (with the error) when a refresh fails.
+ * answer kept (with the error) when a refresh fails. Stale while revalidating:
+ * once a repo has an answer, a read past the TTL gets that answer at once and
+ * the refresh runs behind it; only a repo never read (or just invalidated)
+ * waits for GitHub.
  *
  * @param {{ client: GithubClient, ttlMs?: number, now?: () => number }} opts
  */
@@ -62,14 +65,18 @@ export function cachedQueues({ client, ttlMs = DEFAULT_TTL_MS, now = Date.now })
   const ttl = Math.max(MIN_TTL_MS, ttlMs)
   /** @type {Map<string, { at: number, value: import('./queues.mjs').RepoQueues }>} */
   const entries = new Map()
-  /** @type {Map<string, Promise<import('./queues.mjs').RepoQueues>>} */
+  /** @type {Map<string, { gen: number, p: Promise<import('./queues.mjs').RepoQueues> }>} */
   const inflight = new Map()
+  /** Bumped by `invalidate`: an answer fetched before it is not kept. @type {Map<string, number>} */
+  const gens = new Map()
+  /** The last good answer per repo, kept past an invalidation for a failed refresh to fall back on. */
+  const good = new Map()
 
   const refresh = (/** @type {string} */ slug) => {
+    const gen = gens.get(slug) ?? 0
     const pending = inflight.get(slug)
-    if (pending) return pending
+    if (pending && pending.gen === gen) return pending.p
     const p = (async () => {
-      const prev = entries.get(slug)?.value
       /** @type {import('./queues.mjs').RepoQueues} */
       let value
       try {
@@ -77,14 +84,20 @@ export function cachedQueues({ client, ttlMs = DEFAULT_TTL_MS, now = Date.now })
         value = { slug, ok: true, error: null, fetchedAt: new Date(now()).toISOString(), ...q }
       } catch (err) {
         const error = /** @type {Error} */ (err)?.message ?? String(err)
+        const prev = entries.get(slug)?.value ?? good.get(slug)
         value = prev
           ? { ...prev, ok: false, error }
           : { slug, ok: false, error, fetchedAt: null, columns: emptyColumns(), prs: [], stranded: [] }
       }
-      entries.set(slug, { at: now(), value })
+      if ((gens.get(slug) ?? 0) === gen) {
+        entries.set(slug, { at: now(), value })
+        if (value.ok) good.set(slug, value)
+      }
       return value
-    })().finally(() => inflight.delete(slug))
-    inflight.set(slug, p)
+    })().finally(() => {
+      if (inflight.get(slug)?.p === p) inflight.delete(slug)
+    })
+    inflight.set(slug, { gen, p })
     return p
   }
 
@@ -97,11 +110,25 @@ export function cachedQueues({ client, ttlMs = DEFAULT_TTL_MS, now = Date.now })
         slugs.map((slug) => {
           const hit = entries.get(slug)
           if (hit && now() - hit.at < ttl) return hit.value
+          if (hit) {
+            // Stale: answer now, refresh behind it. A failure is kept on the entry by refresh itself.
+            refresh(slug).catch(() => {})
+            return hit.value
+          }
           cached = false
           return refresh(slug)
         }),
       )
       return combine(repos, cached)
+    },
+    /**
+     * Forget a repo's answer after a write, so the next read waits for GitHub and shows it; the refresh starts now.
+     * @param {string} slug
+     */
+    invalidate(slug) {
+      gens.set(slug, (gens.get(slug) ?? 0) + 1)
+      entries.delete(slug)
+      refresh(slug).catch(() => {})
     },
   }
 }
@@ -157,6 +184,11 @@ export function cachedIssues({ client, ttlMs = DEFAULT_TTL_MS, now = Date.now })
     get(slug, number) {
       const hit = entries.get(`${slug}#${number}`)
       return hit && now() - hit.at < ttl ? Promise.resolve(hit.value) : refresh(slug, number)
+    },
+    /** Mark an issue's answer stale after a write, so the next read refetches. @param {string} slug @param {number} number */
+    invalidate(slug, number) {
+      const hit = entries.get(`${slug}#${number}`)
+      if (hit) hit.at = -Infinity
     },
   }
 }

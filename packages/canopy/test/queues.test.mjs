@@ -219,9 +219,42 @@ test('cache: one fetch per ttl however many reads, minimum 15 s', async () => {
   assert.equal(hit.cached, true)
   assert.equal(fetches, 1)
   t += 1
-  const miss = await cache.get([REPO])
-  assert.equal(miss.cached, false)
-  assert.equal(fetches, 2)
+  const stale = await cache.get([REPO])
+  assert.equal(stale.cached, true, 'past the TTL the last answer comes back at once')
+  assert.equal(fetches, 2, 'and the refresh runs behind it')
+  await new Promise((r) => setImmediate(r))
+  await cache.get([REPO])
+  assert.equal(fetches, 2, 'the refreshed answer is reused for another TTL')
+})
+
+test('cache: stale while revalidating; only a first read or an invalidated repo waits', async () => {
+  let t = T0
+  /** @type {((v: any) => void)[]} */
+  const waiting = []
+  let slow = false
+  let n = 0
+  const client = {
+    queues: async (/** @type {string} */ slug) => {
+      n++
+      if (slow) await new Promise((r) => waiting.push(r))
+      const q = group(graphqlAnswer(), slug)
+      return n > 1 ? { ...q, prs: [] } : q
+    },
+  }
+  const cache = cachedQueues({ client, now: () => t })
+  assert.equal((await cache.get([REPO])).prs.length, 2)
+  slow = true
+  t += 120_000
+  const stale = await cache.get([REPO])
+  assert.equal(stale.prs.length, 2, 'not held up by the slow refresh')
+  for (const r of waiting.splice(0)) r(undefined)
+  await new Promise((r) => setImmediate(r))
+  assert.equal((await cache.get([REPO])).prs.length, 0, 'the refresh landed')
+  slow = false
+  cache.invalidate(REPO)
+  const after = await cache.get([REPO])
+  assert.equal(after.cached, false, 'an invalidated repo waits for GitHub')
+  assert.equal(n, 3)
 })
 
 test('cache: a failed refresh keeps the last good answer, with the error', async () => {
@@ -238,6 +271,8 @@ test('cache: a failed refresh keeps the last good answer, with the error', async
   await cache.get([REPO])
   fail = true
   t += 61_000
+  await cache.get([REPO])
+  await new Promise((r) => setImmediate(r))
   const v = await cache.get([REPO])
   assert.deepEqual(v.repos, [{ slug: REPO, ok: false, error: 'rate limited', fetchedAt: new Date(T0).toISOString() }])
   assert.equal(v.columns.task.length, 1)

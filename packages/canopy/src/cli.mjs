@@ -7,12 +7,17 @@ import { parseArgs } from 'node:util'
 import { resolveSettings } from './config.mjs'
 import { cachedIssues, cachedQueues, DEFAULT_TTL_MS, graftClient, MIN_TTL_MS } from './github.mjs'
 import { logPath, plist, plistPath } from './launchd.mjs'
-import { createApp, DEFAULT_DEEPLINK, DEFAULT_HOST, DEFAULT_PORT } from './server.mjs'
+import { graftWriter, resolveLogin } from './actions.mjs'
+import { historyStore } from './history.mjs'
+import { buildState, createApp, DEFAULT_DEEPLINK, DEFAULT_HOST, DEFAULT_PORT } from './server.mjs'
 import { snapshotQueues } from './snapshot.mjs'
 import { sessionLogs } from './sessions.mjs'
 import { traceStore } from './traces.mjs'
 
-export const HELP = `canopy — a local read-only page over cambium's heartbeat and the GitHub queues
+/** How often a serving canopy records the state into its history, tab open or not. */
+export const RECORD_MS = 15_000
+
+export const HELP = `canopy — a local page over cambium's heartbeat and the GitHub queues
 
 usage: canopy [--port <n>] [--host <addr>] [--state <file>] [--queues <file>] [--traces <file>] [--logs <dir>] [--intake <file>] [--config <file>] [--repo <owner/name>]... [--cache <seconds>] [--deeplink <url>]
        canopy install [--dry-run]   write the launchd agent; it takes no flags, settings come from forest.json
@@ -38,7 +43,10 @@ traces, logs, intake, cache, graft, deeplink); a flag wins. The repos are forest
   --deeplink <url>   URL behind each command's Open button; {command} becomes the URL-encoded command, else it is
                      appended; '' hides Open (default ${DEFAULT_DEEPLINK})
 
-Reads only. Open http://<host>:<port>/ ; the page polls /api/state (and /api/traces on the Traces tab, /api/issue/<owner>/<name>/<n> for the Inbox pane).
+Reads freely; writes only through the five inbox actions (answer, done, approve, requeue, close), each one graft
+call, on a loopback POST to /api/action carrying the token from /api/session. Open http://<host>:<port>/ ; the
+page polls /api/state (and /api/traces on the Traces tab, /api/issue/<owner>/<name>/<n> for the Inbox pane,
+/api/history for the timeline). The timeline is kept in ~/.oakgreen/canopy/history.jsonl.
 `
 
 /**
@@ -53,6 +61,8 @@ Reads only. Open http://<host>:<port>/ ; the page polls /api/state (and /api/tra
  *   err?: (s: string) => void,
  *   home?: string,
  *   write?: (path: string, text: string) => void,
+ *   writer?: import('./actions.mjs').GraftWriter,
+ *   historyPath?: string,
  * }} [deps]
  * @returns {number | { server: import('node:http').Server, host: string, port: number }}
  */
@@ -65,6 +75,8 @@ export function main(
     err = (s) => process.stderr.write(s),
     home,
     write,
+    writer,
+    historyPath,
   } = {},
 ) {
   let values
@@ -148,14 +160,17 @@ export function main(
     return 2
   }
   const host = values.host ?? (typeof serve.host === 'string' ? serve.host : DEFAULT_HOST)
-  const gh = client ?? graftClient({ bin: values.graft ?? (typeof serve.graft === 'string' ? serve.graft : 'graft') })
+  const bin = values.graft ?? (typeof serve.graft === 'string' ? serve.graft : 'graft')
+  const gh = client ?? graftClient({ bin })
   const queues = snapshotQueues({
     path: settings.queuesPath,
     github: cachedQueues({ client: gh, ttlMs: cacheS * 1000 }),
   })
   const issues = cachedIssues({ client: gh, ttlMs: cacheS * 1000 })
   const notes = settings.configError ? [settings.configError] : []
-  const server = createApp({
+  const history = historyStore({ path: historyPath ?? settings.historyPath })
+  /** @type {import('./server.mjs').AppOptions} */
+  const opts = {
     statePath: settings.statePath,
     repos: settings.repos,
     queues,
@@ -167,6 +182,26 @@ export function main(
     intakePath: settings.intakePath,
     briefs: settings.briefs,
     deeplink: values.deeplink ?? (typeof serve.deeplink === 'string' ? serve.deeplink : DEFAULT_DEEPLINK),
+    history,
+    writer: writer ?? graftWriter({ bin }),
+    login: () => resolveLogin({ configured: settings.login, answerers: settings.answerers, env }),
+  }
+  const server = createApp(opts)
+  // The timeline is kept while no tab is open: a state every RECORD_MS, once the old history is read back.
+  /** @type {NodeJS.Timeout | null} */
+  let timer = null
+  server.on('listening', () => {
+    history.load().then(() => {
+      if (!server.listening) return
+      const tick = () => buildState(opts).catch(() => {})
+      tick()
+      timer = setInterval(tick, RECORD_MS)
+      timer.unref()
+    })
+  })
+  server.on('close', () => {
+    if (timer) clearInterval(timer)
+    history.flush()
   })
   return { server, host, port }
 }

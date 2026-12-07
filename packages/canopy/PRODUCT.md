@@ -22,7 +22,7 @@ Success is a glance that answers "is it healthy, does anything need me, is work 
 
 ## Positioning
 
-The only view that joins cambium's local heartbeat file with the GitHub queue labels cambium writes. It holds no credentials (GitHub is read through `graft graphql`), binds loopback only, and imports nothing of cambium's: the heartbeat's documented `version: 1` shape is the whole contract.
+The only view that joins cambium's local heartbeat file with the GitHub queue labels cambium writes. It holds no credentials (GitHub is read, and its five inbox actions written, through `graft`), binds loopback only, and imports nothing of cambium's: the heartbeat's documented `version: 1` shape is the whole contract.
 
 ## Operating Context
 
@@ -37,12 +37,12 @@ The only view that joins cambium's local heartbeat file with the GitHub queue la
 - **Zero runtime dependencies, one self-contained page:** inline CSS and JS, no build step, no external requests (no web fonts, CDNs, or images fetched from elsewhere). Node ≥ 22.
 - **Light and dark follow the OS** via `prefers-color-scheme`; no in-page theme toggle.
 - **Public OSS:** published to npm as `@oakgreencc/canopy`, AGPL-3.0-only. The page must make sense to someone who has never seen cambium's internals.
-- Only `GET`/`HEAD`, only for a loopback `Host`, to defeat DNS rebinding.
-- **Open decision:** canopy is read-only today. Whether it stays read-only or later gains actions (relabel, retry, approve) is not decided; future work must not assume either way.
+- Reads are `GET`/`HEAD`, only for a loopback `Host`, to defeat DNS rebinding.
+- **Decided: inbox actions.** canopy reads freely and writes only through five inbox actions: answer, done, approve, requeue and close, each one `graft` call as the App. They are a loopback `POST /api/action` that must carry a token canopy makes at each start (handed to the page by `/api/session`), a JSON body and a loopback or absent `Origin`. Anything beyond those five is still out of scope.
 
 ## Brand Commitments
 
-Part of the oakgreen stack, whose packages carry tree names (graft, cambium, mycelium, canopy, canker, deadwood). The name `canopy` is fixed. canopy wears the oakgreen.cc brand as the docs site records it in `docs/DESIGN.md` ("The Forest Manual"): the forest-green ramp (Forest Black ground in dark, Moss Paper in light), flat surfaces separated by hairlines, pills for anything pressed, and the tree ring as its mark. The ring in the header and the favicon takes the health colour. Status gold and rust, and the span-family blue and bark, are the only non-green hues.
+Part of the oakgreen stack, whose packages carry tree names (graft, cambium, mycelium, canopy, canker, deadwood). The name `canopy` is fixed, and the tree ring is its mark, worn on the rail and taking the health colour in the favicon. canopy has its own visual world, the tracking board (`DESIGN.md` beside this file): a cool clinical ground, a teal shell, and an acuity scale that marks only urgency.
 
 ## Evidence on Hand
 
@@ -53,6 +53,6 @@ Part of the oakgreen stack, whose packages carry tree names (graft, cambium, myc
 
 1. **Glanceable first.** The tab is seen in peripheral vision; state must read before text does.
 2. **Truth over comfort.** Stale, missing, or failed data is shown plainly with its reason, never smoothed over or hidden behind a last-good value without saying so.
-3. **Three jobs, equal footing.** Health, what-needs-me, and flow each get a tab (Health, Inbox, Queue); the header and tab badges keep all three glanceable from whichever tab is open. The Live tab shows all of that flow at once: every graph holding work, drawn whole, with the node each worker is on lit. The Graphs tab shows the shape the flow runs along: each cambium graph, its day's traffic replayed over it. Traces is the drill-down: how one workflow run actually went, span by span. Intake shows where work enters: mycelium's sources, whether each is configured and healthy, and what it filed.
+3. **Three jobs, equal footing.** The rail holds them: **Inbox** (what needs me, each item resolvable in place), **Status** (is work moving: the loop as a wall display) and **Debug** (when something went off the rails: Health, Live, Graphs, Traces, Intake). The census line and the 24-hour timeline sit over all three, so each job stays glanceable from any view. Every number has one definition, shared by the whole page.
 4. **Self-contained and local.** Nothing leaves the machine; nothing outside the page is required to render it.
 5. **Speak cambium's language.** Labels and states use the stack's real terms so the page, the CLI, and GitHub agree.

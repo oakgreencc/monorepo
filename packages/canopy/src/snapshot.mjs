@@ -86,7 +86,8 @@ export async function readQueuesFile(path, { now = Date.now(), read = (p) => rea
  *
  * @param {{
  *   path: string,
- *   github: { get(slugs: string[]): Promise<import('./queues.mjs').QueueView>, ttlMs?: number },
+ *   github: { get(slugs: string[]): Promise<import('./queues.mjs').QueueView>, ttlMs?: number,
+ *     invalidate?: (slug: string) => void },
  *   now?: () => number,
  *   read?: (p: string) => Promise<string>,
  * }} opts
@@ -94,6 +95,10 @@ export async function readQueuesFile(path, { now = Date.now(), read = (p) => rea
 export function snapshotQueues({ path, github, now = Date.now, read }) {
   return {
     ttlMs: github.ttlMs,
+    /** After a write: GitHub's answer for `slug` is re-read; cambium's file shows it from its next tick. @param {string} slug */
+    invalidate(slug) {
+      github.invalidate?.(slug)
+    },
     /** @param {string[]} slugs @returns {Promise<SourcedView>} */
     async get(slugs) {
       const file = await readQueuesFile(path, { now: now(), ...(read ? { read } : {}) })
