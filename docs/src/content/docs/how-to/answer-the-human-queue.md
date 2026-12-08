@@ -11,7 +11,7 @@ sidebar:
    - **Answer in a comment**: the state comment lists the options and a recommendation; reply with your choice.
    - **Offline chores**: checks and chores away from the keyboard; comment when each is done.
    - **Approvals**: review and merge.
-3. Read the reason: the `why:*` label, the ask, and the last failure in cambium's state comment.
+3. Read what you are asked, above the answer box in the reading pane. A decision shows its question, the options and cambium's recommendation. A chore shows what to do under **What to do**, and a check what to check under **Check this**. When cambium gave no specific question, open **cambium's full reason** there. The `why:*` label and the last failure are in cambium's state comment below.
 4. Act on it from the reading pane, or on GitHub:
 
    | Label | Meaning | What to do | In canopy |

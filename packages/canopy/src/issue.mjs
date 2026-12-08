@@ -1,4 +1,5 @@
 // @ts-check
+import { parseMarker } from '@oakgreencc/cambium/marker'
 
 /**
  * One issue, for the Inbox reading pane: its body and its thread. The thread is read from both ends because
@@ -28,10 +29,39 @@ export const RECENT_COMMENTS = 10
  * @typedef {{ author: string | null, body: string, createdAt: string | null, updatedAt: string | null, url: string }} Comment
  * @typedef {{ repo: string, number: number, title: string, url: string, state: string, author: string | null,
  *   body: string, createdAt: string | null, updatedAt: string | null, labels: string[],
- *   status: Comment | null, comments: Comment[], earlier: number }} IssueDetail
- *   `status` is cambium's state comment, `comments` the newest others (oldest first), `earlier` how many
- *   others are not included.
+ *   status: Comment | null, ask: Ask | null, comments: Comment[], earlier: number }} IssueDetail
+ *   `status` is cambium's state comment, `ask` what it asks the person ({@link askOf}), `comments` the newest
+ *   others (oldest first), `earlier` how many others are not included.
+ * @typedef {{ kind: 'decide' | 'verify' | 'chore' | 'approve' | null, question: string,
+ *   options: { label: string, detail: string }[], recommendation: string | null }} Ask
+ *   `kind: null`: cambium wrote no typed ask, and `question` is the reason it handed the issue to a person.
  */
+
+const ASK_KINDS = ['decide', 'verify', 'chore', 'approve']
+const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? v.trim() : '')
+
+/**
+ * What the state comment asks the person, or null when it asks nothing: its marker must stand at `to-human` and not
+ * be done. cambium's typed ask (cambium ask.mjs) when the marker carries one; else the hand-off's reason, which says
+ * what the person must decide or supply, without the note triage adds when it drops an invalid ask.
+ * @param {string | null | undefined} body the state comment @returns {Ask | null}
+ */
+export function askOf(body) {
+  const m = /** @type {any} */ (parseMarker(body))
+  if (!m || m.node !== 'to-human' || m.status === 'done') return null
+  const a = m.ask
+  if (a && str(a.question))
+    return {
+      kind: ASK_KINDS.includes(a.kind) ? a.kind : null,
+      question: str(a.question),
+      options: (Array.isArray(a.options) ? a.options : [])
+        .filter((/** @type {any} */ o) => o && str(o.label))
+        .map((/** @type {any} */ o) => ({ label: str(o.label), detail: str(o.detail) })),
+      recommendation: str(a.recommendation) || null,
+    }
+  const reason = str(m.history?.at(-1)?.reason).replace(/\s*\(triage's ask was invalid and was dropped:[\s\S]*$/, '')
+  return reason ? { kind: null, question: reason, options: [], recommendation: null } : null
+}
 
 export const issueVars = (/** @type {string} */ slug, /** @type {number} */ number) => {
   const [owner, name] = slug.split('/')
@@ -84,6 +114,7 @@ export function issueDetail(answer, repo, number) {
     updatedAt: i.updatedAt ?? null,
     labels: (i.labels?.nodes ?? []).map((/** @type {any} */ l) => l.name),
     status,
+    ask: askOf(status?.body),
     comments,
     earlier: Math.max(0, total - comments.length),
   }

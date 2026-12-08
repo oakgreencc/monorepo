@@ -599,6 +599,15 @@ h2.pane-title{font-size:22px;font-weight:600;letter-spacing:-.015em}.pane-title 
 .actbox{margin-top:var(--s4);padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 .actbox h3{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--strong)}
 .actbox p{margin:0 0 10px;color:var(--muted);max-width:70ch}
+.actbox .ask-q{font-size:14px;line-height:1.55;color:var(--strong);max-width:70ch;margin:0 0 10px}
+.actbox.ask-steps .ask-q ol,.actbox.ask-steps .ask-q ul{padding-inline-start:22px}.actbox.ask-steps .ask-q li+li{margin-top:4px}
+.actbox .ask-text{color:var(--text)}
+.ask-opts{margin:0 0 10px;padding-inline-start:22px;max-width:70ch}.ask-opts li{padding:3px 0;overflow-wrap:anywhere}.ask-opts li+li{border-top:1px solid var(--line)}
+.ask-opts b{font-weight:600;color:var(--strong)}.ask-opts span{display:block;font-size:13px;color:var(--muted)}
+.actbox .ask-rec{color:var(--text);overflow-wrap:anywhere}.actbox .ask-rec b{font-weight:600;color:var(--strong)}
+.actbox .ask-after{font-size:13px;color:var(--muted)}
+.ask-more{margin:-4px 0 10px;font-size:13px}.ask-more summary{cursor:pointer;color:var(--link);width:max-content}.ask-more summary:hover{text-decoration:underline}
+.ask-more[open]>summary{margin-bottom:6px}.ask-more .md{font-size:13px;color:var(--muted)}
 .actbox textarea{width:100%;min-height:84px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit;line-height:1.5;color:var(--text);background:var(--bg)}
 .actbox textarea:focus{outline:2px solid var(--brand);outline-offset:0;border-color:transparent}
 .actrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
@@ -1001,7 +1010,7 @@ function issuePane(sel, gone, d, multi, now, sig) {
   }
   const parts = paneParts(sel, gone, d, costFlagUsd, now).map((p) => PART[p.kind](p))
   return h('section', { class: 'ib-pane', id: 'ib-pane', tabindex: -1, 'aria-labelledby': 'pane-title', 'data-sig': sig, 'data-key': base.repo + '#' + base.number },
-    head, sel ? actBox(sel) : null, parts)
+    head, sel ? actBox(sel, data && data.ask) : null, parts)
 }
 
 // ---- Actions: what resolves an item, sent to canopy's server, which writes through graft. ----
@@ -1023,24 +1032,26 @@ function actButton(a, it, primary) {
   return h('button', { type: 'button', class: cls, 'data-act': a.kind, 'data-act-key': it.key, 'data-fk': 'act:' + a.kind + ':' + it.key, title: a.title, disabled: busy ? '' : null }, a.label)
 }
 
-function actBox(it) {
-  const g = groupOf(it), as = actionsOf(g, it), st = acted.get(it.key)
+// The card leads with what the person is asked (inbox-view.mjs askCard): a decision's question and choices, or a
+// chore's steps; then the answer box and the actions. data.ask arrives with the issue read; until then, one sentence.
+function actBox(it, ask) {
+  const g = groupOf(it), as = actionsOf(g, it), st = acted.get(it.key), c = askCard(g, ask)
   const compose = as.some((a) => a.kind === 'compose')
-  const LEAD = {
-    session: ['Sit down with it', 'A decision or a spent budget that needs a live session; or answer here and let triage try again.'],
-    comment: ['Answer the decision', 'Your reply goes on the issue as an answer; cambium re-triages with it on the next tick.'],
-    chores: ['Do it, then mark it done', 'A check or chore away from the keyboard. Mark it done, or reply with what you found.'],
-    approvals: ['Approve the merge', 'Only a person may make this merge. Approve merges the PR; reply to push back instead.'],
-    other: ['Read the state, then answer', 'No ask to go by: the cambium status below says what stopped it.'],
-    stranded: ['Send it back or let it go', 'Its agent PR closed unmerged, so no queue holds it. Requeue it for a worker, or close it.'],
-  }[g] || ['Resolve it', '']
-  const ta = compose ? h('textarea', { id: 'answer', 'data-fk': 'answer', 'data-key': it.key, placeholder: 'Your answer, as cambium should read it…', 'aria-label': 'Answer for #' + it.number }) : null
+  const md = (src, cls) => h('div', { class: 'md ' + cls }, markdown(src, h, { repo: it.repo }))
+  const ta = compose ? h('textarea', { id: 'answer', 'data-fk': 'answer', 'data-key': it.key, placeholder: c.placeholder, 'aria-label': 'Answer for #' + it.number }) : null
   if (ta) ta.value = drafts.get(it.key) || ''
   const buttons = as.map((a, i) => a.kind === 'compose'
     ? h('button', { type: 'button', class: 'act' + (i === 0 ? ' pri' : ''), 'data-act': 'answer', 'data-act-key': it.key, 'data-fk': 'act:answer:' + it.key, title: a.title, disabled: st && st.status === 'pending' ? '' : null }, 'Send answer')
     : actButton(a, it, i === 0))
   const msg = st ? h('div', { class: 'actmsg ' + st.status, role: 'status' }, st.message) : null
-  return h('div', { class: 'actbox part' }, h('h3', {}, LEAD[0]), h('p', {}, LEAD[1]), ta,
+  return h('div', { class: 'actbox part' + (c.steps ? ' ask-steps' : '') },
+    h('h3', {}, c.title),
+    c.question ? md(c.question, 'ask-q') : c.text ? h('p', { class: 'ask-text' }, c.text) : null,
+    c.more ? h('details', { class: 'ask-more' }, h('summary', {}, "cambium's full reason"), md(c.more, 'ask-more-body')) : null,
+    c.options.length ? h('ol', { class: 'ask-opts' }, c.options.map((o) => h('li', {}, h('b', {}, o.label), o.detail ? h('span', {}, o.detail) : null))) : null,
+    c.recommendation ? h('p', { class: 'ask-rec' }, h('b', {}, 'Recommended: '), c.recommendation) : null,
+    c.after ? h('p', { class: 'ask-after' }, c.after) : null,
+    ta,
     h('div', { class: 'actrow' }, buttons, compose ? h('span', { class: 'hint' }, h('kbd', {}, '⌘'), ' ', h('kbd', {}, '↵'), ' sends') : null), msg)
 }
 

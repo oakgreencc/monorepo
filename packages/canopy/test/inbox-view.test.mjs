@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { facetsOf, inboxItems, inboxStats } from '../src/inbox.mjs'
 import {
+  askCard,
   chosenTags,
   filterMenus,
   inboxCalm,
@@ -150,4 +151,49 @@ test('paneHead: why it is here, who opened it, when it moved, and a stranded iss
     [left.why, left.lens, left.opened, left.moved, left.pr],
     [['why', 'left the inbox'], null, null, null, null],
   )
+})
+
+test('askCard: a decision leads with its question and choices, a chore or check with its steps', () => {
+  const options = [
+    { label: 'Small', detail: 'Name only' },
+    { label: 'Full', detail: 'With OAuth' },
+  ]
+  const d = askCard('comment', { kind: 'decide', question: 'Which scope?', options, recommendation: 'Small' })
+  assert.equal(d.title, 'Decide')
+  assert.equal(d.question, 'Which scope?')
+  assert.deepEqual(d.options, options)
+  assert.equal(d.recommendation, 'Small')
+  assert.equal(d.after, null)
+  assert.equal(d.steps, false)
+
+  const steps = '1. Open the Console\n2. Add testers'
+  const c = askCard('chores', { kind: 'chore', question: steps, options: [], recommendation: null })
+  assert.equal(c.title, 'What to do')
+  assert.equal(c.question, steps)
+  assert.equal(c.steps, true)
+  assert.match(String(c.after), /Mark it done/)
+  assert.equal(c.text, null)
+
+  const v = askCard('chores', { kind: 'verify', question: 'Does the push arrive?', options: [], recommendation: null })
+  assert.equal(v.title, 'Check this')
+  assert.match(String(v.after), /what you saw/)
+})
+
+test('askCard: with no typed ask, one sentence for the group and the hand-off reason folded under it', () => {
+  const reading = askCard('chores', undefined)
+  assert.equal(reading.title, 'What to do')
+  assert.equal(reading.question, null)
+  assert.match(String(reading.text), /description below/)
+  assert.equal(reading.more, null)
+  assert.equal(reading.steps, false, 'no steps to lay out until the ask is read')
+
+  const note = 'deferred 8 times. Long note.'
+  const untyped = askCard('other', { kind: null, question: note, options: [], recommendation: null })
+  assert.equal(untyped.title, 'What is needed')
+  assert.equal(untyped.question, null)
+  assert.match(String(untyped.text), /without a specific question/)
+  assert.equal(untyped.more, note)
+
+  assert.equal(askCard('stranded', null).title, 'Send it back, or let it go')
+  assert.equal(askCard('session', null).placeholder, 'Your answer, as cambium should read it…')
 })
