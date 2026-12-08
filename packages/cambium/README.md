@@ -801,6 +801,19 @@ With a repo's `decide.channel` set, each tick runs one turn of every open `q:hum
 
 Web chat is undecided.
 
+## Entry points
+
+Besides the `cambium` CLI, the package exports what the other oakgreen tools import, so they agree with cambium instead of copying it:
+
+| Import                                | What it is                                                                         |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `@oakgreencc/cambium/labels`          | the queue labels and the one label-to-column rule (`columnOf`), shared with canopy |
+| `@oakgreencc/cambium/layout`          | where cambium keeps its files (`cambiumLayout`), from `forest.json`                |
+| `@oakgreencc/cambium/marker`          | the hidden state-comment marker (`parseMarker`)                                    |
+| `@oakgreencc/cambium/queue-view`      | the queue view's shapes and its check tally (`tallyOf`)                            |
+| `@oakgreencc/cambium/graph`           | the graph module, below                                                            |
+| `@oakgreencc/cambium/graph/langgraph` | LangGraph interop for those graphs                                                 |
+
 ## Graph module (preview)
 
 `@oakgreencc/cambium/graph` is the start of typed workflows: nodes with schemas, edges as data, and a loop that advances a position through them. The Task phase runs on it ([The task graph](#the-task-graph)).
