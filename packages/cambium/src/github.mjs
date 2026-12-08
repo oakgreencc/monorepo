@@ -158,15 +158,35 @@ import { bodyCloses, snapshotGitHub, UNQUEUED } from './snapshot.mjs'
  *   `Issue`). `closedPullData`: the PR nodes of {@link CLOSED_PULLS_QUERY}.
  */
 
+/**
+ * List sizes in the snapshot, each sized by what reads it (snapshot.mjs): GitHub prices and times a query by its
+ * nested `first`/`last`, so a list asks for no more than the scheduler reads (#240).
+ * `ISSUES_FIRST`: the snapshot's first page of queued issues; {@link ISSUES_PAGE_QUERY} reads the rest. A smaller
+ * page measured slower overall: the extra round trip costs more than the smaller query saves.
+ * `CONTEXTS`: an open PR's checks and statuses, for `failing` and `checkNames` (the rollup `state` and the counts
+ * cover every context). `REVIEWS`: an open PR's latest reviews and review requests, for `approvals` and
+ * `codeOwnerRequests` (merge-stall.mjs), which name a reviewer or two.
+ * `RECENT_COMMENTS`: an issue's newest comments, for replies and triage (`Issue.comments`) and for its state and
+ * decide markers. `MARKER_COMMENTS`: an issue's oldest comments, where those markers sit (cambium writes each once,
+ * then edits it), as many as the snapshot used to read for every issue, now read by {@link oldestCommentsQuery} only
+ * for an issue with more than `RECENT_COMMENTS`: for any other, `recent` already holds them all.
+ */
+export const ISSUES_FIRST = 100
+export const CONTEXTS = 25
+export const REVIEWS = 10
+export const MARKER_COMMENTS = 100
+export const RECENT_COMMENTS = 20
+
+/** An open PR's fields. */
 const PR_FIELDS = `number url title headRefName baseRefName state headRefOid isDraft isInMergeQueue body mergeable mergeStateStatus reviewDecision createdAt updatedAt mergedAt
   additions deletions changedFiles
   headRef { id }
   autoMergeRequest { enabledAt }
   mergeQueueEntry { position state }
-  latestReviews(first: 20) { nodes { state } }
-  reviewRequests(first: 20) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login } ... on Team { slug } } } }
+  latestReviews(first: ${REVIEWS}) { nodes { state } }
+  reviewRequests(first: ${REVIEWS}) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login } ... on Team { slug } } } }
   closingIssuesReferences(first: 5) { nodes { number } }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) {
+  commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: ${CONTEXTS}) {
     checkRunCountsByState { state count }
     statusContextCountsByState { state count }
     nodes {
@@ -174,6 +194,15 @@ const PR_FIELDS = `number url title headRefName baseRefName state headRefOid isD
     ... on CheckRun { name conclusion detailsUrl title summary }
     ... on StatusContext { context state targetUrl description }
   } } } } } }`
+/**
+ * A merged PR's: what reads one (the PR graph's `merged`, deleting its branch, promotion, `lastMergeOf`, `prFor`)
+ * wants its number, branch, the issues it closes and when it merged. Its checks, reviews and merge state are over,
+ * and GitHub computes `mergeable`, the rollup and the reviews per PR: on 30 PRs they were half the query's time.
+ */
+const MERGED_PR_FIELDS = `number url title headRefName baseRefName state headRefOid isDraft body createdAt updatedAt mergedAt
+  additions deletions changedFiles
+  headRef { id }
+  closingIssuesReferences(first: 5) { nodes { number } }`
 
 /**
  * One query per repo per tick: the queued issues and the agent PRs with their checks; with `$release`, also the
@@ -184,9 +213,9 @@ export const SNAPSHOT_QUERY = `query($owner: String!, $name: String!, $labels: [
   unqueued: search(query: $unqueued, type: ISSUE, first: ${UNQUEUED}) @include(if: $adopt) { nodes { ... on Issue { ...I } } }
   rateLimit { cost remaining resetAt }
   repository(owner: $owner, name: $name) {
-    issues(labels: $labels, states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: ASC }) { pageInfo { hasNextPage endCursor } nodes { ...I } }
+    issues(labels: $labels, states: OPEN, first: ${ISSUES_FIRST}, orderBy: { field: CREATED_AT, direction: ASC }) { pageInfo { hasNextPage endCursor } nodes { ...I } }
     open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${PR_FIELDS} } }
-    merged: pullRequests(states: MERGED, first: 30, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${PR_FIELDS} } }
+    merged: pullRequests(states: MERGED, first: 30, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${MERGED_PR_FIELDS} } }
     promoteRef: pullRequests(headRefName: $from, baseRefName: $to, states: OPEN, first: 10) @include(if: $release) { nodes { ...P } }
     promoteLabelled: pullRequests(labels: ["${Q.promote}"], first: 10, orderBy: { field: UPDATED_AT, direction: DESC }) @include(if: $release) { nodes { ...P } }
     awaiting: issues(labels: ["${Q.promote}"], states: CLOSED, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) @include(if: $release) { nodes { ...I } }
@@ -209,8 +238,7 @@ fragment I on Issue {
   author { login }
   labels(first: 30) { nodes { name } }
   blockedBy(first: 20) { nodes { number title url state closedAt } }
-  comments(first: 100) { totalCount nodes { databaseId createdAt updatedAt body author { login } } }
-  recent: comments(last: 20) { nodes { databaseId createdAt body author { login __typename } } }
+  recent: comments(last: ${RECENT_COMMENTS}) { totalCount nodes { databaseId createdAt updatedAt body author { login __typename } } }
 }
 fragment P on PullRequest {
   number url title state createdAt headRefName baseRefName headRefOid reviewDecision
@@ -272,8 +300,21 @@ export function parseIncluded(text) {
   return { status, etag: etag ? etag.slice(etag.indexOf(':') + 1).trim() : null }
 }
 
-/** The queued issues after `$after`: the snapshot's first page holds 100, a busy repo has more. */
-export const ISSUES_PAGE_QUERY = `query($owner: String!, $name: String!, $labels: [String!], $after: String) { repository(owner: $owner, name: $name) {
+/**
+ * The oldest {@link MARKER_COMMENTS} comments of the issues `numbers`, by alias (`i<n>`): what the snapshot leaves
+ * out of an issue with more comments than `recent` holds.
+ * @param {number[]} numbers
+ */
+export const oldestCommentsQuery = (numbers) =>
+  `query($owner: String!, $name: String!) { rateLimit { cost remaining resetAt } repository(owner: $owner, name: $name) { ${numbers
+    .map(
+      (n) =>
+        `i${n}: issue(number: ${n}) { comments(first: ${MARKER_COMMENTS}) { nodes { databaseId createdAt updatedAt body author { login } } } }`,
+    )
+    .join(' ')} } }`
+
+/** The queued issues after `$after`: the snapshot's first page holds {@link ISSUES_FIRST}, a busy repo has more. */
+export const ISSUES_PAGE_QUERY = `query($owner: String!, $name: String!, $labels: [String!], $after: String) { rateLimit { cost remaining resetAt } repository(owner: $owner, name: $name) {
     issues(labels: $labels, states: OPEN, first: 100, after: $after, orderBy: { field: CREATED_AT, direction: ASC }) { pageInfo { hasNextPage endCursor } nodes { ...I } }
 } }
 ${SNAPSHOT_QUERY.slice(SNAPSHOT_QUERY.indexOf('fragment I on Issue'), SNAPSHOT_QUERY.indexOf('fragment P on'))}`
@@ -287,7 +328,7 @@ export const CLOSED_PULLS_QUERY = `query($owner: String!, $name: String!) { repo
 } }
 `
 
-/** Pages read past the first: 10 × 100 queued issues per repo is far past any real queue. */
+/** Pages read past the first: 10 × 100 more queued issues per repo is far past any real queue. */
 const MAX_ISSUE_PAGES = 10
 
 /** The fields of the snapshot's `$release` part, kept between release reads. */
@@ -403,16 +444,38 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
     const k = kept.get(slug)
     if (k) k.dirty = true
   }
+  /**
+   * Issue nodes with more comments than `recent` holds get their oldest as `comments` (where the markers sit), in
+   * one more query; most issues have fewer, and then none is made. Resolves that query's `rateLimit`, if any.
+   * @param {string} slug @param {any[]} nodes @returns {Promise<any>}
+   */
+  const addOldestComments = async (slug, nodes) => {
+    const long = nodes.filter((n) => n && !n.comments && (n.recent?.totalCount ?? 0) > RECENT_COMMENTS)
+    if (!long.length) return null
+    const [owner, name] = slug.split('/')
+    const numbers = [...new Set(long.map((n) => n.number))]
+    const vars = JSON.stringify({ owner, name })
+    const answer = await json(graft(slug, ['graphql', oldestCommentsQuery(numbers), '--vars', vars]))
+    const repo = (answer?.data ?? answer)?.repository ?? {}
+    for (const n of long) n.comments = repo[`i${n.number}`]?.comments ?? null
+    return (answer?.data ?? answer)?.rateLimit ?? null
+  }
 
   /** The answer to {@link issuesQuery}; a number that resolves to nothing fails the whole query: then one at a time. */
   const issueData = async (/** @type {string} */ slug, /** @type {number[]} */ numbers) => {
     const [owner, name] = slug.split('/')
     const ask = (/** @type {number[]} */ ns) =>
       json(graft(slug, ['graphql', issuesQuery(ns), '--vars', JSON.stringify({ owner, name })]))
-    return ask(numbers).catch(async () => {
+    const data = await ask(numbers).catch(async () => {
       const one = await Promise.all(numbers.map((n) => ask([n]).catch(() => null)))
       return { repository: Object.assign({}, ...one.map((d) => d?.repository ?? {})) }
     })
+    const repo = (data?.data ?? data)?.repository ?? {}
+    await addOldestComments(
+      slug,
+      Object.values(repo).filter((n) => n?.__typename === 'Issue'),
+    )
+    return data
   }
 
   /** @type {RawGitHub} */
@@ -438,7 +501,29 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
         unqueued: adopt ? unqueuedSearch(slug, ignoreLabels) : '',
       })
       const data = await json(graft(slug, ['graphql', SNAPSHOT_QUERY, '--vars', vars]))
-      const answered = (data?.data ?? data)?.repository
+      const root = data?.data ?? data
+      const answered = root?.repository
+      // The snapshot's `rateLimit` covers every query of the read: their costs add up, the budget left is the last.
+      const charge = (/** @type {any} */ rl) => {
+        if (root && rl) root.rateLimit = { ...rl, cost: (root.rateLimit?.cost ?? 0) + (rl.cost ?? 0) }
+      }
+      // More than ISSUES_FIRST queued issues: follow the cursor, or the newest ones are never scheduled or watched.
+      const issues = answered?.issues
+      for (let page = 0, info = issues?.pageInfo; info?.hasNextPage && page < MAX_ISSUE_PAGES; page++) {
+        const pageVars = JSON.stringify({ owner, name, labels: QUEUE_LABELS, after: info.endCursor })
+        const next = await json(graft(slug, ['graphql', ISSUES_PAGE_QUERY, '--vars', pageVars]))
+        const more = (next?.data ?? next)?.repository?.issues
+        charge((next?.data ?? next)?.rateLimit)
+        issues.nodes.push(...(more?.nodes ?? []))
+        info = more?.pageInfo
+      }
+      charge(
+        await addOldestComments(slug, [
+          ...(answered?.issues?.nodes ?? []),
+          ...(answered?.awaiting?.nodes ?? []),
+          ...(root?.unqueued?.nodes ?? []),
+        ]),
+      )
       if (release && answered) {
         const tips = tipsOf(answered)
         if (due) {
@@ -449,15 +534,6 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
           if (tips !== k.tips) k.dirty = true
           Object.assign(answered, structuredClone(k.part))
         }
-      }
-      // More than 100 queued issues: follow the cursor, or the newest ones are never scheduled or watched.
-      const issues = answered?.issues
-      for (let page = 0, info = issues?.pageInfo; info?.hasNextPage && page < MAX_ISSUE_PAGES; page++) {
-        const pageVars = JSON.stringify({ owner, name, labels: QUEUE_LABELS, after: info.endCursor })
-        const next = await json(graft(slug, ['graphql', ISSUES_PAGE_QUERY, '--vars', pageVars]))
-        const more = (next?.data ?? next)?.repository?.issues
-        issues.nodes.push(...(more?.nodes ?? []))
-        info = more?.pageInfo
       }
       return { data, fresh: due }
     },

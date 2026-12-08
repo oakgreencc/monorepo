@@ -80,14 +80,26 @@ const labelsOf = (n) => (n?.labels?.nodes ?? []).map((/** @type {any} */ l) => l
 const nodesOf = (field) => (field?.nodes ?? []).filter(Boolean)
 
 /**
+ * The comments a marker is looked for in, oldest first: `comments` (a PR's; an issue's oldest, read only when it has
+ * more than `recent` holds: github.mjs `MARKER_COMMENTS`), then those of `recent` (the newest) not among them.
+ * @param {any} n an issue or PR node with `comments`, maybe `recent` @returns {any[]}
+ */
+function markerComments(n) {
+  const oldest = nodesOf(n.comments)
+  const seen = new Set(oldest.map((c) => c.databaseId))
+  return [...oldest, ...nodesOf(n.recent).filter((c) => c.databaseId != null && !seen.has(c.databaseId))]
+}
+
+/**
  * The first comment holding a marker (from `botLogin` only, when set). Issues and PRs alike; `full` (issues) keeps
  * its body and times too, for canopy's reading pane.
- * @param {any} n an issue or PR node with `comments` @param {string | null} botLogin @param {{ full?: boolean }} [opts]
+ * @param {any} n an issue or PR node with `comments`, maybe `recent` @param {string | null} botLogin
+ * @param {{ full?: boolean }} [opts]
  * @returns {{ id: number, marker: import('./marker.mjs').Marker, author: string | null, body?: string,
  *   createdAt?: string | null, updatedAt?: string | null } | null}
  */
 function stateCommentOf(n, botLogin, { full = false } = {}) {
-  const comment = nodesOf(n.comments).find(
+  const comment = markerComments(n).find(
     (/** @type {any} */ c) => parseMarker(c.body) && (!botLogin || c.author?.login === botLogin),
   )
   if (!comment) return null
@@ -106,7 +118,7 @@ function stateCommentOf(n, botLogin, { full = false } = {}) {
  * @returns {{ id: number, marker: import('./graphs/decide.mjs').DecideMarker } | null}
  */
 function decideCommentOf(n) {
-  const comment = nodesOf(n.comments).findLast((/** @type {any} */ c) => parseDecideMarker(c?.body))
+  const comment = markerComments(n).findLast((/** @type {any} */ c) => parseDecideMarker(c?.body))
   return comment ? { id: comment.databaseId, marker: /** @type {any} */ (parseDecideMarker(comment.body)) } : null
 }
 
@@ -122,7 +134,7 @@ function toIssue(n, botLogin) {
     body: n.body ?? '',
     ...(n.closedAt ? { closedAt: n.closedAt } : {}),
     author: n.author?.login ?? null,
-    commentCount: typeof n.comments?.totalCount === 'number' ? n.comments.totalCount : null,
+    commentCount: [n.recent?.totalCount, n.comments?.totalCount].find((c) => typeof c === 'number') ?? null,
     labels: labelsOf(n),
     stateComment: stateCommentOf(n, botLogin, { full: true }),
     decideComment: decideCommentOf(n),

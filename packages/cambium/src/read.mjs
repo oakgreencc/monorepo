@@ -116,7 +116,18 @@ export async function readRepo(deps, ctx, slug) {
   const every = deps.config.fullReadEvery ?? 1
   const full = async (/** @type {FullReadWhy} */ why, /** @type {Record<string, string | null> | null} */ etags) => {
     keepRead(deps, slug, null)
-    const snap = await deps.github.read(slug)
+    // Every full read logs its GraphQL cost and wall-clock time, the measure of the query's size (#240).
+    const started = performance.now()
+    const took = () => `${Math.round(performance.now() - started)}ms`
+    /** @type {Snapshot} */
+    let snap
+    try {
+      snap = await deps.github.read(slug)
+    } catch (err) {
+      deps.log('info', `snapshot read (${why}): failed after ${took()}`, { repo: slug })
+      throw err
+    }
+    deps.log('info', `snapshot read (${why}): cost ${snap.rateLimit?.cost ?? '?'}, ${took()}`, { repo: slug })
     if (etags) keepRead(deps, slug, { snap: structuredClone(snap), etags, key: readKey(deps, slug), reused: 0 })
     ctx.reads.set(slug, { kind: 'full', why })
     return snap
