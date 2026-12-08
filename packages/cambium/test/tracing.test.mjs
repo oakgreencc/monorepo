@@ -13,7 +13,14 @@ import {
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace'
 import { z } from 'zod'
 import { advance, defineGraph, defineNode, defineWait } from '@oakgreencc/cambium/graph'
-import { advanceHooks, createTelemetry, otlpMetricsConfigured, traceparentFor, workerSpans } from '../src/tracing.mjs'
+import {
+  advanceHooks,
+  createTelemetry,
+  otlpMetricsConfigured,
+  traceparentFor,
+  withOtelEnvFile,
+  workerSpans,
+} from '../src/tracing.mjs'
 
 const TP = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'
 const BASE = { graph: 'task', graphVersion: 3, attempt: 2, repo: 'o/r', issue: 7 }
@@ -27,16 +34,17 @@ async function recording(now = Date.now) {
     await t.flush()
     return exporter.getFinishedSpans()
   }
-  const notReadyCount = async () => {
+  const count = async (/** @type {string} */ name) => {
     await t.flush()
     const points = metricExporter
       .getMetrics()
       .flatMap((rm) => rm.scopeMetrics.flatMap((s) => s.metrics))
-      .filter((m) => m.descriptor.name === 'cambium.wait.not_ready')
+      .filter((m) => m.descriptor.name === name)
       .flatMap((m) => m.dataPoints)
     return points.length ? Math.max(...points.map((p) => Number(p.value))) : 0
   }
-  return { t, spans, notReadyCount }
+  const notReadyCount = () => count('cambium.wait.not_ready')
+  return { t, spans, notReadyCount, count }
 }
 
 test('no OTLP env: no-op, nodeSpan just runs, traceparents are null', async () => {
@@ -352,4 +360,140 @@ test('advance without instrument is unchanged; an instrument sees every visit', 
     r.transitions.map((x) => x.edge),
   )
   assert.equal(plain.transitions[0].output.outcome, 'tp:no')
+})
+
+test('advanceHooks: an idle run is counted, not spanned; a busy or failing run gets a span from its start', async () => {
+  let clock = 1_000_000
+  const { t, spans, count } = await recording(() => clock)
+  const check = defineNode({
+    name: 'check',
+    input: z.object({ act: z.string() }),
+    output: z.object({ to: z.string() }),
+    run: async ({ act }) => {
+      clock += 500
+      if (act === 'boom') throw new Error('boom')
+      return { to: act }
+    },
+    idle: (o) => o.to === 'hold',
+  })
+  const g = defineGraph({
+    name: 'g',
+    version: 1,
+    entry: { node: 'check', input: () => ({}) },
+    nodes: [check],
+    edges: [],
+  })
+  const run = (/** @type {string} */ act) =>
+    advance(g, { node: 'check', input: { act } }, {}, { instrument: advanceHooks(t, { ...BASE }).instrument })
+
+  assert.equal((await run('hold')).reason, 'end')
+  assert.deepEqual(await spans(), [], 'an idle run records no span')
+  assert.equal(await count('cambium.node.idle'), 1)
+
+  await run('merge')
+  assert.equal((await run('boom')).reason, 'error')
+  const nodes = (await spans()).filter((s) => s.name === 'cambium.node')
+  assert.equal(nodes.length, 2)
+  const [busy, boom] = nodes
+  const ms = (/** @type {[number, number]} */ [sec, ns]) => sec * 1000 + ns / 1e6
+  assert.equal(ms(busy.endTime) - ms(busy.startTime), 500, 'the span covers the run, from before it was known busy')
+  assert.equal(busy.attributes['cambium.outcome'], 'ok')
+  assert.equal(boom.attributes['cambium.outcome'], 'error')
+  assert.equal(boom.status.code, SpanStatusCode.ERROR)
+  assert.equal(await count('cambium.node.idle'), 1)
+  await t.shutdown()
+})
+
+test('workerSpans: tool targets and errors, per-turn tokens, the result text and peak context', async () => {
+  const { t, spans } = await recording()
+  const at = (/** @type {number} */ s) => `2026-12-08T10:00:0${s}Z`
+  const usage = (/** @type {number} */ input, /** @type {number} */ cacheRead) => ({
+    input_tokens: input,
+    output_tokens: 20,
+    cache_read_input_tokens: cacheRead,
+    cache_creation_input_tokens: 5,
+  })
+  const events = [
+    { type: 'system', subtype: 'init', session_id: 's1', model: 'm', timestamp: at(0) },
+    {
+      type: 'assistant',
+      timestamp: at(1),
+      message: {
+        id: 'm1',
+        usage: usage(10, 1000),
+        content: [
+          { type: 'text', text: 'Reading.' },
+          { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/w/src/a.mjs' } },
+          { type: 'tool_use', id: 't2', name: 'Grep', input: { pattern: 'foo', path: 'src' } },
+          { type: 'tool_use', id: 't3', name: 'Agent', input: { subagent_type: 'Explore', description: 'find it' } },
+        ],
+      },
+    },
+    {
+      type: 'user',
+      timestamp: at(2),
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 't1',
+            is_error: true,
+            content: [{ type: 'text', text: 'File does not exist.' }],
+          },
+          { type: 'tool_result', tool_use_id: 't2', content: 'ok' },
+          { type: 'tool_result', tool_use_id: 't3', content: 'ok' },
+        ],
+      },
+    },
+    {
+      type: 'assistant',
+      timestamp: at(3),
+      message: { id: 'm2', usage: usage(12, 3000), content: [{ type: 'text', text: 'Done.' }] },
+    },
+    {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'Opened PR #9.',
+      session_id: 's1',
+      timestamp: at(4),
+    },
+  ]
+  workerSpans(events, { tracer: t.tracer, parent: TP })
+  const all = await spans()
+  const tool = (/** @type {string} */ name) => all.find((s) => s.attributes['claude.tool.name'] === name)
+  assert.equal(tool('Read')?.attributes['claude.tool.target'], '/w/src/a.mjs')
+  assert.equal(tool('Read')?.attributes['claude.tool.error'], 'File does not exist.')
+  assert.equal(tool('Read')?.status.message, 'File does not exist.')
+  assert.equal(tool('Grep')?.attributes['claude.tool.target'], 'foo in src')
+  assert.equal(tool('Grep')?.attributes['claude.tool.error'], undefined)
+  assert.equal(tool('Agent')?.attributes['claude.tool.target'], 'Explore: find it')
+  assert.deepEqual(
+    all.filter((s) => s.name === 'claude.turn').map((s) => s.attributes['claude.tokens.cache_read']),
+    [1000, 3000],
+  )
+  const session = all.find((s) => s.name === 'claude.session')
+  assert.equal(session?.attributes['claude.result.text'], 'Opened PR #9.')
+  assert.equal(session?.attributes['claude.context.max_tokens'], 12 + 3000 + 5)
+  await t.shutdown()
+})
+
+test('withOtelEnvFile: OTEL_* from ~/.oakgreen/env fill gaps; the environment wins; other keys stay out', () => {
+  /** @type {string[]} */
+  const read = []
+  const file = "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318\nOTEL_EXPORTER_OTLP_TIMEOUT='2000'\nGH_TOKEN=x\n"
+  /** @type {Record<string, string | undefined>} */
+  const env = { HOME: '/h', OTEL_EXPORTER_OTLP_TIMEOUT: '500' }
+  withOtelEnvFile(env, (p) => {
+    read.push(p)
+    return file
+  })
+  assert.deepEqual(read, ['/h/.oakgreen/env'])
+  assert.equal(env.OTEL_EXPORTER_OTLP_ENDPOINT, 'http://127.0.0.1:4318')
+  assert.equal(env.OTEL_EXPORTER_OTLP_TIMEOUT, '500')
+  assert.equal(env.GH_TOKEN, undefined)
+  /** @type {Record<string, string | undefined>} */
+  const none = { HOME: '/h' }
+  withOtelEnvFile(none, () => null)
+  assert.deepEqual(none, { HOME: '/h' })
 })

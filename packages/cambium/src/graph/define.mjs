@@ -12,7 +12,8 @@ export { END }
  * @typedef {{ value: unknown, issues?: undefined } | { issues: ReadonlyArray<StandardIssue> }} StandardResult
  * @typedef {{ message: string, path?: ReadonlyArray<PropertyKey | { key: PropertyKey }> }} StandardIssue
  * @typedef {{ kind: 'node', name: string, input: StandardSchema, output: StandardSchema,
- *   run: (input: any, ctx: any) => unknown }} StepNode
+ *   run: (input: any, ctx: any) => unknown, idle?: (output: any) => boolean }} StepNode
+ *   `idle`: true for an output that did nothing; tracing counts such a run instead of recording a span.
  * @typedef {{ ready: false } | { ready: true, output: unknown }} PollResult
  * @typedef {{ kind: 'wait', name: string, input: StandardSchema, output: StandardSchema,
  *   poll: (input: any, ctx: any) => PollResult | Promise<PollResult> }} WaitNode
@@ -73,12 +74,13 @@ function checkDef(what, def, fn) {
 
 /**
  * A step node: input is validated, `run(input, ctx)` returns the output, the output is validated.
- * @param {{ name: string, input: StandardSchema, output: StandardSchema, run: StepNode['run'] }} def
+ * @param {{ name: string, input: StandardSchema, output: StandardSchema, run: StepNode['run'], idle?: StepNode['idle'] }} def
  * @returns {StepNode}
  */
 export function defineNode(def) {
   checkDef('defineNode', def, 'run')
-  return Object.freeze({ kind: 'node', name: def.name, input: def.input, output: def.output, run: def.run })
+  const { name, input, output, run, idle } = def
+  return Object.freeze({ kind: 'node', name, input, output, run, ...(typeof idle === 'function' ? { idle } : {}) })
 }
 
 /**

@@ -9,7 +9,8 @@ import { check, END, GraphNodeError } from './define.mjs'
  * @typedef {'waiting' | 'end' | 'limit' | 'aborted' | 'error'} StopReason
  * @typedef {{ transitions: Transition[], reason: StopReason, node: string, input: unknown, error?: GraphNodeError }} Advanced
  *   `node`/`input` is where it stopped: the held wait, END with the last output, the next node to run, or the failed node.
- * @typedef {{ node: string, kind: 'node' | 'wait', input: unknown }} Visit
+ * @typedef {{ node: string, kind: 'node' | 'wait', input: unknown, idle?: (output: unknown) => boolean }} Visit
+ *   `idle`: the node's own test for an output that did nothing (tracing counts such a run instead of recording it).
  * @typedef {(visit: Visit, step: (extraCtx?: Record<string, unknown>) => Promise<Transition | null>) => Promise<Transition | null>} Instrument
  *   Wraps each node visit (tracing). `step` runs the node (or poll) and picks the edge: a Transition, or null for a
  *   wait that is not ready; it throws on a node error. `extraCtx` is merged into the node's ctx. Return what `step` returned.
@@ -78,7 +79,12 @@ export async function advance(graph, at, ctx = {}, opts = {}) {
       return { from: name, to, edge, input, output, next }
     }
     try {
-      const t = opts.instrument ? await opts.instrument({ node: name, kind: node.kind, input }, step) : await step()
+      const t = opts.instrument
+        ? await opts.instrument(
+            { node: name, kind: node.kind, input, ...(node.kind === 'node' && node.idle && { idle: node.idle }) },
+            step,
+          )
+        : await step()
       if (!t) return stop('waiting')
       transitions.push(t)
       name = t.to

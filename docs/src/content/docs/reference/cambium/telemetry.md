@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-cambium's tracing is configured by the standard `OTEL_*` variables only, with `service.name=cambium`. Every graph run is traced.
+cambium's tracing is configured by the standard `OTEL_*` variables only, with `service.name=cambium`. Every graph run is traced. cambium reads `OTEL_*` from its environment, then from `~/.oakgreen/env` for any it lacks.
 
 ## On and off
 
@@ -26,9 +26,10 @@ With tracing off there is no `TRACEPARENT` for workers and markers keep `tracepa
 | Name                     | When                                                                                     | Parent                                                         |
 | ------------------------ | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `cambium.issue`          | Once per issue, when the marker has no `traceparent`. Ended at once; its traceparent goes into the marker. | mycelium's intake span from the issue body, else none |
-| `cambium.node`           | Each step-node run.                                                                      | Marker's `traceparent`                                         |
+| `cambium.node`           | Each step-node run, except an idle one (`pr`'s `assess` with nothing to do).             | Marker's `traceparent`                                         |
 | `cambium.wait`           | When a wait ends; start time is the marker's `enteredAt`.                                | Marker's `traceparent`                                         |
 | `cambium.wait.not_ready` | Counter, +1 per not-ready poll. Attributes: graph, node, repo.                           |                                                                |
+| `cambium.node.idle`      | Counter, +1 per idle step-node run. Attributes: graph, node, repo.                       |                                                                |
 | `claude.session`         | From the worker's stream-json log, once it exits.                                        | The start-worker `cambium.node` span                           |
 | `claude.tool`            | Each `tool_use` → `tool_result`.                                                         | `claude.session`, or a subagent's Agent tool span              |
 | `claude.turn`            | Each assistant message with thinking or text.                                            | `claude.session`, or a subagent's Agent tool span              |
@@ -51,11 +52,11 @@ One trace covers an issue across ticks: intake, triage, each task attempt, CI an
 | `cambium.edge`          | Edge taken.                                        |
 | `cambium.outcome`       | Output's `outcome` string, else `ok`; `error` on a throw. |
 
-`claude.session`: `claude.session_id`, `claude.model`, `claude_code.version`, `claude.cost_usd`, `claude.tokens.{input,output,cache_read,cache_creation}`, `claude.turns`, `claude.duration_ms`, `claude.terminal_reason`, `claude.result`, `claude.permission_denials`. No `result` event, or an error result: status ERROR.
+`claude.session`: `claude.session_id`, `claude.model`, `claude_code.version`, `claude.cost_usd`, `claude.tokens.{input,output,cache_read,cache_creation}`, `claude.turns`, `claude.duration_ms`, `claude.terminal_reason`, `claude.result`, `claude.result.text` (final message, 4000 characters), `claude.context.max_tokens` (largest main-thread prompt), `claude.permission_denials`. No `result` event, or an error result: status ERROR.
 
-`claude.tool`: `claude.tool.name`, `claude.tool.outcome` (`ok` \| `error` \| `unfinished`), `claude.tool.command` (Bash, 200 characters). Unpaired: ends at the last timestamp, ERROR.
+`claude.tool`: `claude.tool.name`, `claude.tool.outcome` (`ok` \| `error` \| `unfinished`), `claude.tool.command` (Bash, 200 characters), `claude.tool.target` (other tools: file, search, subagent, skill, URL or query; 200 characters), `claude.tool.error` (an error result's text, 1000 characters). Unpaired: ends at the last timestamp, ERROR.
 
-`claude.turn`: `claude.thinking`, `claude.text` (4000 characters each), `claude.turn.tools`.
+`claude.turn`: `claude.thinking`, `claude.text` (4000 characters each), `claude.turn.tools`, `claude.tokens.{input,output,cache_read,cache_creation}`.
 
 `claude.task` events carry no timestamp; their times are those of the latest timestamped event.
 
@@ -80,7 +81,7 @@ Workers receive `TRACEPARENT` set to their start node's span. Claude Code's own 
 Resulting spans: `claude_code.interaction` → `claude_code.llm_request`, `claude_code.tool` (→ `.execution`, `.blocked_on_user`). They carry per-request timing and tokens but no cost.
 
 :::caution
-Every `claude_code.*` span carries `user.email`, `user.account_uuid`, `user.account_id` and `organization.id`.
+Every `claude_code.*` span carries `user.email`, `user.account_uuid`, `user.account_id` and `organization.id`. The shipped collector configs delete them.
 :::
 
 Prompts and tool inputs are redacted unless `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS` or `OTEL_LOG_TOOL_CONTENT` is set.
@@ -91,7 +92,7 @@ cambium's package ships `otel/`:
 
 | File                            | Contents                                                                                                   |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `otelcol.yaml`                  | otelcol-contrib config: OTLP/HTTP on `127.0.0.1:4318` → `~/.oakgreen/cambium/otel/{traces,metrics}.jsonl` and Jaeger. |
+| `otelcol.yaml`                  | otelcol-contrib config: OTLP/HTTP on `127.0.0.1:4318` → `~/.oakgreen/cambium/otel/{traces,metrics}.jsonl` and Jaeger. Drops `claude_code.tool.blocked_on_user` and `claude_code.tool.execution` spans and Claude Code's account attributes. |
 | `otelcol-aws.yaml`              | Same receiver; traces to X-Ray's OTLP endpoint, metrics to Amazon Managed Service for Prometheus (`sigv4auth`). |
 | `com.oakgreencc.otelcol.plist`  | launchd agent `com.oakgreencc.otelcol`.                                                                    |
 
