@@ -24,6 +24,7 @@ import {
   parseTraceparent,
   spanContextOf,
 } from '@oakgreencc/mycelium'
+import { readEnvFile } from '@oakgreencc/graft/forest'
 
 export const SERVICE_NAME = 'cambium'
 
@@ -49,6 +50,24 @@ export const SERVICE_NAME = 'cambium'
  *   `issueTraceparent` is what the marker should hold (new when a root was started); `traceparent` is this
  *   span's, for a worker's `TRACEPARENT`.
  */
+
+/**
+ * `OTEL_*` settings from `~/.oakgreen/env` (under `env.HOME`) copied into `env` where it has none, so tracing set
+ * up once for the stack survives `cambium install` rewriting the launchd agent's environment. The process
+ * environment wins. Mutates and returns `env`: the OTLP exporters read `process.env`, so pass that in production.
+ *
+ * @param {Record<string, string | undefined>} env @param {(p: string) => string | null} [read]
+ */
+export function withOtelEnvFile(env, read) {
+  let values = {}
+  try {
+    values = readEnvFile({ env }, read).values
+  } catch {
+    // An unreadable env file leaves tracing as the environment has it.
+  }
+  for (const [k, v] of Object.entries(values)) if (k.startsWith('OTEL_') && env[k] === undefined) env[k] = v
+  return env
+}
 
 /** W3C `traceparent` of a span context, or null for an invalid (no-op) one. @param {SpanContext | undefined} sc */
 export const traceparentFor = (sc) => (sc ? formatTraceparent(sc) : null)
@@ -134,6 +153,10 @@ export async function createTelemetry(opts = {}) {
   const notReadyCounter = (metered?.meter ?? metrics.getMeter('noop')).createCounter('cambium.wait.not_ready', {
     description: 'Polls of a wait node that found it not ready',
   })
+  /** @type {Counter} */
+  const idleCounter = (metered?.meter ?? metrics.getMeter('noop')).createCounter('cambium.node.idle', {
+    description: 'Step-node runs that found nothing to do (no span is recorded for them)',
+  })
 
   /**
    * The context to parent on: the marker's traceparent; failing that a new `cambium.issue` root (a child of the
@@ -163,14 +186,21 @@ export async function createTelemetry(opts = {}) {
    * hold, and this span's traceparent (pass it to a worker as `TRACEPARENT`); `run.set({ edge, outcome })` adds
    * attributes known only after the run. A throw marks the span an error (outcome `error`) and is rethrown.
    *
+   * `startTime` back-dates the span, for a run timed before it was known to be worth one (an idle node's).
+   *
    * @template T
    * @param {TraceInfo} info
    * @param {(run: NodeRun) => T | Promise<T>} fn
+   * @param {number} [startTime]
    * @returns {Promise<T>}
    */
-  async function nodeSpan(info, fn) {
+  async function nodeSpan(info, fn, startTime) {
     const { parent, traceparent: issueTraceparent } = issueTrace(info)
-    const span = tracer.startSpan('cambium.node', { attributes: attributes(info), startTime: now() }, parent)
+    const span = tracer.startSpan(
+      'cambium.node',
+      { attributes: attributes(info), startTime: startTime ?? now() },
+      parent,
+    )
     let outcome = info.outcome !== undefined
     /** @type {NodeRun} */
     const run = {
@@ -220,6 +250,9 @@ export async function createTelemetry(opts = {}) {
   const notReady = (info = {}) =>
     notReadyCounter.add(1, attributes({ graph: info.graph, node: info.node, repo: info.repo }))
 
+  /** A step node ran and had nothing to do. @param {NodeAttrs} [info] */
+  const idle = (info = {}) => idleCounter.add(1, attributes({ graph: info.graph, node: info.node, repo: info.repo }))
+
   return {
     enabled: tracing.enabled,
     metricsEnabled: Boolean(metered),
@@ -228,6 +261,7 @@ export async function createTelemetry(opts = {}) {
     nodeSpan,
     waitSpan,
     notReady,
+    idle,
     traceparentFor,
     /** {@link workerSpans} with this tracer. @param {Parameters<typeof workerSpans>[0]} stream @param {string | null} [parent] */
     workerSpans: (stream, parent) => workerSpans(stream, { tracer, parent }),
@@ -273,14 +307,37 @@ export function advanceHooks(telemetry, base) {
       }
       return res
     }
-    const res = await telemetry.nodeSpan(info, async (run) => {
-      traceparent = run.issueTraceparent ?? traceparent
-      const t = await step({ traceparent: run.traceparent })
-      run.set({ edge: t?.edge ?? null, outcome: outcomeOf(t?.output) })
+    /** @param {(run: NodeRun) => Promise<import('./graph/advance.mjs').Transition | null>} body @param {number} [start] */
+    const traced = async (body, start) => {
+      const res = await telemetry.nodeSpan(
+        info,
+        async (run) => {
+          traceparent = run.issueTraceparent ?? traceparent
+          const t = await body(run)
+          run.set({ edge: t?.edge ?? null, outcome: outcomeOf(t?.output) })
+          return t
+        },
+        start,
+      )
+      enteredAt = telemetry.now()
+      return res
+    }
+    if (!visit.idle) return traced((run) => step({ traceparent: run.traceparent }))
+    // A node that is often a no-op (a PR assessed every tick) runs first, untraced: an idle run is only counted;
+    // anything else, a throw included, gets its span after the fact, from when it started.
+    const start = telemetry.now()
+    /** @type {import('./graph/advance.mjs').Transition | null} */
+    let t
+    try {
+      t = await step()
+    } catch (err) {
+      return traced(() => Promise.reject(err), start)
+    }
+    if (t && visit.idle(t.output)) {
+      telemetry.idle(info)
       return t
-    })
-    enteredAt = telemetry.now()
-    return res
+    }
+    return traced(async () => t, start)
   }
   return {
     instrument,
@@ -357,6 +414,51 @@ const outcomeOf = (output) => {
 
 const COMMAND_MAX = 200
 const TURN_TEXT_MAX = 4000
+const TOOL_ERROR_MAX = 1000
+
+/**
+ * What a tool call acted on, for the tools whose input names it: a file, a search, a subagent, a skill, a URL.
+ * @param {string} name @param {any} input @returns {string | undefined}
+ */
+function toolTarget(name, input) {
+  if (!input || typeof input !== 'object') return undefined
+  const str = (/** @type {unknown} */ v) => (typeof v === 'string' && v ? v : undefined)
+  if (name === 'Agent' || name === 'Task') {
+    const who = str(input.subagent_type)
+    const what = str(input.description)
+    return who && what ? `${who}: ${what}` : (who ?? what)
+  }
+  if (name === 'Grep' || name === 'Glob') {
+    const pattern = str(input.pattern)
+    const where = str(input.path)
+    return pattern && where ? `${pattern} in ${where}` : pattern
+  }
+  return clip(
+    str(input.file_path) ?? str(input.notebook_path) ?? str(input.skill) ?? str(input.url) ?? str(input.query),
+  )
+}
+
+/** A tool_result's content as text: a string, or its text blocks joined. @param {unknown} content */
+function resultText(content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : ''))
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** An assistant message's usage, as token counts. @param {any} usage */
+function tokensOf(usage) {
+  if (!usage || typeof usage !== 'object') return null
+  const n = (/** @type {unknown} */ v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return {
+    input: n(usage.input_tokens),
+    output: n(usage.output_tokens),
+    cacheRead: n(usage.cache_read_input_tokens),
+    cacheCreation: n(usage.cache_creation_input_tokens),
+  }
+}
 
 /** @param {string} a @param {string} b */
 const join = (a, b) => (a && b ? `${a}\n\n${b}` : a || b)
@@ -406,9 +508,9 @@ export function resultEvent(stream) {
 }
 
 /**
- * @typedef {{ id: string, name: string, input: any, start: number, end: number | null, error: boolean, parentToolId: string | null }} ToolUse
+ * @typedef {{ id: string, name: string, input: any, start: number, end: number | null, error: boolean, errorText?: string, parentToolId: string | null }} ToolUse
  * @typedef {{ id: string, toolUseId: string | null, type?: string, description?: string, start: number, end: number | null, status?: string }} BgTask
- * @typedef {{ id: string, start: number, end: number, thinking: string, text: string, tools: string[], parentToolId: string | null }} Turn
+ * @typedef {{ id: string, start: number, end: number, thinking: string, text: string, tools: string[], parentToolId: string | null, tokens: ReturnType<typeof tokensOf> }} Turn
  * @typedef {{
  *   sessionId: string | null, complete: boolean, ok: boolean, start: number | null, end: number | null,
  *   tools: number, tasks: number, turns: number, malformed: number, costUsd: number | null,
@@ -483,11 +585,13 @@ export function workerSpans(stream, { tracer, parent }) {
           text: '',
           tools: [],
           parentToolId: typeof e.parent_tool_use_id === 'string' ? e.parent_tool_use_id : null,
+          tokens: null,
         }
         turns.set(id, turn)
       }
       if (turn) {
         turn.end = Math.max(turn.end, at)
+        turn.tokens = tokensOf(e.message?.usage) ?? turn.tokens
         for (const c of content) {
           if (c?.type === 'thinking' && typeof c.thinking === 'string') turn.thinking = join(turn.thinking, c.thinking)
           else if (c?.type === 'text' && typeof c.text === 'string') turn.text = join(turn.text, c.text)
@@ -511,6 +615,7 @@ export function workerSpans(stream, { tracer, parent }) {
         if (t && t.end === null) {
           t.end = at
           t.error = c.is_error === true
+          if (t.error) t.errorText = clip(resultText(c.content), TOOL_ERROR_MAX)
         }
       }
     } else if (e.type === 'system' && typeof e.task_id === 'string' && last !== null) {
@@ -536,6 +641,11 @@ export function workerSpans(stream, { tracer, parent }) {
   }
 
   const sessionId = result?.session_id ?? init?.session_id ?? null
+  // The largest prompt any main-thread turn sent: how close the worker came to its context limit.
+  let context = 0
+  for (const u of turns.values())
+    if (u.tokens && !u.parentToolId)
+      context = Math.max(context, u.tokens.input + u.tokens.cacheRead + u.tokens.cacheCreation)
   const ok = Boolean(result) && result.is_error !== true && result.subtype === 'success'
   /** @type {WorkerSummary} */
   const summary = {
@@ -574,6 +684,8 @@ export function workerSpans(stream, { tracer, parent }) {
         'claude.duration_ms': result?.duration_ms,
         'claude.terminal_reason': result?.terminal_reason,
         'claude.result': result?.subtype ?? 'missing',
+        'claude.result.text': clip(result?.result, TURN_TEXT_MAX) || undefined,
+        'claude.context.max_tokens': context || undefined,
         'claude.permission_denials': Array.isArray(result?.permission_denials)
           ? result.permission_denials.length
           : undefined,
@@ -598,12 +710,14 @@ export function workerSpans(stream, { tracer, parent }) {
           'claude.tool.use_id': t.id,
           'claude.tool.outcome': t.end === null ? 'unfinished' : t.error ? 'error' : 'ok',
           'claude.tool.command': t.name === 'Bash' ? clip(t.input?.command) : undefined,
+          'claude.tool.target': t.name === 'Bash' ? undefined : toolTarget(t.name, t.input),
+          'claude.tool.error': t.errorText || undefined,
         }),
       },
       (t.parentToolId && toolCtx.get(t.parentToolId)) || sessionCtx,
     )
     if (t.end === null) span.setStatus({ code: SpanStatusCode.ERROR, message: 'no tool_result' })
-    else if (t.error) span.setStatus({ code: SpanStatusCode.ERROR })
+    else if (t.error) span.setStatus({ code: SpanStatusCode.ERROR, message: clip(t.errorText) })
     span.end(t.end ?? end)
     toolCtx.set(t.id, trace.setSpan(sessionCtx, span))
   }
@@ -619,6 +733,10 @@ export function workerSpans(stream, { tracer, parent }) {
             'claude.thinking': clip(u.thinking, TURN_TEXT_MAX) || undefined,
             'claude.text': clip(u.text, TURN_TEXT_MAX) || undefined,
             'claude.turn.tools': u.tools.length ? u.tools.join(',') : undefined,
+            'claude.tokens.input': u.tokens?.input,
+            'claude.tokens.output': u.tokens?.output,
+            'claude.tokens.cache_read': u.tokens?.cacheRead,
+            'claude.tokens.cache_creation': u.tokens?.cacheCreation,
           }),
         },
         (u.parentToolId && toolCtx.get(u.parentToolId)) || sessionCtx,

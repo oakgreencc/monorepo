@@ -17,7 +17,7 @@ import { REPO_GRAPHS, runIssue } from './graph-engine.mjs'
 import { advanceDecision, describePosition, load as loadDecision } from './decide-session.mjs'
 import { graftGitHub } from './github.mjs'
 import { heartbeatFresh } from './snapshot-file.mjs'
-import { createTelemetry } from './tracing.mjs'
+import { createTelemetry, withOtelEnvFile } from './tracing.mjs'
 import { defaultExec, realUpdater, runUpdate, VERSION } from './update.mjs'
 
 export { VERSION }
@@ -66,8 +66,9 @@ const flag = (argv, name) => {
 const has = (argv, name) => argv.includes(name)
 
 /**
- * Run `fn` with `deps.telemetry` set (from the OTEL_* vars in `io.env`, a no-op without them, unless the deps
- * already carry one), shutting it down afterwards so queued spans are exported before the process exits.
+ * Run `fn` with `deps.telemetry` set (from the OTEL_* vars in `io.env`, filled in from `~/.oakgreen/env`'s; a no-op
+ * without them, unless the deps already carry one), shutting it down afterwards so queued spans are exported before
+ * the process exits.
  *
  * @template T
  * @param {import('./tick-ctx.mjs').Deps} deps @param {IO} io @param {() => Promise<T>} fn
@@ -75,7 +76,7 @@ const has = (argv, name) => argv.includes(name)
  */
 async function withTelemetry(deps, io, fn) {
   const own = !deps.telemetry
-  if (own) deps.telemetry = await createTelemetry({ env: io.env })
+  if (own) deps.telemetry = await createTelemetry({ env: withOtelEnvFile(io.env) })
   try {
     return await fn()
   } finally {

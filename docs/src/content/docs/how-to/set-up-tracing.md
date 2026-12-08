@@ -34,24 +34,18 @@ Every graph run is traced. The doctor does not check tracing; the checks below a
      -d '{"resourceSpans":[]}' http://127.0.0.1:4318/v1/traces
    ```
 
-## Point cambium at it
+## Point cambium and mycelium at it
 
-cambium reads tracing settings from its environment only, so they go in its launchd agent:
+Add to `~/.oakgreen/env`:
 
 ```sh
-P=~/Library/LaunchAgents/com.oakgreencc.cambium.plist
-plutil -replace EnvironmentVariables.OTEL_EXPORTER_OTLP_ENDPOINT -string http://127.0.0.1:4318 "$P"
-plutil -replace EnvironmentVariables.OTEL_EXPORTER_OTLP_TIMEOUT -string 2000 "$P"
-oakgreen reload cambium
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+OTEL_EXPORTER_OTLP_TIMEOUT=2000
 ```
 
-`cambium install` rewrites the plist without these. Repeat this step after any reinstall. `cambium update` leaves the plist alone.
+Then `oakgreen restart cambium` and `oakgreen restart mycelium`. A value in cambium's launchd agent wins over the file.
 
-Check: `~/.oakgreen/cambium/otel/traces.jsonl` grows after the next graph run, and canopy's **Debug › Traces** lists it. Until then canopy says tracing is off.
-
-## Point mycelium at it
-
-Add `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` to `~/.oakgreen/env`, then `oakgreen restart mycelium`. Issues it files then start their trace.
+Check: `~/.oakgreen/cambium/otel/traces.jsonl` grows after the next graph run, and canopy's **Debug › Traces** lists it. Until then canopy says tracing is off. Issues mycelium files start their trace.
 
 ## Add Jaeger
 
@@ -88,7 +82,7 @@ Add to `worker.env` in the cambium config:
 ```
 
 :::caution
-These spans carry your account's email and ids. Strip them in the collector before exporting anywhere but the local file.
+These spans carry your account's email and ids. The shipped collector configs delete them; a config of your own must too.
 :::
 
 Span names and attributes: [cambium telemetry](/reference/cambium/telemetry/).

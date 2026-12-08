@@ -111,6 +111,8 @@ const assess = declare(
     name: 'assess',
     input: Empty,
     output: Assessed,
+    // Assessed every tick for every settled PR: a hold is the common case and traced only as a count.
+    idle: (/** @type {any} */ o) => o?.to === 'hold',
     /** Decide, in order: merged, close, rework, merge, stall, hold. Reads only; the next node writes. @param {{}} _ @param {TaskCtx} ctx */
     run: async (_, ctx) => {
       const issue = issueOf(ctx)

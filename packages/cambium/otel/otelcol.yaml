@@ -12,6 +12,25 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 256
+  # Claude Code's own spans, when workers send them: a headless worker is never
+  # blocked on a user, and .execution repeats its claude_code.tool parent. They
+  # were half of all spans, crowding real runs out of the rotated files.
+  filter/claude-noise:
+    error_mode: ignore
+    traces:
+      span:
+        - 'name == "claude_code.tool.blocked_on_user"'
+        - 'name == "claude_code.tool.execution"'
+  # The account ids and email Claude Code puts on every span.
+  attributes/claude-account:
+    actions: &claude-account
+      - { key: user.email, action: delete }
+      - { key: user.account_uuid, action: delete }
+      - { key: user.account_id, action: delete }
+      - { key: user.id, action: delete }
+      - { key: organization.id, action: delete }
+  resource/claude-account:
+    attributes: *claude-account
 
 exporters:
   file/traces:
@@ -42,7 +61,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, filter/claude-noise, attributes/claude-account, resource/claude-account, batch]
       exporters: [file/traces, otlp/jaeger]
     metrics:
       receivers: [otlp]
