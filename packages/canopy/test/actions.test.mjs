@@ -1,5 +1,5 @@
 // @ts-check
-/** The five inbox actions: the endpoint's guards, what each sends to graft, and the reads it refreshes. */
+/** The five inbox actions: the endpoint's guards and what each sends to graft. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
@@ -8,10 +8,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseAnswer } from '../../cambium/src/human-reply.mjs'
 import { answerBody, graftWriter, parseAction, resolveLogin } from '../src/actions.mjs'
-import { cachedQueues } from '../src/github.mjs'
 import { historyStore } from '../src/history.mjs'
-import { group } from '../src/queues.mjs'
 import { createApp } from '../src/server.mjs'
+import { boardQueues } from './board.mjs'
 import { graphqlAnswer, heartbeat, iso, T0 } from './fixtures.mjs'
 
 const REPO = 'oakgreencc/monorepo'
@@ -43,16 +42,7 @@ function fakeGraft() {
 async function serve(extra, fn) {
   const statePath = join(mkdtempSync(join(tmpdir(), 'canopy-act-')), 'state.json')
   writeFileSync(statePath, JSON.stringify(heartbeat()))
-  let fetches = 0
-  const queues = cachedQueues({
-    client: {
-      queues: async (/** @type {string} */ slug) => {
-        fetches++
-        return group(graphqlAnswer(), slug)
-      },
-    },
-    now: () => T0,
-  })
+  const queues = boardQueues(() => graphqlAnswer())
   const g = fakeGraft()
   const history = historyStore({ path: join(mkdtempSync(join(tmpdir(), 'canopy-act-')), 'h.jsonl'), now: () => T0 })
   const server = createApp({
@@ -98,7 +88,7 @@ async function serve(extra, fn) {
       req.end(body)
     })
   try {
-    await fn(/** @type {any} */ (call), { ...g, history, fetches: () => fetches })
+    await fn(/** @type {any} */ (call), { ...g, history })
   } finally {
     server.closeAllConnections()
     await new Promise((r) => server.close(() => r(undefined)))
@@ -198,18 +188,6 @@ test('requeue swaps q:human and its why:* for q:task; close closes as not planne
     assert.deepEqual(calls[1], ['close', REPO, 7, 'Not worth it.'])
     await call('/api/action', post({ repo: REPO, number: 7, kind: 'close' }))
     assert.deepEqual(calls[2], ['close', REPO, 7, 'Closed from canopy: not planned.'])
-  })
-})
-
-test('after an action the repo is read from GitHub again before the next state', async () => {
-  await serve({}, async (call, ctx) => {
-    await call('/api/state')
-    assert.equal(ctx.fetches(), 1)
-    await call('/api/state')
-    assert.equal(ctx.fetches(), 1, 'cached')
-    await call('/api/action', post({ repo: REPO, number: 4, kind: 'requeue' }))
-    await call('/api/state')
-    assert.ok(ctx.fetches() >= 2, 'invalidated')
   })
 })
 

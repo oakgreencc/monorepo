@@ -23,7 +23,7 @@ export const DEFS = {
   review: 'Open agent/* pull requests: written, waiting on checks, review or the merge queue.',
   release: 'Closed issues whose PR merged but are still in q:promote: merged, not yet released.',
   ci: 'The workflows cambium watches on each repo, by their newest run: passing, failing or not known.',
-  github: 'Whether every repository was read from GitHub without error, by canopy and by cambium.',
+  github: 'Whether cambium read every repository from GitHub without error.',
   tracing: "Whether cambium's spans reached the trace file in the last 24 hours.",
   spend: "What workers cost, from cambium's ledger: today (UTC) and the last 7 days.",
 }
@@ -87,7 +87,9 @@ export function census(state, now) {
 
   // A paused read (the GraphQL budget spent) is waiting, not failing.
   const failingRepos = new Map()
-  for (const r of gh.repos || []) if (!r.ok) failingRepos.set(r.slug, r.error || 'read failed')
+  // A repo with no board because cambium's queue view is missing is that problem, not a failing GitHub read.
+  for (const r of gh.repos || [])
+    if (!r.ok && (r.fetchedAt || !gh.problem)) failingRepos.set(r.slug, r.error || 'read failed')
   for (const r of (d && d.repos) || [])
     if (!r.ok && !r.pausedUntil && r.slug && !failingRepos.has(r.slug))
       failingRepos.set(r.slug, r.error || 'cambium could not read it')

@@ -5,13 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { costByDay, costIndex, withCosts } from '../src/cost.mjs'
-import { cachedQueues } from '../src/github.mjs'
 import { judge } from '../src/heartbeat.mjs'
 import { facetsOf, inboxGroups, inboxItems, inboxStats } from '../src/inbox.mjs'
 import { paneParts, whyOf } from '../src/inbox-view.mjs'
 import { costChipOf, costFigure, needsYou } from '../src/queue-view.mjs'
-import { group } from '../src/queues.mjs'
 import { buildState } from '../src/server.mjs'
+import { boardQueues, group } from './board.mjs'
 import { graphqlAnswer, heartbeat, T0 } from './fixtures.mjs'
 
 const REPO = 'oakgreencc/monorepo'
@@ -163,11 +162,10 @@ test('costByDay: the last N UTC days summed over repos, by phase, with no gaps',
 async function costState() {
   const path = join(mkdtempSync(join(tmpdir(), 'canopy-')), 'state.json')
   writeFileSync(path, JSON.stringify(withCostRepos()))
-  const client = { queues: async (/** @type {string} */ slug) => group(graphqlAnswer(), slug) }
   return buildState({
     statePath: path,
     repos: [REPO],
-    queues: cachedQueues({ client, now: () => T0 }),
+    queues: boardQueues(() => graphqlAnswer()),
     now: () => T0,
   })
 }

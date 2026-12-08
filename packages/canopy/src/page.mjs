@@ -687,7 +687,7 @@ function header(s, now) {
 }
 
 const banners = (s, now) => bannersOf(s, now).map((b) =>
-  h('div', { class: 'banner' + (b.tone ? ' ' + b.tone : ''), 'data-fallback': b.fallback ? '' : null }, b.lead ? h('b', {}, b.lead) : null, b.parts.map(part)))
+  h('div', { class: 'banner' + (b.tone ? ' ' + b.tone : ''), 'data-queues': b.queues ? '' : null }, b.lead ? h('b', {}, b.lead) : null, b.parts.map(part)))
 
 function summary(d) {
   const m = summaryOf(d)
@@ -769,7 +769,7 @@ let ibTags = new Set([].concat(store.get('inbox.tags', [])).filter((t) => typeof
 let ibSel = null, ibOpen = false, ibShown = [], ibMenu = null
 const details = new Map()
 const ibHash = (key) => '#inbox/' + key.replace('#', '/')
-const DETAIL_FRESH_MS = 60000, DETAIL_RETRY_MS = 30000
+const DETAIL_FRESH_MS = 15000, DETAIL_RETRY_MS = 15000
 const versionOf = (it) => it.updatedAt || it.at
 
 function wantDetail(it) {
@@ -800,8 +800,8 @@ async function loadDetail(it, force) {
   if (last && tab === 'inbox' && it.key === ibSel) render(last)
 }
 
-// Read the selected item, then at most the next two, so moving down the list rarely waits. Never the whole list:
-// each read is a graft call and GraphQL points.
+// Read the selected item, then at most the next two, so moving down the list rarely waits. Each read is canopy
+// reading cambium's queue view; none reaches GitHub.
 let pumping = false
 async function pump() {
   if (pumping) return
@@ -917,7 +917,7 @@ function inboxSplit(gh, multi, now) {
 
   const d = sel || gone ? details.get(sel ? sel.key : ibSel) : null
   const sig = JSON.stringify([ibSel, sel, gone && gone.updatedAt, traceIdx[ibSel], ago(sel && sel.at, now), acted.get(ibSel) || null,
-    d && [d.loading && !d.data, d.error, d.stale, d.data,
+    d && [d.loading && !d.data, d.error, d.stale, d.data, ago(d.fetchedAt, now),
       d.data && [ago(d.data.createdAt, now), d.data.status && ago(d.data.status.updatedAt, now), d.data.comments.map((c) => ago(c.createdAt, now))]]])
   const old = $('ib-pane')
   const pane = sel || gone ? (old && old.dataset.sig === sig ? null : issuePane(sel, gone, d, multi, now, sig)) : h('section', { class: 'ib-pane calm', id: 'ib-pane' }, ring('wm'), h('p', { class: 'muted' }, 'Pick an item to read it here.'))
@@ -976,7 +976,7 @@ function issuePane(sel, gone, d, multi, now, sig) {
     h('div', { class: 'cmt-head' }, h('b', {}, c.author || 'ghost'), link(c.url, h('span', { title: c.createdAt || '' }, ago(c.createdAt, now))), extra), md(c.body))
   const edited = (c) => (c.updatedAt && c.updatedAt !== c.createdAt ? h('span', { class: 'faint', title: c.updatedAt }, 'edited ' + ago(c.updatedAt, now)) : null)
 
-  const m = paneHead(sel, data, now)
+  const m = paneHead(sel, data, now, d && d.fetchedAt)
   const head = h('div', { class: 'pane-head' },
     h('button', { class: 'linkish back', type: 'button', 'data-back': '', 'data-fk': 'back' }, 'Back to the inbox'),
     h('h2', { class: 'pane-title', id: 'pane-title' }, h('span', { class: 'faint' }, '#' + base.number + ' '), base.title),
@@ -984,7 +984,8 @@ function issuePane(sel, gone, d, multi, now, sig) {
       sel ? why(sel) : h('span', { class: m.why[0] }, m.why[1]), m.lens ? lens(sel) : null, prio(sel ? sel.priority : null), costChip(sel && sel.cost),
       multi ? h('span', {}, repo) : null,
       m.opened ? h('span', {}, 'opened by ', h('b', {}, m.opened.author), ' ', h('span', { class: 'faint', title: m.opened.at }, m.opened.ago)) : null,
-      m.moved ? h('span', { class: 'faint', title: m.moved.at }, m.moved.text) : null),
+      m.moved ? h('span', { class: 'faint', title: m.moved.at }, m.moved.text) : null,
+      m.read ? h('span', { class: 'faint', title: m.read.title }, m.read.text) : null),
     h('div', { class: 'actions' },
       /^https:\\/\\//.test(url || '') ? h('a', { class: 'act quiet', href: url, target: '_blank', rel: 'noopener' }, 'Open on GitHub') : null,
       m.pr ? h('span', { class: 'muted' }, 'closed PR ', link(m.pr.url, m.pr.text), ' ', h('span', { class: 'faint mono' }, m.pr.branch)) : null,
@@ -998,7 +999,7 @@ function issuePane(sel, gone, d, multi, now, sig) {
     cost: (p) => h('div', { class: 'banner warn part' }, h('b', {}, 'Session candidate: '), p.text),
     stranded: (p) => h('div', { class: 'banner warn part' }, h('b', {}, 'Stranded: '), p.text),
     error: (p) => h('div', { class: 'banner err part' }, h('b', {}, p.lead), p.error, p.shown, h('button', { class: 'linkish', type: 'button', 'data-retry': '', 'data-fk': 'retry' }, 'Try again')),
-    stale: (p) => h('div', { class: 'banner warn part' }, h('b', {}, 'GitHub refresh failed: '), p.error, p.shown),
+    stale: (p) => h('div', { class: 'banner warn part' }, h('b', {}, 'Old copy: '), p.error, p.shown),
     reading: (p) => h('p', { class: 'faint part' }, p.text),
     // Collapsed to start: the status log is long and the description is what a reader comes for. render() keeps it open across polls.
     status: () => h('details', { class: 'part' }, h('summary', {}, h('h3', {}, 'cambium status', edited(data.status) || h('span', { title: data.status.createdAt || '' }, ago(data.status.createdAt, now)))),

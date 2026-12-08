@@ -12,8 +12,8 @@
  */
 
 /**
- * A decision's status in words. With no summary (canopy read the queues from GitHub, not cambium's queue view) the
- * status is unknown, not "not started".
+ * A decision's status in words. With no summary (a queue view from a cambium that does not write one) the status is
+ * unknown, not "not started".
  *
  * @param {DecideSummary | null | undefined} d @returns {DecideStatus}
  */

@@ -1,38 +1,37 @@
 // @ts-check
-/** canopy reads cambium's queue view (snapshot.mjs) and queries GitHub only when it cannot. */
+/** canopy reads cambium's queue view (snapshot.mjs) for the queues and the reading pane, and never GitHub. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { cachedIssues, cachedQueues } from '../src/github.mjs'
-import { bannersOf } from '../src/health-view.mjs'
-import { group } from '../src/queues.mjs'
+import { bannersOf, healthOf, headerOf } from '../src/health-view.mjs'
 import { buildState } from '../src/server.mjs'
-import { readQueuesFile, snapshotQueues } from '../src/snapshot.mjs'
+import { cambiumQueues, readQueuesFile } from '../src/snapshot.mjs'
+import { group } from './board.mjs'
 import { graphqlAnswer, heartbeat, iso, T0 } from './fixtures.mjs'
 
 const REPO = 'oakgreencc/monorepo'
 
-/** A GitHub client that counts its QUEUES_QUERY and ISSUE_QUERY calls. */
-function fakeClient() {
-  const calls = { queues: /** @type {string[]} */ ([]), issue: /** @type {string[]} */ ([]) }
-  /** @type {import('../src/github.mjs').GithubClient} */
-  const client = {
-    async queues(slug) {
-      calls.queues.push(slug)
-      return group(graphqlAnswer(), slug)
-    },
-    async issue(slug, number) {
-      calls.issue.push(`${slug}#${number}`)
-      return /** @type {any} */ ({ repo: slug, number, title: 't' })
-    },
-  }
-  return { client, calls }
-}
+/** An issue detail as cambium's queue-view.mjs `detailOf` writes it. @param {string} slug @param {number} number */
+const detail = (slug, number) => ({
+  repo: slug,
+  number,
+  title: `Issue ${number}`,
+  url: `https://github.com/${slug}/issues/${number}`,
+  state: 'OPEN',
+  author: 'ann',
+  body: `Body ${number}`,
+  createdAt: iso(T0 - 3_600_000),
+  updatedAt: iso(T0 - 60_000),
+  labels: ['q:human'],
+  status: { author: 'cambium[bot]', body: 'state', createdAt: iso(T0 - 3_600_000), updatedAt: null, url: 'u#1' },
+  comments: [{ author: 'bob', body: 'hi', createdAt: iso(T0 - 120_000), updatedAt: null, url: 'u#2' }],
+  earlier: 3,
+})
 
 /** The file cambium writes, as cambium's queue-view.mjs builds it: here, the fixture's board for {@link REPO}. */
-function queuesFile(writtenAt = T0, slugs = [REPO]) {
+function queuesFile(writtenAt = T0, slugs = [REPO], extra = {}) {
   return {
     version: 1,
     writtenAt: iso(writtenAt),
@@ -43,6 +42,8 @@ function queuesFile(writtenAt = T0, slugs = [REPO]) {
       error: null,
       fetchedAt: iso(writtenAt),
       ...group(graphqlAnswer(), slug),
+      details: [detail(slug, 4)],
+      ...extra,
     })),
   }
 }
@@ -54,9 +55,7 @@ function write(/** @type {unknown} */ body) {
 }
 
 function setup(/** @type {string} */ path, now = T0) {
-  const { client, calls } = fakeClient()
-  const github = cachedQueues({ client, now: () => now })
-  const queues = snapshotQueues({ path, github, now: () => now })
+  const queues = cambiumQueues({ path, now: () => now })
   const state = () =>
     buildState({
       statePath: write(heartbeat({ tick: { n: 1, finishedAt: iso(now) } })),
@@ -64,57 +63,60 @@ function setup(/** @type {string} */ path, now = T0) {
       queues,
       now: () => now,
     })
-  return { calls, queues, state }
+  return { queues, state }
 }
 
-test('cambium running: rendering and refreshing the queues makes no QUEUES_QUERY call', async () => {
-  const path = write(queuesFile(T0))
-  const { calls, state } = setup(path, T0 + 20_000)
-  for (let i = 0; i < 3; i++) {
-    const s = await state()
-    assert.equal(s.github.source, 'cambium')
-    assert.equal(s.github.fallback, null)
-    assert.equal(s.github.columns.human[0].why, 'budget')
-    assert.deepEqual(
-      s.github.prs.map((/** @type {any} */ p) => p.number),
-      [20, 22],
-    )
-    assert.deepEqual(
-      s.github.stranded.map((/** @type {any} */ x) => [x.number, x.pr.number]),
-      [[7, 30]],
-    )
-    assert.equal(s.github.fetchedAt, iso(T0))
-  }
-  assert.deepEqual(calls.queues, [], 'no GraphQL for the queues')
-})
-
-test('file missing: canopy queries GitHub and the page says it fell back', async () => {
-  const { calls, state } = setup(write(undefined))
+test('cambium running: the queues come from its view, with its read time', async () => {
+  const { state } = setup(write(queuesFile(T0)), T0 + 20_000)
   const s = await state()
-  assert.deepEqual(calls.queues, [REPO])
-  assert.equal(s.github.source, 'github')
-  assert.match(String(s.github.fallback), /no queue view at .*queues\.json.*Reading the queues from GitHub instead/)
+  assert.equal(s.github.source, 'cambium')
+  assert.equal(s.github.problem, null)
   assert.equal(s.github.columns.human[0].why, 'budget')
-  // The page puts `github.fallback` in a banner.
   assert.deepEqual(
-    bannersOf(s, T0).find((b) => b.fallback),
-    { tone: 'warn', lead: 'Queues read from GitHub: ', parts: [s.github.fallback], fallback: true },
+    s.github.prs.map((/** @type {any} */ p) => p.number),
+    [20, 22],
   )
+  assert.deepEqual(
+    s.github.stranded.map((/** @type {any} */ x) => [x.number, x.pr.number]),
+    [[7, 30]],
+  )
+  assert.equal(s.github.fetchedAt, iso(T0))
+  assert.equal('details' in s.github, false, 'the issue details stay out of /api/state')
+  assert.equal(headerOf(s, T0 + 20_000).read, 'queues read by cambium 20s ago')
 })
 
-test('file older than three ticks (cambium down): canopy queries GitHub and says why', async () => {
+test('file missing: no board, and a banner saying why; nothing read elsewhere', async () => {
+  const { state } = setup(write(undefined))
+  const s = await state()
+  assert.equal(s.github.source, 'cambium')
+  assert.match(String(s.github.problem), /no queue view at .*queues\.json: cambium has not written one/)
+  assert.equal(s.github.columns.human.length, 0)
+  assert.equal(s.github.fetchedAt, null)
+  const banners = bannersOf(s, T0)
+  assert.deepEqual(
+    banners.find((b) => b.queues),
+    { tone: 'warn', lead: "cambium's queue view: ", parts: [s.github.problem], queues: true },
+  )
+  assert.equal(
+    banners.filter((b) => /GitHub read failed/.test(String(b.lead))).length,
+    0,
+    'one banner, not one per repo',
+  )
+  assert.equal(headerOf(s, T0).read, 'cambium has not read the queues yet')
+})
+
+test('file older than three ticks (cambium down): still shown, saying how old', async () => {
   const path = write(queuesFile(T0))
-  const fresh = setup(path, T0 + 90_000)
-  await fresh.state()
-  assert.deepEqual(fresh.calls.queues, [], 'three ticks old is still fresh')
-  const stale = setup(path, T0 + 91_000)
-  const s = await stale.state()
-  assert.deepEqual(stale.calls.queues, [REPO])
-  assert.equal(s.github.source, 'github')
-  assert.match(String(s.github.fallback), /91s old, past the 3 ticks of 30s allowed/)
+  const fresh = await setup(path, T0 + 90_000).state()
+  assert.equal(fresh.github.problem, null, 'three ticks old is still fresh')
+  const s = await setup(path, T0 + 91_000).state()
+  assert.match(String(s.github.problem), /91s old, past the 3 ticks of 30s allowed/)
+  assert.equal(s.github.columns.human[0].why, 'budget', 'the old board is still shown')
+  assert.match(headerOf(s, T0 + 91_000).read, /^queues read by cambium \S.* ago$/)
+  assert.ok(bannersOf(s, T0 + 91_000).some((b) => b.queues))
 })
 
-test('unreadable or another version: falls back, saying which', async () => {
+test('unreadable or another version: says which', async () => {
   const bad = join(mkdtempSync(join(tmpdir(), 'canopy-queues-')), 'queues.json')
   writeFileSync(bad, '{nope')
   const r1 = await readQueuesFile(bad, { now: T0 })
@@ -125,39 +127,62 @@ test('unreadable or another version: falls back, saying which', async () => {
   assert.match(/** @type {any} */ (r2).reason, /version 2, canopy reads 1/)
 })
 
-test('a repo the file does not list is read from GitHub; the rest stay from the file', async () => {
-  const path = write(queuesFile(T0, ['a/b']))
-  const { client, calls } = fakeClient()
-  const queues = snapshotQueues({ path, github: cachedQueues({ client, now: () => T0 }), now: () => T0 })
+test('a repo the file does not list has no board, and the problem names it', async () => {
+  const queues = cambiumQueues({ path: write(queuesFile(T0, ['a/b'])), now: () => T0 })
   const v = await queues.get(['a/b', REPO])
-  assert.deepEqual(calls.queues, [REPO])
-  assert.equal(v.source, 'mixed')
-  assert.match(String(v.fallback), /does not list oakgreencc\/monorepo/)
+  assert.equal(v.source, 'cambium')
+  assert.match(String(v.problem), /does not list oakgreencc\/monorepo/)
   assert.deepEqual(
-    v.repos.map((r) => r.slug),
-    ['a/b', REPO],
+    v.repos.map((r) => [r.slug, r.ok]),
+    [
+      ['a/b', true],
+      [REPO, false],
+    ],
   )
   assert.deepEqual(
     v.prs.map((p) => [p.repo, p.number]),
     [
       ['a/b', 20],
       ['a/b', 22],
-      [REPO, 20],
-      [REPO, 22],
     ],
   )
+  const s = { now: iso(T0), heartbeat: { status: 'ok', stale: false, data: null }, github: v }
+  assert.equal(bannersOf(s, T0).filter((b) => /GitHub read failed/.test(String(b.lead))).length, 0)
 })
 
-test('the issue pane still reads GitHub, through the cache: one ISSUE_QUERY per issue per TTL', async () => {
-  const { client, calls } = fakeClient()
-  let now = T0
-  const issues = cachedIssues({ client, now: () => now })
-  await issues.get(REPO, 5)
-  await issues.get(REPO, 5)
-  assert.deepEqual(calls.issue, [`${REPO}#5`])
-  now += 60_000
-  await issues.get(REPO, 5)
-  assert.equal(calls.issue.length, 2)
+test("the reading pane's issue: body and thread from cambium's view, with its read time", async () => {
+  const queues = cambiumQueues({ path: write(queuesFile(T0)), now: () => T0 + 10_000 })
+  const r = await queues.issue(REPO, 4)
+  assert.equal(r.fetchedAt, iso(T0))
+  assert.equal(r.error, null)
+  assert.equal(r.issue?.body, 'Body 4')
+  assert.equal(r.issue?.status?.body, 'state')
+  assert.deepEqual(
+    r.issue?.comments.map((c) => c.body),
+    ['hi'],
+  )
+  assert.equal(r.issue?.earlier, 3)
+  assert.deepEqual(await queues.issue(REPO, 5), { issue: null, fetchedAt: null, error: null }, 'not on the board')
+  assert.equal((await queues.issue('x/y', 4)).issue, null, 'not a repo in the view')
+})
+
+test("the reading pane's issue: a failed or old read of cambium's says so beside the last copy", async () => {
+  const failed = cambiumQueues({
+    path: write(queuesFile(T0, [REPO], { ok: false, error: 'graft: 502' })),
+    now: () => T0,
+  })
+  const f = await failed.issue(REPO, 4)
+  assert.equal(f.issue?.number, 4)
+  assert.match(String(f.error), /cambium's last read of oakgreencc\/monorepo failed: graft: 502/)
+  const old = cambiumQueues({ path: write(queuesFile(T0)), now: () => T0 + 120_000 })
+  assert.match(String((await old.issue(REPO, 4)).error), /120s old/)
+  await assert.rejects(cambiumQueues({ path: write(undefined) }).issue(REPO, 4), /no queue view/)
+})
+
+test('healthOf: no queue view at all is a warning, not a GitHub failure per repo', async () => {
+  const s = await setup(write(undefined)).state()
+  s.heartbeat = { status: 'ok', stale: false, data: { ...heartbeat(), steps: [], workers: [], events: [], repos: [] } }
+  assert.deepEqual(healthOf(s), ['warn', 'no queue view from cambium'])
 })
 
 test('resolveSettings: --queues, then config paths.queues, then <paths.home>/queues.json', async () => {

@@ -127,15 +127,22 @@ test('paneParts: the parts the pane shows, from the item and its read', () => {
     { kind: 'comments', count: 'latest 2 of 5', earlier: '3 earlier comments on GitHub' },
   ])
   assert.deepEqual(paneParts(budget, null, { data: null, error: 'boom', loading: false }, 10, T0), [
-    { kind: 'error', lead: "Couldn't read this issue from GitHub: ", error: 'boom', shown: '. ' },
+    { kind: 'error', lead: "Couldn't read this issue from cambium: ", error: 'boom', shown: '. ' },
   ])
   assert.deepEqual(paneParts(budget, null, { data, error: 'boom', fetchedAt: iso(T0 - 60_000) }, 10, T0)[0], {
     kind: 'error',
     lead: "Couldn't refresh this issue: ",
     error: 'boom',
-    shown: '. Showing what canopy read 60s ago. ',
+    shown: '. Showing what cambium read 60s ago. ',
   })
-  assert.equal(paneParts(budget, null, { data, stale: 'rate limited', fetchedAt: iso(T0) }, 10, T0)[0].kind, 'stale')
+  assert.deepEqual(
+    paneParts(budget, null, { data, stale: 'cambium is down.', fetchedAt: iso(T0 - 120_000) }, 10, T0)[0],
+    {
+      kind: 'stale',
+      error: 'cambium is down.',
+      shown: ' Read 2m ago.',
+    },
+  )
   assert.deepEqual(kinds(null, { data: null, loading: true }, /** @type {any} */ ({ number: 3 })), ['gone', 'reading'])
 })
 
@@ -146,6 +153,9 @@ test('paneHead: why it is here, who opened it, when it moved, and a stranded iss
   assert.deepEqual(m.opened, { author: 'ann', ago: '60s ago', at: iso(T0 - 60_000) })
   assert.equal(m.moved?.text.startsWith('PR closed '), true)
   assert.deepEqual(m.pr, { url: 'https://github.com/oakgreencc/monorepo/pull/30', text: '#30', branch: 'agent/8' })
+  assert.equal(m.read, null, 'no read time given')
+  const read = paneHead(gh.stranded[0], { author: 'ann' }, T0, iso(T0 - 30_000)).read
+  assert.equal(read?.text, 'read by cambium 30s ago')
   const left = paneHead(null, null, T0)
   assert.deepEqual(
     [left.why, left.lens, left.opened, left.moved, left.pr],

@@ -22,13 +22,13 @@ Success is a glance that answers "is it healthy, does anything need me, is work 
 
 ## Positioning
 
-The only view that joins cambium's local heartbeat file with the GitHub queue labels cambium writes. It holds no credentials (GitHub is read, and its five inbox actions written, through `graft`), binds loopback only, and imports nothing of cambium's: the heartbeat's documented `version: 1` shape is the whole contract.
+The only view that joins cambium's local heartbeat file with the GitHub queue labels cambium writes. It holds no credentials (its five inbox actions are written through `graft`; it reads no GitHub itself), binds loopback only, and imports nothing of cambium's: the heartbeat's documented `version: 1` shape is the whole contract.
 
 ## Operating Context
 
-- Started with `canopy`, served at `http://127.0.0.1:4317/`; the page polls `/api/state` every 5 s, GitHub answers are cached ≥ 15 s per repo.
+- Started with `canopy`, served at `http://127.0.0.1:4317/`; the page polls `/api/state` every 5 s; the queues and issues come from cambium's queue view, never from GitHub directly.
 - Heartbeat states the page must express: `ok`, `missing`, `unreadable`, `unknown-version`, and `stale` (last tick older than 3 × `tickSeconds`).
-- Per-repo GitHub fetches can fail independently; a failed refresh keeps the last good answer next to its error.
+- cambium's per-repo reads can fail independently; a failed read keeps the last good board next to its error.
 - Multiple repos may be watched at once (`--repo`, repeatable).
 - Vocabulary is cambium's: queue labels `q:intake`, `q:task`, `running`, `q:human`, `q:promote`; annotations `why:*`, `priority:*`; branches `agent/*`.
 

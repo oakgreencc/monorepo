@@ -186,7 +186,6 @@ export function viewState() {
   return {
     now: iso(T0),
     pollMs: 5000,
-    cacheMs: 30_000,
     notes: ['a note'],
     heartbeat: {
       status: 'ok',

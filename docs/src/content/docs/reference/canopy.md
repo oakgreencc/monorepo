@@ -6,9 +6,9 @@ sidebar:
   order: 6
 ---
 
-canopy is a local page over cambium's heartbeat, the GitHub queues, cambium's traces and mycelium's intake sources. It holds no credentials. It reads freely and writes only through five [inbox actions](#actions).
+canopy is a local page over cambium's heartbeat and queues, cambium's traces and mycelium's intake sources. It holds no credentials. It reads freely and writes only through five [inbox actions](#actions).
 
-Package: `@oakgreencc/canopy`. Node ≥ 22, no runtime dependencies. GitHub is read through `graft graphql`; `graft` must be on `PATH`. While cambium runs, the queues come from its [queue view](#queue-view) instead.
+Package: `@oakgreencc/canopy`. Node ≥ 22. canopy makes no GitHub reads of its own: the queues and the issues in the Inbox come from cambium's [queue view](#queue-view). The inbox actions go through `graft`, which must be on `PATH`.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Package: `@oakgreencc/canopy`. Node ≥ 22, no runtime dependencies. GitHub is r
 
 ## Flags
 
-Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `cache`, `graft`, `deeplink`). The section may also set `login`, your GitHub login for the replies canopy posts. A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section.
+Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `graft`, `deeplink`). The section may also set `login`, your GitHub login for the replies canopy posts. A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section.
 
 The repositories are the entries of `forest.json`'s `projects` map, with or without a `canopy` subsection. A project whose subsection says `"canopy": { "hidden": true }` is left off the page.
 
@@ -36,8 +36,7 @@ canopy exits 2 and names `oakgreen config migrate` when `forest.json` still list
 | `--intake <file>`     | `$MYCELIUM_STATUS`, else mycelium's `status`, else `~/.oakgreen/mycelium/status.json`                    |
 | `--config <file>`     | `forest.json`: `$OAKGREEN_FOREST_CONFIG_PATH`, else `~/.oakgreen/forest.json`                    |
 | `--repo <owner/name>` | Repeatable. Else every project not hidden, else the heartbeat's repos.                       |
-| `--cache <seconds>`   | `60`; minimum `15`. Applies to GitHub reads only.                                               |
-| `--graft <cmd>`       | `graft`                                                                                         |
+| `--graft <cmd>`       | `graft`. Used for the inbox actions only.                                                       |
 | `--deeplink <url>`    | None. URL behind each command's **Open** button: `{command}` becomes the URL-encoded command, else it is appended. Unset or `''` hides **Open**. |
 
 ## Views
@@ -156,21 +155,21 @@ Only for a loopback `Host` (or the `--host` given). Every endpoint is `GET`/`HEA
 | Endpoint                                           | Returns                                                                                                                                                                                |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /`                                            | One self-contained HTML page; polls `/api/state` every 5 s.                                                                                                                            |
-| `GET /api/state`                                   | `{ now, pollMs, cacheMs, notes, heartbeat, github, traces, intake, cost, census }`                                                                                                     |
+| `GET /api/state`                                   | `{ now, pollMs, notes, heartbeat, github, traces, intake, cost, census }`                                                                                                              |
 | `GET /api/history?hours=<1-168>`                   | canopy's own timeline: `{ since, recordingSince, samples, ticks, events, asked, merged, workers }`. Default 24 hours. |
 | `GET /api/session`                                 | `{ token, login }`: the token actions must carry, new at each start, and your GitHub login.                       |
 | `POST /api/action`                                 | One [inbox action](#actions). `{ ok, message, at }`, or `{ ok: false, error }` with a 4xx or 5xx status.           |
 | `GET /api/traces`                                  | Trace file fields plus `traces`: the newest 200 runs.                                                                                                                                  |
 | `GET /api/traces/<trace id>`                       | `{ summary, spans }`, spans in tree order with `depth`. 404 for an unknown id.                                                                                                         |
 | `GET /api/traces/<trace id>/sessions/<session id>` | One worker's session log: prompt, thinking, text and tool calls with results. Read from cambium's worker logs, else Claude Code's transcript. 404 unless the trace names that session. |
-| `GET /api/issue/<owner>/<name>/<n>`                | `{ issue, fetchedAt, error }` for an issue in a watched repository. 404 otherwise.                                                                                                     |
+| `GET /api/issue/<owner>/<name>/<n>`                | `{ issue, fetchedAt, error }` from cambium's queue view: `fetchedAt` is when cambium read it, `error` why that copy may be old. 404 for an issue the view does not hold or an unwatched repository. |
 
 ### `/api/state` fields
 
 | Field       | Shape                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `heartbeat` | `{ status, path, message, stale, ageMs, staleAfterMs, data }`. `status`: `ok`, `missing`, `unreadable`, `unknown-version`. `stale` after 3 × `tickSeconds`.                                                                                                                                                                                                                                                                                                                     |
-| `github`    | `{ repos, columns: { intake, waiting, task, running, human, promote }, prs, stranded, flagged, fetchedAt, cached, source, fallback }`. `source`: `cambium`, `github` or `mixed`. `fallback`: why canopy read GitHub itself, or `null`. A `human` item with a session brief carries `brief: { path, command }`. Each column and stranded item has `cost`: `{ usd, triage, task, rescue, runs, flagged }`, or `null`. `flagged`: session candidates not in `q:human` or stranded. |
+| `github`    | `{ repos, columns: { intake, waiting, task, running, human, promote }, prs, stranded, flagged, fetchedAt, cached, source, problem }`. `source`: `cambium`. `fetchedAt`: the oldest time cambium read a repository. `problem`: why the queue view is missing or old, or `null`. A `human` item with a session brief carries `brief: { path, command }`. Each column and stranded item has `cost`: `{ usd, triage, task, rescue, runs, flagged }`, or `null`. `flagged`: session candidates not in `q:human` or stranded. |
 | `traces`    | `{ status, path, message, files, malformed, total, errored, byIssue, progress, recent, flow }`. `status`: `ok`, `missing`, `unreadable`.                                                                                                                                                                                                                                                                                                                                        |
 | `intake`    | `{ status, path, message, running, data, activity }`. `status`: `ok`, `missing`, `unreadable`, `unknown-version`. `data.repos` lists the projects; `data.sources[]` is every project's sources, each with `project` and `state` added; `data.notify` joins the projects' notifiers. `activity`: `{ bySource: { <source>: { day, week, lastAt } }, recent }`, or `null` without traces.                                                                                                                                                                                                  |
 | `census`    | `{ verdict, needsYou, working, ready, parked, review, release, ci, github, tracing, spend }`: the counts every tab uses. `verdict`: `{ tone, text, detail }`, `tone` one of `down`, `warn`, `working`, `waiting`, `idle`. |
@@ -184,8 +183,8 @@ Only for a loopback `Host` (or the `--host` given). Every endpoint is `GET`/`HEA
 | Traces         | The local collector's OTLP/JSON file and rotated backups (`traces-<time>.jsonl`), newest first, while they fit in 64 MB. A file is parsed once per size and mtime; when the live file only grew, only the new bytes are.                               |
 | Intake         | mycelium's status file, schema `version: 2`. Any other version is reported, not parsed.                                                                                               |
 | Session briefs | `<paths.home>/briefs/` from cambium's section, else `~/.oakgreen/cambium/briefs/`. Checked for each `q:human` item on every `/api/state`.                                                     |
-| Queues         | cambium's [queue view](#queue-view). Else GitHub labels, through `graft graphql`, each repository's answer cached for `--cache` seconds, then served while a refresh runs behind it; a failed refresh keeps the last good answer. |
-| Issue pane     | GitHub, through `graft graphql`, cached per issue for `--cache` seconds.                                                                                                              |
+| Queues         | cambium's [queue view](#queue-view), re-read on each `/api/state`.                                                                                                                    |
+| Issue pane     | cambium's [queue view](#queue-view): each issue on the board, with its body, cambium's status comment and the newest 10 other comments.                                              |
 | History        | `~/.oakgreen/canopy/history.jsonl`, written by canopy itself: 7 days of samples, ticks, events and actions.                                                                           |
 
 ## Actions
@@ -204,12 +203,14 @@ Your login is the `canopy` section's `login`, else `$GITHUB_USER`, else the firs
 
 ## Queue view
 
-cambium writes its board to [`queues.json`](/reference/cambium/heartbeat/#queue-view-queuesjson) every tick. canopy re-reads it on each `/api/state` and makes no GitHub call for the queues while it is fresh.
+cambium writes its board to [`queues.json`](/reference/cambium/heartbeat/#queue-view-queuesjson) every tick, with the body and thread of each issue on it. It is canopy's only source for the queues, the Inbox and its reading pane. canopy never queries GitHub for them.
 
-canopy queries GitHub for a repository when the file:
+The header shows "queues read by cambium" and how long ago. The reading pane shows "read by cambium" and how long ago for the issue on screen.
 
-- is missing, unreadable or another `version`;
-- is more than 3 × its `tickSeconds` old (90 s at the default 30 s tick), i.e. cambium is down;
-- does not list that repository.
+A **cambium's queue view** banner says why when the file:
 
-The page then shows a **Queues read from GitHub** banner saying which, and the header shows "GitHub read" instead of "queues read by cambium".
+- is missing, unreadable or another `version`: no board is shown;
+- is more than 3 × its `tickSeconds` old (90 s at the default 30 s tick), i.e. cambium is down: the last board is shown, with its age;
+- does not list a repository: that repository has no board.
+
+An issue the view does not hold (one off the board, such as a stranded issue cambium has not read) has no reading pane; open it on GitHub.

@@ -24,8 +24,7 @@ export const COST_DAYS_SHOWN = 7
  * @typedef {{
  *   statePath: string,
  *   repos: string[],
- *   queues: { get(slugs: string[]): Promise<import('./queues.mjs').QueueView & { source?: string, fallback?: string | null }>, ttlMs?: number,
- *     invalidate?: (slug: string) => void },
+ *   queues: { get(slugs: string[]): Promise<import('./queues.mjs').QueueView & { source?: string, problem?: string | null }> },
  *   readHeartbeat?: (path: string) => Promise<import('./heartbeat.mjs').Heartbeat>,
  *   intakePath?: string,
  *   readIntake?: (path: string, o: { now: number }) => Promise<import('./intake.mjs').IntakeStatus>,
@@ -34,8 +33,7 @@ export const COST_DAYS_SHOWN = 7
  *   notes?: string[],
  *   traces?: import('./traces.mjs').TraceStore,
  *   sessions?: import('./sessions.mjs').SessionLogs,
- *   issues?: { get(slug: string, number: number): Promise<import('./github.mjs').IssueRead>,
- *     invalidate?: (slug: string, number: number) => void },
+ *   issues?: { issue(slug: string, number: number): Promise<import('./snapshot.mjs').IssueRead> },
  *   briefs?: Briefs,
  *   deeplink?: string,
  *   history?: import('./history.mjs').HistoryStore,
@@ -43,6 +41,7 @@ export const COST_DAYS_SHOWN = 7
  *   login?: () => Promise<string | null>,
  *   token?: string,
  * }} AppOptions
+ *   `queues`, `issues`: cambium's queue view (snapshot.mjs `cambiumQueues`), canopy's only source for both.
  *   `deeplink`: the URL template for each command's Open link (deeplinkOf); '' shows none.
  *   `history`: canopy's own timeline (history.mjs); each /api/state is recorded into it, and /api/history reads it.
  *   `writer`: the five inbox actions' graft calls (actions.mjs `graftWriter`); without one, /api/action answers 501.
@@ -154,10 +153,10 @@ export async function buildState({
         fetchedAt: null,
         cached: false,
         source: null,
-        fallback: null,
+        problem: null,
       }
   const github = withCosts(read, heartbeat.data)
-  // Copies: the queue answer is cached and shared between requests.
+  // Copies: the queue answer is not ours to change.
   const human = github.columns.human.map((i) => {
     const found = briefs ? briefOf(briefs, i) : null
     const brief = found ? { ...found, link: deeplinkOf(deeplink, found.command) } : null
@@ -170,7 +169,6 @@ export async function buildState({
   const state = {
     now: new Date(now()).toISOString(),
     pollMs: POLL_MS,
-    cacheMs: queues.ttlMs ?? null,
     notes: slugs.length
       ? notes
       : [...notes, 'no repositories to read: pass --repo owner/name or set repos in cambium config'],
@@ -329,20 +327,20 @@ export function createHandler(opts) {
     if (opts.issues && issue) {
       const { issues, readHeartbeat = defaultReadHeartbeat } = opts
       const slug = `${issue[1]}/${issue[2]}`
-      // Only the repos canopy watches: the page is not a general-purpose proxy onto graft.
+      // Only the repos canopy watches, and only what cambium's queue view holds: canopy reads no GitHub itself.
       return json(async () => {
         if (!reposFor(opts.repos, await readHeartbeat(opts.statePath)).includes(slug)) return null
-        const read = await issues.get(slug, Number(issue[3]))
+        const read = await issues.issue(slug, Number(issue[3]))
         return read.issue ? read : null
-      }, `no such issue in a watched repo: ${slug}#${issue[3]}`)
+      }, `no copy of ${slug}#${issue[3]} in a watched repo: cambium's queue view holds the issues on its board`)
     }
     return send(404, 'text/plain; charset=utf-8', 'not found\n')
   }
 }
 
 /**
- * POST /api/action, past the checks: one inbox action through graft; then the repo's cached reads are dropped so the
- * next /api/state shows it, and the action goes into the history.
+ * POST /api/action, past the checks: one inbox action through graft, recorded in the history. The page shows its
+ * effect from cambium's next tick, when the queue view is written again.
  *
  * @param {AppOptions} opts @param {import('node:http').IncomingMessage} req
  * @param {() => Promise<string | null>} loginOf
@@ -387,8 +385,6 @@ async function act(opts, req, loginOf) {
     opts.history?.event({ at, level: 'error', message: `${a.kind} ${a.repo}#${a.number} failed: ${error}` })
     return [502, { ok: false, error }]
   }
-  opts.queues.invalidate?.(a.repo)
-  opts.issues?.invalidate?.(a.repo, a.number)
   opts.history?.event({ at, level: 'action', message, repo: a.repo, issue: a.number })
   return [200, { ok: true, message, at }]
 }

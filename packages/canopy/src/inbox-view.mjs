@@ -20,6 +20,12 @@ export function inboxCalm(gh) {
       queue: false,
     }
   const failed = gh.repos.filter((/** @type {any} */ r) => !r.ok).map((/** @type {any} */ r) => r.slug)
+  if (gh.problem && !gh.repos.some((/** @type {any} */ r) => r.fetchedAt))
+    return {
+      title: 'The inbox may be incomplete.',
+      text: 'No queue view from cambium; see the banner above.',
+      queue: false,
+    }
   if (failed.length)
     return {
       title: 'The inbox may be incomplete.',
@@ -171,12 +177,17 @@ export function inboxFigures(st, multi, now) {
 }
 
 /**
- * The reading pane's head: why the item is here (or that it left), who opened it and when it last moved.
+ * The reading pane's head: why the item is here (or that it left), who opened it, when it last moved, and how old
+ * cambium's copy of it is.
  * @param {any} sel the selected item, or null when it has left the inbox @param {any} data the issue as read, or null
- * @param {number} now
+ * @param {number} now @param {string | null} [fetchedAt] when cambium read the issue
  */
-export function paneHead(sel, data, now) {
+export function paneHead(sel, data, now, fetchedAt) {
   return {
+    read:
+      data && fetchedAt
+        ? { text: 'read by cambium ' + ago(fetchedAt, now), title: "From cambium's queue view, read " + fetchedAt }
+        : null,
     why: sel ? whyOf(sel) : ['why', 'left the inbox'],
     lens: sel ? lensOf(sel) : null,
     opened:
@@ -228,15 +239,14 @@ export function paneParts(sel, gone, d, flagUsd, now) {
   if (d && d.error)
     out.push({
       kind: 'error',
-      lead: data ? "Couldn't refresh this issue: " : "Couldn't read this issue from GitHub: ",
+      lead: data ? "Couldn't refresh this issue: " : "Couldn't read this issue from cambium: ",
       error: d.error,
-      shown: data ? '. Showing what canopy read ' + ago(d.fetchedAt, now) + '. ' : '. ',
+      shown: data ? '. Showing what cambium read ' + ago(d.fetchedAt, now) + '. ' : '. ',
     })
-  else if (d && d.stale)
-    out.push({ kind: 'stale', error: d.stale, shown: '. Showing what it returned ' + ago(d.fetchedAt, now) + '.' })
+  else if (d && d.stale) out.push({ kind: 'stale', error: d.stale, shown: ' Read ' + ago(d.fetchedAt, now) + '.' })
   if (!data) {
     if (!d || d.loading || !d.error)
-      out.push({ kind: 'reading', text: 'Reading #' + (base ? base.number : '') + ' from GitHub…' })
+      out.push({ kind: 'reading', text: 'Reading #' + (base ? base.number : '') + ' from cambium…' })
     return out
   }
   if (data.status) out.push({ kind: 'status' })
