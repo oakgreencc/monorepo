@@ -1,0 +1,35 @@
+{
+  "name": "@oakgreencc/release-guard",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Refuses history in which a published package's shipped files changed with no feat, fix or perf commit to release them.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "bin": {
+    "release-guard": "./bin/release-guard.mjs"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "test": "node --test 'test/*.test.mjs'"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "nx": {
+    "name": "release-guard",
+    "implicitDependencies": [
+      "graft",
+      "canker",
+      "deadwood",
+      "cambium",
+      "mycelium",
+      "canopy",
+      "oakgreen"
+    ],
+    "targets": {
+      "test": {
+        "cache": false
+      }
+    }
+  }
+}
