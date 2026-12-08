@@ -565,10 +565,13 @@ section{border-radius:12px}
 .subnav .tab{border:1px solid var(--line);background:var(--panel)}.subnav .tab[aria-selected=true]{background:var(--strong);color:var(--bg);border-color:var(--strong)}
 .subnav .tab .count{background:var(--chip)}
 /* Board: the inbox as rows of acuity edge, item, waiting clock and its one next action, beside the selected item. */
-.ib{display:grid;grid-template-columns:minmax(380px,46%) minmax(0,1fr);height:100%;gap:0}
-.ib-side{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
+/* Both columns fill #main and scroll on their own: #main is overflow:hidden, so anything taller than it would be
+   scrolled out of reach by a focus() and could not be scrolled back. */
+.ib{display:grid;grid-template-columns:minmax(380px,46%) minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:stretch;height:100%;gap:0}
+.ib-side{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
+.ib-side>*,.ib-list>*{flex:none}
 .ib-list{display:contents}
-.ib-list>ul{overflow:auto;min-height:0;scrollbar-width:thin}
+.ib-list>ul,.ib-list>.calm{flex:1 1 0;overflow:auto;min-height:0;scrollbar-width:thin}
 .ib-list.attn,.ib-side section{border:0;border-radius:0;padding:0;background:none}
 .ib-tools{padding:8px 14px}
 .ib-group{border-top:0;border-bottom:1px solid var(--line);background:var(--bg);color:var(--label);font-weight:600;padding:7px 16px 5px;position:sticky;top:0;z-index:1}
