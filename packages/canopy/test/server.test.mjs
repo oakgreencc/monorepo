@@ -241,7 +241,7 @@ test('session briefs: a q:human item with a brief carries the copy command; one 
   const [withBrief, without] = s.github.columns.human
   assert.equal(withBrief.brief.path, join(dir, 'oakgreencc__monorepo', 'issue-4.md'))
   assert.equal(withBrief.brief.command, `cd '/src/my repo' && claude "$(cat ${withBrief.brief.path})"`)
-  assert.equal(withBrief.brief.link, deeplinkOf(DEFAULT_DEEPLINK, withBrief.brief.command), 'Ghostty by default')
+  assert.equal(withBrief.brief.link, null, 'no Open link by default')
   assert.equal(without.brief, undefined)
   assert.equal(/** @type {any} */ (answer.columns.human[0]).brief, undefined, 'the cached answer is not touched')
   // The reading pane shows the copy command (and its Open link) only for the item with a brief.
@@ -267,8 +267,8 @@ test('session briefs: a q:human item with a brief carries the copy command; one 
 test('deeplinkOf: {command} becomes the URL-encoded command, else it is appended; empty means none', () => {
   const cmd = `cd '/src/my repo' && claude "x"`
   const enc = encodeURIComponent(cmd)
-  assert.equal(DEFAULT_DEEPLINK, 'ghostty://run?command={command}')
-  assert.equal(deeplinkOf(DEFAULT_DEEPLINK, cmd), `ghostty://run?command=${enc}`)
+  assert.equal(DEFAULT_DEEPLINK, '')
+  assert.equal(deeplinkOf('term://run?command={command}', cmd), `term://run?command=${enc}`)
   assert.equal(deeplinkOf('term://x?a={command}&b={command}', 'a b'), 'term://x?a=a%20b&b=a%20b')
   assert.equal(deeplinkOf('term://run?cmd=', 'a&b'), 'term://run?cmd=a%26b')
   assert.equal(deeplinkOf('', cmd), null)

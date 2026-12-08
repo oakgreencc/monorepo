@@ -60,7 +60,7 @@ The **Traces** tab shows cambium's OpenTelemetry spans (see cambium's README, [T
 - **Stranded.** An open issue with no queue label whose `agent/*` PR was closed unmerged (and no open agent PR closes it) has left the Release Queue and cambium won't pick it up again. The Inbox lists it under **PR closed, issue stranded** with the closed PR; it counts toward the inbox badge. Read from the 50 most recently updated closed PRs per repo.
 - **Cost.** From the heartbeat's `repos[].cost` (cambium's README, [State on GitHub](../cambium/README.md#state-on-github)): Inbox rows, the reading pane and Queue cards show what the issue has cost so far (per phase on hover; red once flagged), and the Queue band has a figure of the last 7 UTC days' spend, stacked by phase. An issue whose task spend is over cambium's `costFlagUsd` with no merged PR is a **session candidate**: tagged `flag:cost` ("over budget" under **Flag**), listed in the Inbox even outside `q:human`, grouped under **Needs a session** (unless it awaits an approval), and its reading pane says so.
 - **Links.** Inbox and Queue items and the Workers table link to the newest trace for their issue.
-- **Interactive session.** A `q:human` item cambium wrote a session brief for (`<paths.home>/briefs/<owner>__<name>/issue-<n>.md`, `<path>` being the project's `path` in forest.json; see cambium's README, [Session briefs](../cambium/README.md#session-briefs)) shows the command `cd <path> && claude "$(cat <brief>)"` in the reading pane with a **Copy** button and an **Open** button (the `--deeplink` URL with the command filled in). The server checks for the file on each `/api/state` and adds `brief: { path, command, link }` to the item; items without one show nothing. For an `ask:decide` item (or one with a `decide` summary) it adds `decideCommand` and its `decideLink`, the `/oakgreen:decide` command the pane's **Decision** part shows (see [Inbox](#inbox)).
+- **Interactive session.** A `q:human` item cambium wrote a session brief for (`<paths.home>/briefs/<owner>__<name>/issue-<n>.md`, `<path>` being the project's `path` in forest.json; see cambium's README, [Session briefs](../cambium/README.md#session-briefs)) shows the command `cd <path> && claude "$(cat <brief>)"` in the reading pane with a **Copy** button and, when `--deeplink` is set, an **Open** button (that URL with the command filled in). The server checks for the file on each `/api/state` and adds `brief: { path, command, link }` to the item; items without one show nothing. For an `ask:decide` item (or one with a `decide` summary) it adds `decideCommand` and its `decideLink`, the `/oakgreen:decide` command the pane's **Decision** part shows (see [Inbox](#inbox)).
 
 Nothing is traced until cambium runs with `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at that collector; until then the tab says so. A file is parsed once per size and mtime; when the live file only grew, just the new bytes are parsed (a half-written last line waits for the next read). Backups are added newest first while they fit in the 64 MB, never past it.
 
@@ -100,20 +100,20 @@ Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgree
 }
 ```
 
-| Flag                  | Default                                                                                                                                 |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--port <n>`          | `4317`                                                                                                                                  |
-| `--host <addr>`       | `127.0.0.1`. canopy never binds a public address unless told to.                                                                        |
-| `--state <file>`      | cambium's `paths.heartbeat` (or `paths.home`/`state.json`), else `~/.oakgreen/cambium/state.json`                                       |
-| `--queues <file>`     | cambium's `paths.queues` (or `paths.home`/`queues.json`), else `~/.oakgreen/cambium/queues.json`                                        |
-| `--traces <file>`     | `<paths.home>/otel/traces.jsonl` from cambium's section, else `~/.oakgreen/cambium/otel/traces.jsonl`                                   |
-| `--logs <dir>`        | cambium's `paths.logs` (or `paths.home`/`logs`), else `~/.oakgreen/cambium/logs`                                                        |
-| `--intake <file>`     | `$MYCELIUM_STATUS`, else mycelium's `status`, else `~/.oakgreen/mycelium/status.json`                                                   |
-| `--config <file>`     | `forest.json`: `$OAKGREEN_FOREST_CONFIG_PATH`, else `~/.oakgreen/forest.json`                                                           |
-| `--repo <owner/name>` | repeatable; else forest.json's projects (less hidden ones), else the heartbeat's repos                                                  |
-| `--cache <seconds>`   | `60`; minimum `15`; for GitHub reads only                                                                                               |
-| `--graft <cmd>`       | `graft`                                                                                                                                 |
-| `--deeplink <url>`    | `ghostty://run?command={command}`; URL behind **Open**: `{command}` becomes the URL-encoded command, else it is appended; `''` hides it |
+| Flag                  | Default                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--port <n>`          | `4317`                                                                                                              |
+| `--host <addr>`       | `127.0.0.1`. canopy never binds a public address unless told to.                                                    |
+| `--state <file>`      | cambium's `paths.heartbeat` (or `paths.home`/`state.json`), else `~/.oakgreen/cambium/state.json`                   |
+| `--queues <file>`     | cambium's `paths.queues` (or `paths.home`/`queues.json`), else `~/.oakgreen/cambium/queues.json`                    |
+| `--traces <file>`     | `<paths.home>/otel/traces.jsonl` from cambium's section, else `~/.oakgreen/cambium/otel/traces.jsonl`               |
+| `--logs <dir>`        | cambium's `paths.logs` (or `paths.home`/`logs`), else `~/.oakgreen/cambium/logs`                                    |
+| `--intake <file>`     | `$MYCELIUM_STATUS`, else mycelium's `status`, else `~/.oakgreen/mycelium/status.json`                               |
+| `--config <file>`     | `forest.json`: `$OAKGREEN_FOREST_CONFIG_PATH`, else `~/.oakgreen/forest.json`                                       |
+| `--repo <owner/name>` | repeatable; else forest.json's projects (less hidden ones), else the heartbeat's repos                              |
+| `--cache <seconds>`   | `60`; minimum `15`; for GitHub reads only                                                                           |
+| `--graft <cmd>`       | `graft`                                                                                                             |
+| `--deeplink <url>`    | none; URL behind **Open**: `{command}` becomes the URL-encoded command, else it is appended; unset or `''` hides it |
 
 The `canopy` section may also set `login`, your GitHub login, named as the person behind each reply canopy posts for you (see `/api/session` under [What it serves](#what-it-serves)).
 

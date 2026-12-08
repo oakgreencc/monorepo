@@ -56,8 +56,8 @@ export const COST_DAYS_SHOWN = 7
 /** A POSIX shell word: as is when safe, else single-quoted. @param {string} s */
 export const shellWord = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
 
-/** The default Open link: Ghostty, with the command URL-encoded in place of `{command}`. */
-export const DEFAULT_DEEPLINK = 'ghostty://run?command={command}'
+/** The default Open link template: none, so Open shows only once a deeplink is configured. */
+export const DEFAULT_DEEPLINK = ''
 
 /**
  * The link that opens a terminal running `command`: the template with `{command}` replaced by the URL-encoded

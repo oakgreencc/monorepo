@@ -38,7 +38,7 @@ canopy exits 2 and names `oakgreen config migrate` when `forest.json` still list
 | `--repo <owner/name>` | Repeatable. Else every project not hidden, else the heartbeat's repos.                       |
 | `--cache <seconds>`   | `60`; minimum `15`. Applies to GitHub reads only.                                               |
 | `--graft <cmd>`       | `graft`                                                                                         |
-| `--deeplink <url>`    | `ghostty://run?command={command}`. URL behind each command's **Open** button: `{command}` becomes the URL-encoded command, else it is appended. `''` hides **Open**. |
+| `--deeplink <url>`    | None. URL behind each command's **Open** button: `{command}` becomes the URL-encoded command, else it is appended. Unset or `''` hides **Open**. |
 
 ## Views
 
@@ -97,7 +97,7 @@ Approvals are matched before the other groups.
 
 ### Interactive session
 
-A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<name>/issue-<n>.md`, currently `why:budget` only) shows **Interactive session** in the reading pane: the command `cd <repo path> && claude "$(cat <brief>)"` a **Copy** button, and an **Open** button that follows `--deeplink` with the command URL-encoded, to start it in your terminal (Ghostty by default). The repo path is the project's `path` in `forest.json`; without one the command has no `cd`. Items without a brief show nothing.
+A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<name>/issue-<n>.md`, currently `why:budget` only) shows **Interactive session** in the reading pane: the command `cd <repo path> && claude "$(cat <brief>)"` a **Copy** button, and, when `--deeplink` is set, an **Open** button that follows it with the command URL-encoded, to start it in your terminal. The repo path is the project's `path` in `forest.json`; without one the command has no `cd`. Items without a brief show nothing.
 
 ### Queue placement
 

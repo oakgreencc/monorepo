@@ -41,7 +41,7 @@ traces, logs, intake, cache, graft, deeplink); a flag wins. The repos are forest
   --cache <seconds>  how long a GitHub answer is reused, when canopy reads GitHub itself (default ${DEFAULT_TTL_MS / 1000}, minimum ${MIN_TTL_MS / 1000})
   --graft <cmd>      graft binary (default: graft on PATH)
   --deeplink <url>   URL behind each command's Open button; {command} becomes the URL-encoded command, else it is
-                     appended; '' hides Open (default ${DEFAULT_DEEPLINK})
+                     appended; '' (the default) hides Open
 
 Reads freely; writes only through the five inbox actions (answer, done, approve, requeue, close), each one graft
 call, on a loopback POST to /api/action carrying the token from /api/session. Open http://<host>:<port>/ ; the
