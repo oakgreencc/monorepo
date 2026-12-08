@@ -159,6 +159,15 @@ export async function read(deps, ctx) {
       skipped++
       continue
     }
+    const backoff = serverBackoff(deps, repo.slug)
+    if (ctx.now < backoff.until) {
+      ctx.readErrors.set(
+        repo.slug,
+        `GitHub server errors (${backoff.failures} in a row); reads paused until ${iso(backoff.until)}`,
+      )
+      skipped++
+      continue
+    }
     const pause = (/** @type {number} */ at, /** @type {string} */ why) => {
       deps.store.set(pausedKey, String(at))
       deps.log('warn', `${why}; reads paused until ${iso(at)}`, where)
@@ -166,6 +175,7 @@ export async function read(deps, ctx) {
     try {
       const snap = await readRepo(deps, ctx, repo.slug)
       ctx.snaps.set(repo.slug, snap)
+      if (backoff.failures) deps.store.set(BACKOFF_KEY(repo.slug), '')
       // Stop one read short of the wall: the budget left must cover this read and a margin for workers' calls.
       const rl = snap.rateLimit
       const resetAt = Date.parse(rl?.resetAt ?? '')
@@ -178,6 +188,11 @@ export async function read(deps, ctx) {
       if (/RATE_LIMIT|rate limited/.test(msg)) {
         const at = Date.parse(msg.match(/rate limited until (\S+Z)/)?.[1] ?? '')
         pause(at > ctx.now ? at : ctx.now + RATE_LIMIT_FALLBACK_MINUTES * MIN, 'GraphQL rate limited')
+      } else if (serverError(msg)) {
+        const failures = backoff.failures + 1
+        const at = ctx.now + backoffMs(deps.config.tickSeconds * 1000, failures)
+        deps.store.set(BACKOFF_KEY(repo.slug), JSON.stringify({ failures, until: at }))
+        deps.log('warn', `GitHub server error ${failures} in a row; reads paused until ${iso(at)}`, where)
       }
     }
   }
@@ -189,3 +204,37 @@ export async function read(deps, ctx) {
 export const RATE_LIMIT_MARGIN = 5
 /** How long reads pause after a rate-limit error that does not say when the budget resets. */
 export const RATE_LIMIT_FALLBACK_MINUTES = 10
+
+/** How long, at most, a repo's reads pause after GitHub server errors in a row ({@link backoffMs}). */
+export const READ_BACKOFF_MAX_MINUTES = 10
+
+/** The store key of a repo's server-error backoff: `{ failures, until }` as JSON, or '' when its last read worked. */
+const BACKOFF_KEY = (/** @type {string} */ slug) => `read.backoff:${slug}`
+
+/** @param {Deps} deps @param {string} slug @returns {{ failures: number, until: number }} */
+function serverBackoff(deps, slug) {
+  try {
+    const { failures, until } = JSON.parse(deps.store.get(BACKOFF_KEY(slug)) || '{}')
+    if (Number.isInteger(failures) && failures > 0 && Number.isFinite(until)) return { failures, until }
+  } catch {}
+  return { failures: 0, until: 0 }
+}
+
+/**
+ * A read failure that says GitHub (or the way to it) is unwell, not that the request was wrong: a 500, 502, 503
+ * or 504 (graft's `<path>: <status> <body>`, or the edge's HTML page title), or a connection that dropped.
+ * A 4xx, a parse error or anything else is not one.
+ * @param {string} msg
+ */
+export const serverError = (msg) =>
+  /:\s*50[0-4]\b|\b(Bad Gateway|Service Unavailable|Gateway Time-?out|Internal Server Error)\b/i.test(msg) ||
+  /\b(fetch failed|socket hang up|UND_ERR_SOCKET|UND_ERR_CLOSED|ECONNRESET|EPIPE|ETIMEDOUT)\b/.test(msg)
+
+/**
+ * How long reads pause after the `failures`th server error in a row: one tick, doubling each time, up to
+ * {@link READ_BACKOFF_MAX_MINUTES}. Half a tick more, so a tick that starts a little early or late skips as many
+ * ticks as the schedule says (1, 2, 4, …).
+ * @param {number} tickMs @param {number} failures
+ */
+export const backoffMs = (tickMs, failures) =>
+  Math.min(READ_BACKOFF_MAX_MINUTES * MIN, tickMs * 2 ** (failures - 1)) + tickMs / 2

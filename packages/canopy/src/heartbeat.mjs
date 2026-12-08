@@ -89,6 +89,7 @@ function normalize(/** @type {any} */ hb) {
         .filter((w) => w !== null),
       rateLimit: rateLimitOf(r?.rateLimit),
       pausedUntil: pausedUntil(r?.error),
+      pausedFor: pausedFor(r?.error),
       // Absent before cambium kept cost accounts: no issues, no days.
       cost: { issues: arr(r?.cost?.issues), days: arr(r?.cost?.days) },
     })),
@@ -136,13 +137,24 @@ function rateLimitOf(rl) {
 }
 
 /**
- * When a repo's reads resume, if cambium paused them to save the GraphQL budget (tick.mjs `read`); null otherwise.
- * A paused repo is waiting, not failing, and the page says so.
+ * When a repo's reads resume, if cambium paused them (read.mjs `read`): to save the GraphQL budget, or backing off
+ * after GitHub server errors in a row; null otherwise. A paused repo is waiting, not failing, and the page says so.
  * @param {unknown} error
  */
 export function pausedUntil(error) {
-  const m = typeof error === 'string' ? error.match(/^GraphQL budget spent; reads paused until (\S+)/) : null
+  const m = typeof error === 'string' ? error.match(/; reads paused until (\S+)/) : null
   return m && Number.isFinite(Date.parse(m[1])) ? m[1] : null
+}
+
+/**
+ * Why a paused repo ({@link pausedUntil}) waits: `budget` (the GraphQL budget is spent) or `errors` (GitHub
+ * answered with server errors); null when it is not paused.
+ * @param {unknown} error
+ * @returns {'budget' | 'errors' | null}
+ */
+export function pausedFor(error) {
+  if (!pausedUntil(error)) return null
+  return String(error).startsWith('GitHub server errors') ? 'errors' : 'budget'
 }
 
 /**

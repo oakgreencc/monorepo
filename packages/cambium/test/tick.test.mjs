@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../src/store.mjs'
 import { tick } from '../src/tick.mjs'
+import { backoffMs, READ_BACKOFF_MAX_MINUTES, serverError } from '../src/read.mjs'
 import { GRAPHS } from '../src/graph-engine.mjs'
 import { KILL_GRACE_MS } from '../src/workers.mjs'
 import { harness as baseHarness, SLUG, stageOf } from './fakes.mjs'
@@ -351,6 +352,66 @@ scenario('a rate-limit error naming its reset pauses that repo’s reads until t
   h.clock.advance(11 * MIN)
   await tick(h.deps)
   assert.equal(reads(), before + 1, 'past the reset: read again')
+})
+
+scenario('GitHub 5xx reads back off a doubling number of ticks, and a good read resets it', async () => {
+  const h = harness({ issues: [task(21)] })
+  const tickMs = h.deps.config.tickSeconds * 1000
+  const reads = () => h.gh.calls.filter((c) => c.op === 'read').length
+  h.gh.faults.readError = new Error('graft graphql exited 1: /graphql: 502 (HTML page: Unicorn! · GitHub)')
+  /** Ticks every tickSeconds until the next read is attempted: how many were skipped. */
+  const skipsBeforeRead = async () => {
+    const before = reads()
+    let skipped = 0
+    for (;;) {
+      h.clock.advance(tickMs)
+      const state = await tick(h.deps)
+      if (reads() > before) return skipped
+      skipped++
+      assert.equal(state.steps.find((s) => s.name === 'read')?.ok, true, 'a skip is not a failed step')
+      assert.match(
+        String(h.beats.at(-1)?.repos[0].error),
+        /^GitHub server errors \(\d in a row\); reads paused until \S+Z$/,
+      )
+    }
+  }
+  await tick(h.deps)
+  assert.ok(h.events.some((e) => e.level === 'warn' && /server error 1 in a row; reads paused until/.test(e.msg)))
+  assert.equal(await skipsBeforeRead(), 1, 'after the 1st: one tick')
+  assert.equal(await skipsBeforeRead(), 2, 'after the 2nd: two')
+  assert.equal(await skipsBeforeRead(), 4, 'after the 3rd: four')
+  h.gh.faults.readError = null
+  assert.equal(await skipsBeforeRead(), 8, 'after the 4th: eight, then a read that works')
+  assert.equal(await skipsBeforeRead(), 0, 'a good read clears the backoff')
+  h.gh.faults.readError = new Error('graft graphql exited 1: fetch failed (ECONNRESET)')
+  await tick(h.deps)
+  assert.equal(await skipsBeforeRead(), 1, 'counted afresh from one tick')
+})
+
+scenario('a 4xx or a parse error is retried next tick, with no backoff', async () => {
+  for (const msg of [
+    'graft graphql exited 1: /graphql: 401 {"message":"Bad credentials"}',
+    'Unexpected token < in JSON',
+  ]) {
+    const h = harness({ issues: [task(21)] })
+    const reads = () => h.gh.calls.filter((c) => c.op === 'read').length
+    h.gh.faults.readError = new Error(msg)
+    await tick(h.deps)
+    await tick(h.deps)
+    h.clock.advance(h.deps.config.tickSeconds * 1000)
+    const before = reads()
+    await tick(h.deps)
+    assert.equal(reads(), before + 1, msg)
+    assert.doesNotMatch(String(h.beats.at(-1)?.repos[0].error), /paused/)
+  }
+})
+
+scenario('the server-error backoff caps at READ_BACKOFF_MAX_MINUTES', () => {
+  assert.equal(backoffMs(30_000, 1), 45_000)
+  assert.equal(backoffMs(30_000, 3), 135_000)
+  assert.equal(backoffMs(30_000, 30), READ_BACKOFF_MAX_MINUTES * MIN + 15_000)
+  assert.ok(serverError('graft graphql exited 1: /graphql: 503 (HTML page: Service Unavailable)'))
+  assert.ok(!serverError('graft graphql exited 1: /graphql: 404 {"message":"Not Found"}'))
 })
 
 scenario('a snapshot whose budget is nearly spent pauses reads until the reset', async () => {

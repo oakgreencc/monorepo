@@ -87,6 +87,26 @@ test('headerOf: mode, host, the last and next tick, and who read the queues', ()
   )
 })
 
+test('a repo backing off after server errors: a calm banner and a paused row with its end time, budget kept', () => {
+  const s = viewState()
+  const other = s.heartbeat.data.repos[1]
+  Object.assign(other, {
+    error: 'GitHub server errors (2 in a row); reads paused until ' + other.pausedUntil,
+    pausedFor: 'errors',
+    rateLimit: { remaining: 4000, cost: 3, resetAt: null },
+  })
+  const b = bannersOf(s, T0).find((x) => x.lead === 'Reads paused for oakgreencc/other: ')
+  assert.equal(b?.tone, '')
+  assert.match(
+    String(b?.parts[0]),
+    /^GitHub keeps answering with server errors, so cambium backs off and reads again in 12m \(\d\d:\d\d\)\.$/,
+  )
+  const row = repoRows(s.heartbeat.data, T0)[1]
+  assert.equal(row.read.word, 'paused')
+  assert.match(row.read.title, /server errors \(2 in a row\); reads paused until/)
+  assert.equal(row.budget.text, '4,000 left')
+})
+
 test('bannersOf: a paused read is calm, a failed one warns, a red workflow links its run and watch issue', () => {
   const b = bannersOf(viewState(), T0)
   assert.deepEqual(
