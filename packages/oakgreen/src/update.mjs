@@ -257,15 +257,16 @@ export function realUpdater({ exec, spawn, cwd, current, fetch }) {
 }
 
 /**
- * `oakgreen update [--check]`.
+ * `oakgreen update [--check | --auto]`. `--auto` (the autoupdate job's hourly run) prints one line and stops when
+ * everything is current, skipping the version list and doctor; otherwise it is a full update.
  *
- * @param {{ check: boolean }} opts
+ * @param {{ check: boolean, auto?: boolean }} opts
  * @param {{ updater: Updater, services: import('./services.mjs').Ports, platform?: string, out: (s: string) => void,
  *   sleep?: (ms: number) => Promise<unknown> }} io
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
-export async function runUpdate({ check }, io) {
-  const r = await update({ check }, io)
+export async function runUpdate({ check, auto = false }, io) {
+  const r = await update({ check, auto }, io)
   if (!check && r.installed !== false) await doctor(io)
   return r.ok ? { ok: true } : { ok: false, error: r.error }
 }
@@ -283,12 +284,12 @@ async function doctor({ updater, out }) {
 /**
  * The update itself. `installed: false` when it stopped before the install was in its new state (nothing done, or
  * the install failed), so there is nothing new for doctor to check.
- * @param {{ check: boolean }} opts
+ * @param {{ check: boolean, auto?: boolean }} opts
  * @param {{ updater: Updater, services: import('./services.mjs').Ports, platform?: string, out: (s: string) => void,
  *   sleep?: (ms: number) => Promise<unknown> }} io
  * @returns {Promise<{ ok: boolean, error?: string, installed?: boolean }>}
  */
-async function update({ check }, { updater, services, platform, out, sleep = defaultSleep }) {
+async function update({ check, auto }, { updater, services, platform, out, sleep = defaultSleep }) {
   const latest = await updater.latest()
   const self = newer(latest.version, updater.current)
   const where = updater.installOf()
@@ -297,11 +298,15 @@ async function update({ check }, { updater, services, platform, out, sleep = def
     out('versions:\n')
     for (const l of versionLines(updater.versions())) out(l)
   }
+  // The autoupdate job's log gets a timestamp per run.
+  if (auto) out(`${new Date().toISOString()} `)
   if (!self && !stale.length) {
     out(`oakgreen ${updater.current} is up to date\n`)
+    if (auto) return { ok: true, installed: false }
     showVersions()
     return { ok: true }
   }
+  if (auto) out('a newer version is out; updating\n')
   const lines = [
     ...(self ? [`oakgreen ${updater.current} → ${latest.version}`] : []),
     ...stale.map((t) => `${t.name} ${t.from} → ${t.to}`),
@@ -359,7 +364,8 @@ async function update({ check }, { updater, services, platform, out, sleep = def
   let ok = true
   for (const s of SERVICES) {
     const st = await statusOf(services, s)
-    if (!st.loaded || st.pid === null) continue
+    // A periodic job (autoupdate) starts each run on the installed code; its running process may be this update.
+    if (s.interval || !st.loaded || st.pid === null) continue
     out(`… ${s.name.padEnd(8)} restarting onto the new version\n`)
     const r = await restart(services, s)
     out(`${r.ok ? '✓' : '✗'} ${s.name.padEnd(8)} ${r.detail}\n`)

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { parseArgs } from 'node:util'
 import { withEnvFile } from '@oakgreencc/mycelium/envfile'
+import { installAutoupdate } from './autoupdate.mjs'
 import { doctorOk, formatDoctor, runDoctor } from './doctor.mjs'
 import { runMigrate } from './migrate.mjs'
 import { graftGithub } from './github.mjs'
@@ -18,12 +19,14 @@ const USAGE = `oakgreen ${PKG.version} — the oakgreen stack in one command
 
   oakgreen doctor [--json] [--repo owner/name] [--config <file>]
   oakgreen setup [--dry-run] [--repo owner/name] [--config <file>]
-  oakgreen services [--json]    the stack's launchd agents (otelcol, cambium, mycelium, canopy, proxy) and whether they run
-  oakgreen start [service...]   install (if needed), enable and start each (default: all that can be)
+  oakgreen services [--json]    the stack's launchd agents (otelcol, cambium, mycelium, canopy, proxy, autoupdate) and whether they run
+  oakgreen start [service...]   install (if needed), enable and start each (default: all that can be, except autoupdate)
+  oakgreen start autoupdate     opt in to self-update: every hour, oakgreen update when a newer version exists
   oakgreen stop [service...]    stop each and keep it stopped across logins, until start
   oakgreen restart [service...] new process for each (default: all installed), e.g. after an npm update
   oakgreen reload [service...]  also re-read each agent's plist (its env), waiting for the old one to stop
   oakgreen update [--check]     install the latest oakgreen (and its tools), restart running services, then doctor
+  oakgreen update --auto        the same, but only one line (no doctor) when already up to date; autoupdate runs this
   oakgreen proxy [--port n]     serve http://<name>.localhost/ (canopy, jaeger, forest.json's proxy routes) on :80
   oakgreen proxy install [--port n] [--dry-run]   write its launchd agent (oakgreen start does this)
   oakgreen <tool> [args...]     run ${Object.keys(TOOLS).join(', ')}
@@ -128,15 +131,16 @@ export async function main(argv, ports = {}) {
         now,
         json: flags.includes('--json'),
         runTool: (tool, args) => runTool(tool, args, { cwd }),
-        installSelf: async () => {
+        installSelf: async (service) => {
           let out = ''
           try {
-            const code = installProxy([], {
+            const io = {
               home,
               path: env.PATH ?? '/usr/bin:/bin',
               write: ports.write,
-              out: (s) => (out += s),
-            })
+              out: (/** @type {string} */ s) => (out += s),
+            }
+            const code = service === 'autoupdate' ? installAutoupdate(io) : installProxy([], io)
             return { code, stdout: out, stderr: '' }
           } catch (err) {
             return { code: 1, stdout: out, stderr: /** @type {Error} */ (err).message }
@@ -166,14 +170,18 @@ export async function main(argv, ports = {}) {
   if (verb === 'proxy')
     return proxyCommand(rest, { home, env, stdout, stderr, write: ports.write, listen: ports.listen })
   if (verb === 'update') {
-    const bad = rest.filter((a) => a !== '--check')
+    const bad = rest.filter((a) => a !== '--check' && a !== '--auto')
     if (bad.length) {
       stderr(`oakgreen update: unknown argument ${bad.join(' ')}\n`)
       return 2
     }
+    if (rest.includes('--check') && rest.includes('--auto')) {
+      stderr('oakgreen update: --check and --auto do not go together\n')
+      return 2
+    }
     try {
       const r = await runUpdate(
-        { check: rest.includes('--check') },
+        { check: rest.includes('--check'), auto: rest.includes('--auto') },
         {
           updater: ports.updater ?? realUpdater({ exec, spawn, cwd, current: PKG.version }),
           services: {

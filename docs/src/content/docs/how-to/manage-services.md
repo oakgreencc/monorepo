@@ -16,8 +16,20 @@ The services are launchd user agents (macOS): `otelcol`, `cambium`, `mycelium` a
 | pick up a changed plist (env, Node path) | `oakgreen reload [service…]` |
 | update every tool and restart what runs | `oakgreen update` |
 | only check for an update | `oakgreen update --check` |
+| update automatically, checking every hour | `oakgreen start autoupdate` |
+| stop updating automatically | `oakgreen stop autoupdate` |
 
 Restarting cambium is safe mid-work: it finishes its current tick, and running workers are adopted by the new process.
+
+## Update automatically
+
+`autoupdate` is off until you start it. `oakgreen start` with no names leaves it off.
+
+```sh
+oakgreen start autoupdate
+```
+
+It checks the registry when it starts and then every hour. When a newer oakgreen or tool is out, it runs a full `oakgreen update`. Otherwise it writes one line to its log.
 
 ## After editing the cambium config
 
@@ -63,5 +75,6 @@ oakgreen start
 | canopy | `~/.oakgreen/canopy/logs/canopy.log` |
 | otelcol | `~/.oakgreen/cambium/logs/otelcol.log` |
 | proxy | `~/.oakgreen/proxy/logs/proxy.log` |
+| autoupdate | `~/.oakgreen/autoupdate/logs/autoupdate.log` |
 
 Every command and flag: [oakgreen CLI](/reference/oakgreen-cli/).

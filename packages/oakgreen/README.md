@@ -16,6 +16,7 @@ oakgreen services                    # are otelcol, cambium, mycelium, canopy an
 oakgreen restart                     # new processes, e.g. after npm updates
 oakgreen stop mycelium               # stopped until the next start, across logins too
 oakgreen update                      # latest oakgreen and its tools, then restart what runs
+oakgreen start autoupdate            # opt in: every hour, oakgreen update when a newer version exists
 ```
 
 | Command                                                     | What                                                                                                                           |
@@ -24,11 +25,12 @@ oakgreen update                      # latest oakgreen and its tools, then resta
 | `oakgreen doctor [--json] [--repo o/n] [--config <file>]`   | The checklist below, `✓`/`✗` with a fix per failing line; `--json` prints `{ ok, checks }`.                                    |
 | `oakgreen setup [--dry-run] [--repo o/n] [--config <file>]` | Idempotent bootstrap; `--dry-run` prints what it would do and writes nothing.                                                  |
 | `oakgreen services [--json] [service...]`                   | The stack's launchd agents: installed, loaded, running, pid. See [Services](#services).                                        |
-| `oakgreen start [service...]`                               | Install the agent if missing (its tool's `install`), enable it, start it. Default: every service.                              |
+| `oakgreen start [service...]`                               | Install the agent if missing (its tool's `install`), enable it, start it. Default: every service but `autoupdate`.             |
 | `oakgreen stop [service...]`                                | Disable and unload each, in reverse order; it stays stopped across logins until `start`.                                       |
 | `oakgreen restart [service...]`                             | A new process for each (all installed ones by default), on the same agent definition.                                          |
 | `oakgreen reload [service...]`                              | Re-read each agent's plist too (its env, its program), then start it.                                                          |
 | `oakgreen update [--check]`                                 | Install the latest oakgreen and its tools, restart running services, run doctor. See [Update](#update).                        |
+| `oakgreen update --auto`                                    | The same, but one line and no doctor when nothing is newer. The `autoupdate` service runs it hourly.                           |
 | `oakgreen config migrate [--dry-run]`                       | Move old per-service files into `~/.oakgreen`; give `forest.json` its `projects` shape. See [Machine layout](#machine-layout). |
 | `oakgreen proxy [--port n]`                                 | Serve `http://<name>.localhost/` for the stack's web UIs. See [Proxy](#proxy).                                                 |
 | `oakgreen proxy install [--port n] [--dry-run]`             | Write the proxy's launchd agent (`oakgreen start` does this the first time).                                                   |
@@ -94,13 +96,14 @@ Before this layout each service kept its own files (`~/.cambium/config.json` and
 
 The long-running parts of the stack are launchd user agents (macOS only for now), handled in this order:
 
-| Service    | Agent                     | What                                                                                 |
-| ---------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| `otelcol`  | `com.oakgreencc.otelcol`  | The local OpenTelemetry collector (cambium's `otel/`), whose trace file canopy reads |
-| `cambium`  | `com.oakgreencc.cambium`  | The scheduler daemon (`cambium install` writes the agent)                            |
-| `mycelium` | `com.oakgreencc.mycelium` | The intake connectors, `mycelium run` (`mycelium install` writes the agent)          |
-| `canopy`   | `com.oakgreencc.canopy`   | The status page on `http://127.0.0.1:4317/` (`canopy install` writes the agent)      |
-| `proxy`    | `com.oakgreencc.proxy`    | `http://<name>.localhost/` on :80, see [Proxy](#proxy) (`oakgreen proxy install`)    |
+| Service      | Agent                       | What                                                                                 |
+| ------------ | --------------------------- | ------------------------------------------------------------------------------------ |
+| `otelcol`    | `com.oakgreencc.otelcol`    | The local OpenTelemetry collector (cambium's `otel/`), whose trace file canopy reads |
+| `cambium`    | `com.oakgreencc.cambium`    | The scheduler daemon (`cambium install` writes the agent)                            |
+| `mycelium`   | `com.oakgreencc.mycelium`   | The intake connectors, `mycelium run` (`mycelium install` writes the agent)          |
+| `canopy`     | `com.oakgreencc.canopy`     | The status page on `http://127.0.0.1:4317/` (`canopy install` writes the agent)      |
+| `proxy`      | `com.oakgreencc.proxy`      | `http://<name>.localhost/` on :80, see [Proxy](#proxy) (`oakgreen proxy install`)    |
+| `autoupdate` | `com.oakgreencc.autoupdate` | Opt-in: `oakgreen update --auto` at load and every hour, see [Update](#update)       |
 
 - **`start`** leaves a running service alone. A missing agent is written by its tool (`cambium install`, `mycelium install`, `canopy install`; otelcol has none, see cambium's [Tracing](../cambium/README.md#tracing)); with no names, one its tool refuses (no cambium config, no mycelium source) is skipped with the reason. Then `launchctl enable` and `bootstrap`, or `kickstart` when it is loaded but idle.
 - **`stop`** is `launchctl disable` then `bootout`, waiting for the process to exit. Disabled, launchd will not start it at login; `start`, `restart` and `reload` all enable it again.
@@ -141,6 +144,7 @@ oakgreen depends on every tool, so updating it updates the stack. It updates its
 - If the registry does not serve a version the install needs yet (a release can take a few minutes to reach it), `oakgreen update` waits and looks again for about four minutes, then gives up with nothing installed. npm runs with `--prefer-online`; an npm `ETARGET` is retried the same way.
 - Every `oakgreen update` (not `--check`) ends with the installed oakgreen's `oakgreen doctor`, so you see config the new version wants changed. Its result does not change the exit code.
 - Every run lists versions (`versions:`): oakgreen (also the proxy service), then graft, canker, deadwood, cambium, mycelium and canopy, each from its standalone global copy if there is one, else the copy bundled with oakgreen. After an install these are the new versions. otelcol is not an oakgreen package and is not listed.
+- **Self-update** is off by default. `oakgreen start autoupdate` writes and loads `com.oakgreencc.autoupdate`, a launchd job (`StartInterval` 3600, no KeepAlive) that runs `oakgreen update --auto` at load and then hourly; `oakgreen stop autoupdate` turns it off. `--auto` prints one timestamped line when nothing is newer (no version list, no doctor), and otherwise is a full `oakgreen update`. Each run is a new process on the installed code, so `restart` and the restarts inside `oakgreen update` skip it. `oakgreen start` with no names never installs it. Log: `~/.oakgreen/autoupdate/logs/autoupdate.log`.
 - cambium's own `cambium update` / `update.auto` cover a separately installed `@oakgreencc/cambium`.
 - Each release of oakgreen pins every tool to an exact version, so an update installs one tested set.
 

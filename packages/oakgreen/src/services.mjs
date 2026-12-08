@@ -14,6 +14,10 @@
  *
  * Order is otelcol, cambium, mycelium, canopy, proxy, so the first spans have a collector to go to and the page comes up
  * over a running stack; `stop` goes in reverse.
+ *
+ * `autoupdate` is not a daemon but a job launchd runs every hour (`interval`): it is up when loaded, has no process
+ * between runs, and `restart` leaves it alone (each run is a new process on the installed code). It is `optional`:
+ * `start` with no names does not install it, only `oakgreen start autoupdate` does.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,7 +25,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 /**
  * `install`: the tool whose `install` writes the agent; `'oakgreen'` for one oakgreen writes itself (`proxy`).
- * @typedef {{ name: string, label: string, what: string, install?: import('./tools.mjs').Tool | 'oakgreen' }} Service
+ * `interval`: a periodic job (seconds), not a KeepAlive daemon. `optional`: only installed when named.
+ * @typedef {{ name: string, label: string, what: string, install?: import('./tools.mjs').Tool | 'oakgreen',
+ *   interval?: number, optional?: boolean }} Service
  */
 
 /** @type {readonly Service[]} */
@@ -31,6 +37,14 @@ export const SERVICES = Object.freeze([
   { name: 'mycelium', label: 'com.oakgreencc.mycelium', what: 'intake connectors', install: 'mycelium' },
   { name: 'canopy', label: 'com.oakgreencc.canopy', what: 'the local status page', install: 'canopy' },
   { name: 'proxy', label: 'com.oakgreencc.proxy', what: 'http://<name>.localhost/ on :80', install: 'oakgreen' },
+  {
+    name: 'autoupdate',
+    label: 'com.oakgreencc.autoupdate',
+    what: 'hourly oakgreen update when a newer version exists (opt-in)',
+    install: 'oakgreen',
+    interval: 3600,
+    optional: true,
+  },
 ])
 
 /**
@@ -47,7 +61,8 @@ export const SERVICES = Object.freeze([
  *   installSelf?: (service: string) => Promise<import('./tools.mjs').Result>,
  * }} Ports
  * @typedef {{
- *   name: string, label: string, what: string, plist: string, installed: boolean, loaded: boolean,
+ *   name: string, label: string, what: string, interval?: number, optional?: boolean, plist: string,
+ *   installed: boolean, loaded: boolean,
  *   pid: number | null, state: string | null, lastExit: string | null,
  * }} Status
  * @typedef {{ name: string, ok: boolean, detail: string }} Outcome
@@ -96,6 +111,10 @@ async function waitFor(p, s, done) {
 }
 
 const running = (/** @type {Status} */ st) => st.loaded && st.pid !== null
+/** A daemon is up when it has a process; a periodic job when launchd has it loaded. */
+const isUp = (/** @type {Service} */ s) => (/** @type {Status} */ st) => (s.interval ? st.loaded : running(st))
+const scheduled = (/** @type {Status} */ st) =>
+  `scheduled every ${Math.round((st.interval ?? 0) / 60)} min${st.pid ? `, running now, pid ${st.pid}` : ''}`
 
 /** Load it (retrying while launchd still holds the old one), then wait for a process. @param {Ports} p @param {Service} s @param {string} plist @returns {Promise<Outcome>} */
 async function bootstrap(p, s, plist) {
@@ -107,19 +126,22 @@ async function bootstrap(p, s, plist) {
     if (i >= 9) return { name: s.name, ok: false, detail: `launchctl bootstrap: ${(r.stderr || r.stdout).trim()}` }
     await (p.sleep ?? delay)(3000)
   }
-  const up = await waitFor(p, s, running)
+  const up = await waitFor(p, s, isUp(s))
+  if (up && s.interval) return { name: s.name, ok: true, detail: `loaded, ${scheduled(up)}` }
   return up
     ? { name: s.name, ok: true, detail: `loaded, pid ${up.pid}` }
     : { name: s.name, ok: false, detail: 'loaded but no process came up; see its logs' }
 }
 
 /**
- * New process, same definition. Not loaded but installed: load it.
+ * New process, same definition. Not loaded but installed: load it. A loaded periodic job is left alone: each run is
+ * already a new process on the installed code, and the run may be the `oakgreen update` restarting the services.
  * @param {Ports} p @param {Service} s @returns {Promise<Outcome>}
  */
 export async function restart(p, s) {
   const st = await statusOf(p, s)
   if (!st.loaded) return st.installed ? bootstrap(p, s, st.plist) : notInstalled(s)
+  if (s.interval) return { name: s.name, ok: true, detail: `${scheduled(st)}; each run is a new process` }
   const r = await p.exec('launchctl', ['kill', 'TERM', `${target(p)}/${s.label}`])
   if (r.code !== 0 && st.pid !== null)
     return { name: s.name, ok: false, detail: `launchctl kill TERM: ${(r.stderr || r.stdout).trim()}` }
@@ -151,6 +173,7 @@ export async function reload(p, s) {
  */
 export async function start(p, s) {
   let st = await statusOf(p, s)
+  if (s.interval && st.loaded) return { name: s.name, ok: true, detail: `already ${scheduled(st)}` }
   if (running(st)) return { name: s.name, ok: true, detail: `already running, pid ${st.pid}` }
   if (!st.installed) {
     const r =
@@ -234,8 +257,8 @@ export async function runServices(verb, names, p, out, err) {
   let ok = true
   for (const s of verb === 'stop' ? [...services].reverse() : services) {
     const st = await statusOf(p, s)
-    if (!st.installed && !names.length && !(verb === 'start' && s.install)) {
-      out(`· ${s.name.padEnd(8)} not installed, skipped\n`)
+    if (!st.installed && !names.length && (s.optional || !(verb === 'start' && s.install))) {
+      out(`· ${s.name.padEnd(8)} not installed, skipped${s.optional ? ` (opt in: oakgreen start ${s.name})` : ''}\n`)
       continue
     }
     out(`… ${s.name.padEnd(8)} ${ING[verb]}\n`)
@@ -257,14 +280,19 @@ const ING = { start: 'starting', stop: 'stopping', restart: 'restarting', reload
 /** @param {Status[]} list */
 export function formatStatus(list) {
   const rows = list.map((st) => {
-    const mark = running(st) ? '✓' : st.installed ? '✗' : '·'
-    const detail = running(st)
-      ? `running, pid ${st.pid}`
-      : st.loaded
-        ? `loaded, not running${st.lastExit ? ` (last exit ${st.lastExit})` : ''}`
-        : st.installed
-          ? `installed, not loaded: oakgreen start ${st.name}`
-          : 'not installed'
+    const mark = running(st) || (st.interval && st.loaded) ? '✓' : st.installed ? '✗' : '·'
+    const detail =
+      st.interval && st.loaded
+        ? `${scheduled(st)}${st.lastExit && !st.pid ? ` (last exit ${st.lastExit})` : ''}`
+        : running(st)
+          ? `running, pid ${st.pid}`
+          : st.loaded
+            ? `loaded, not running${st.lastExit ? ` (last exit ${st.lastExit})` : ''}`
+            : st.installed
+              ? `installed, not loaded: oakgreen start ${st.name}`
+              : st.optional
+                ? `off; turn on: oakgreen start ${st.name}`
+                : 'not installed'
     return `${mark} ${st.name.padEnd(8)} ${detail}  — ${st.what}`
   })
   return `${rows.join('\n')}\n`
