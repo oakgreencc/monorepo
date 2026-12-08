@@ -96,14 +96,14 @@ Before this layout each service kept its own files (`~/.cambium/config.json` and
 
 The long-running parts of the stack are launchd user agents (macOS only for now), handled in this order:
 
-| Service    | Agent                     | What                                                                                 |
-| ---------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| `otelcol`  | `com.oakgreencc.otelcol`  | The local OpenTelemetry collector (cambium's `otel/`), whose trace file canopy reads |
-| `cambium`  | `com.oakgreencc.cambium`  | The scheduler daemon (`cambium install` writes the agent)                            |
-| `mycelium` | `com.oakgreencc.mycelium` | The intake connectors, `mycelium run` (`mycelium install` writes the agent)          |
-| `canopy`   | `com.oakgreencc.canopy`   | The status page on `http://127.0.0.1:4317/` (`canopy install` writes the agent)      |
-| `proxy`    | `com.oakgreencc.proxy`    | `http://<name>.localhost/` on :80, see [Proxy](#proxy) (`oakgreen proxy install`)    |
-| `autoupdate` | `com.oakgreencc.autoupdate` | Opt-in: `oakgreen update --auto` at load and every hour, see [Update](#update)   |
+| Service      | Agent                       | What                                                                                 |
+| ------------ | --------------------------- | ------------------------------------------------------------------------------------ |
+| `otelcol`    | `com.oakgreencc.otelcol`    | The local OpenTelemetry collector (cambium's `otel/`), whose trace file canopy reads |
+| `cambium`    | `com.oakgreencc.cambium`    | The scheduler daemon (`cambium install` writes the agent)                            |
+| `mycelium`   | `com.oakgreencc.mycelium`   | The intake connectors, `mycelium run` (`mycelium install` writes the agent)          |
+| `canopy`     | `com.oakgreencc.canopy`     | The status page on `http://127.0.0.1:4317/` (`canopy install` writes the agent)      |
+| `proxy`      | `com.oakgreencc.proxy`      | `http://<name>.localhost/` on :80, see [Proxy](#proxy) (`oakgreen proxy install`)    |
+| `autoupdate` | `com.oakgreencc.autoupdate` | Opt-in: `oakgreen update --auto` at load and every hour, see [Update](#update)       |
 
 - **`start`** leaves a running service alone. A missing agent is written by its tool (`cambium install`, `mycelium install`, `canopy install`; otelcol has none, see cambium's [Tracing](../cambium/README.md#tracing)); with no names, one its tool refuses (no cambium config, no mycelium source) is skipped with the reason. Then `launchctl enable` and `bootstrap`, or `kickstart` when it is loaded but idle.
 - **`stop`** is `launchctl disable` then `bootout`, waiting for the process to exit. Disabled, launchd will not start it at login; `start`, `restart` and `reload` all enable it again.
