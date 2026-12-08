@@ -41,7 +41,11 @@ test('healthOf: the worst of heartbeat, failed step, killed worker, red workflow
   assert.deepEqual(healthOf(s), ['warn', 'GitHub read failed for o/third'], 'a read cambium could not make')
   d.repos = []
   s.github.repos = [{ slug: 'o/gql', ok: false, error: 'GraphQL 502', fetchedAt: null }]
-  assert.deepEqual(healthOf(s), ['warn', 'GitHub read failed for o/gql'], 'a read canopy could not make')
+  assert.deepEqual(
+    healthOf(s),
+    ['warn', 'GitHub read failed for o/gql'],
+    'a repo cambium could not read, in its queue view',
+  )
   s.github.repos = []
   assert.deepEqual(healthOf(s), ['warn', '1 error in the last 15 min: bad'])
   d.events = d.events.map((/** @type {any} */ e) => ({ ...e, at: iso(T0 - 16 * 60_000) }))
@@ -63,13 +67,16 @@ test('headerOf: mode, host, the last and next tick, and who read the queues', ()
     next: 'next in 30s',
   })
   assert.equal(m.read, 'queues read by cambium 3s ago')
-  assert.equal(m.readTitle, "Queues from cambium's queue view, written every tick")
-  const gh = headerOf(
-    withState((s) => Object.assign(s.github, { source: 'github', fetchedAt: null })),
+  assert.match(
+    String(m.readTitle),
+    /^Queues and issues from cambium's queue view, written every tick \(read .*\)\. canopy reads nothing from GitHub itself\.$/,
+  )
+  assert.doesNotMatch(String(m.readTitle), /re-read from GitHub/)
+  const none = headerOf(
+    withState((s) => Object.assign(s.github, { fetchedAt: null })),
     T0,
   )
-  assert.equal(gh.read, 'GitHub not read yet')
-  assert.equal(gh.readTitle, 'Each repo is re-read from GitHub at most every 30s')
+  assert.equal(none.read, 'cambium has not read the queues yet')
   assert.equal(
     headerOf(
       withState((s) => (s.heartbeat.stale = true)),
@@ -132,10 +139,10 @@ test('bannersOf: a paused read is calm, a failed one warns, a red workflow links
   assert.deepEqual(b[3].parts, ['a note'])
 })
 
-test('bannersOf: the heartbeat, a GitHub fallback and a failed GitHub read', () => {
+test("bannersOf: the heartbeat, cambium's queue view and a failed GitHub read", () => {
   const s = withState((x) => {
     x.heartbeat = { status: 'unknown-version', message: 'v9', data: null }
-    x.github.fallback = 'no queue view'
+    x.github.problem = 'no queue view'
     x.github.repos = [
       { slug: 'a/b', ok: false, error: 'rate limited', fetchedAt: iso(T0 - 5 * 60_000) },
       { slug: 'c/d', ok: false, error: 'boom' },
@@ -144,14 +151,21 @@ test('bannersOf: the heartbeat, a GitHub fallback and a failed GitHub read', () 
   })
   assert.deepEqual(bannersOf(s, T0), [
     { tone: 'err', lead: 'Heartbeat version mismatch: ', parts: ['v9'] },
-    { tone: 'warn', lead: 'Queues read from GitHub: ', parts: ['no queue view'], fallback: true },
+    { tone: 'warn', lead: "cambium's queue view: ", parts: ['no queue view'], queues: true },
     {
       tone: 'err',
       lead: 'GitHub read failed for a/b: ',
       parts: ['rate limited', '. Showing what it returned 5m ago.'],
     },
-    { tone: 'err', lead: 'GitHub read failed for c/d: ', parts: ['boom', ". Its issues and PRs aren't shown."] },
   ])
+  const noProblem = withState((x) => {
+    x.github.repos = [{ slug: 'c/d', ok: false, error: 'boom', fetchedAt: null }]
+    x.notes = []
+  })
+  assert.deepEqual(
+    bannersOf(noProblem, T0).find((b) => /c\/d/.test(String(b.lead))),
+    { tone: 'err', lead: 'GitHub read failed for c/d: ', parts: ['boom', ". Its issues and PRs aren't shown."] },
+  )
   const stale = withState((x) => Object.assign(x.heartbeat, { stale: true, message: 'last tick 5m ago' }))
   assert.deepEqual(bannersOf(stale, T0)[0], {
     tone: 'warn',

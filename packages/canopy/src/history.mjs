@@ -324,7 +324,7 @@ export function historyStore({
         const key = `${i.repo}#${i.number}`
         nowMerged.add(key)
         if (mergedKeys.has(key)) continue
-        // Only a real merge time: the issue's closedAt (canopy's own GitHub read), else the moment canopy saw it
+        // Only a real merge time: the issue's closedAt (from cambium's queue view), else the moment canopy saw it
         // enter promote. updatedAt is no merge time: cambium touches promote issues every tick. What was already in
         // promote when canopy started, with no closedAt, is remembered but not drawn: its merge time is unknown.
         const closed = typeof i.closedAt === 'string' && Number.isFinite(ms(i.closedAt)) ? i.closedAt : null

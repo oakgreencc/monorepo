@@ -11,7 +11,7 @@ export { isSlug }
  * canopy's settings, from forest.json (`@oakgreencc/graft/forest`): flags first, then the environment, then its
  * `canopy` section, then what cambium's `cambium` section implies, then the defaults under `~/.oakgreen`.
  *
- * The `canopy` section may set `port`, `host`, `cache` (seconds), `graft`, `deeplink`, and the paths `state`, `queues`,
+ * The `canopy` section may set `port`, `host`, `graft`, `deeplink`, and the paths `state`, `queues`,
  * `traces`, `logs`, `intake`. The repos are the `projects` map's, less those whose `canopy` subsection says
  * `"hidden": true`; each project's `path` is its checkout. From the `cambium` section only `paths` is read.
  *
@@ -33,7 +33,8 @@ export { isSlug }
  *   `logsPath`: cambium's worker logs: `--logs`, then `canopy.logs`, then cambium's `paths.logs`, then
  *   `<paths.home>/logs`.
  *   `briefs`: where cambium writes session briefs (`<home>/briefs`) and each repo's checkout (its project's `path`).
- *   `serve`: the `canopy` section's port, host, cache, graft and deeplink, for the flags to override.
+ *   `serve`: the `canopy` section's port, host, graft and deeplink, for the flags to override; `cache` (deprecated,
+ *   no effect) only so the CLI can warn about it.
  *   Throws on a machine still holding the pre-forest files (run `oakgreen config migrate`).
  */
 export function resolveSettings(

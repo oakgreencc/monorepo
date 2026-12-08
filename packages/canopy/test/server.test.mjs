@@ -7,10 +7,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { main } from '../src/cli.mjs'
 import { resolveSettings } from '../src/config.mjs'
-import { cachedIssues, cachedQueues } from '../src/github.mjs'
 import { paneParts } from '../src/inbox-view.mjs'
 import { PAGE } from '../src/page.mjs'
-import { emptyColumns, group } from '../src/queues.mjs'
+import { emptyColumns } from '../src/queues.mjs'
 import {
   briefOf,
   buildState,
@@ -21,6 +20,7 @@ import {
   hostnameOf,
   shellWord,
 } from '../src/server.mjs'
+import { boardQueues } from './board.mjs'
 import { graphqlAnswer, heartbeat, T0 } from './fixtures.mjs'
 
 const REPO = 'oakgreencc/monorepo'
@@ -31,15 +31,9 @@ function stateFile(/** @type {any} */ body) {
   return path
 }
 
-const fakeQueues = (now = () => T0) => {
-  const seen = /** @type {string[][]} */ ([])
-  const client = {
-    queues: async (/** @type {string} */ slug) => {
-      seen.push([slug])
-      return group(graphqlAnswer(), slug)
-    },
-  }
-  return { queues: cachedQueues({ client, now }), seen }
+const fakeQueues = () => {
+  const queues = boardQueues(() => graphqlAnswer())
+  return { queues, seen: queues.seen }
 }
 
 /**
@@ -85,7 +79,7 @@ test('GET / serves one self-contained page', async () => {
 })
 
 test('GET /api/state: heartbeat and grouped queues', async () => {
-  const { queues } = fakeQueues(() => Date.now())
+  const { queues } = fakeQueues()
   const hb = heartbeat({ tick: { n: 1, finishedAt: new Date().toISOString() } })
   await serve({ statePath: stateFile(hb), repos: [REPO], queues }, async (get) => {
     const res = await get('/api/state')
@@ -104,7 +98,7 @@ test('GET /api/state: heartbeat and grouped queues', async () => {
       s.github.stranded.map((/** @type {any} */ i) => [i.number, i.pr.number]),
       [[7, 30]],
     )
-    assert.equal(s.cacheMs, 60_000)
+    assert.equal('cacheMs' in s, false, 'canopy keeps no GitHub cache')
   })
 })
 
@@ -141,12 +135,13 @@ test('read-only, loopback Host only, 404 elsewhere', async () => {
 
 test('GET /api/issue/<owner>/<name>/<n>: watched repos only, 404 for a missing issue', async () => {
   const { queues } = fakeQueues()
-  const issues = cachedIssues({
-    client: {
-      queues: async () => assert.fail('not used'),
-      issue: async (slug, n) => (n === 4 ? /** @type {any} */ ({ repo: slug, number: n, title: 'Issue 4' }) : null),
-    },
-  })
+  const issues = {
+    issue: async (/** @type {string} */ slug, /** @type {number} */ n) => ({
+      issue: n === 4 ? /** @type {any} */ ({ repo: slug, number: n, title: 'Issue 4' }) : null,
+      fetchedAt: null,
+      error: null,
+    }),
+  }
   await serve({ statePath: stateFile(heartbeat()), repos: [REPO], queues, issues }, async (get) => {
     const ok = await get(`/api/issue/${REPO}/4`)
     assert.equal(ok.status, 200)

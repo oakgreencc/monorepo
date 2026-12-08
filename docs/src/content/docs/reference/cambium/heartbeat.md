@@ -91,21 +91,22 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 
 ## Queue view (`queues.json`)
 
-Written every tick, after the other steps and before the heartbeat, to `paths.queues` (default `~/.oakgreen/cambium/queues.json`), whole and renamed into place. It is canopy's board, built from the snapshot cambium read that tick, so canopy need not query GitHub for it. Its write is the `queues` step.
+Written every tick, after the other steps and before the heartbeat, to `paths.queues` (default `~/.oakgreen/cambium/queues.json`), whole and renamed into place. It is canopy's board and its Inbox reading pane, built from the snapshot cambium read that tick. canopy reads GitHub for neither. Its write is the `queues` step.
 
 | Field         | Meaning                                                                            |
 | ------------- | ---------------------------------------------------------------------------------- |
 | `version`     | `1`. canopy reads no other.                                                        |
 | `writtenAt`   | When it was written.                                                               |
 | `tickSeconds` | `config.tickSeconds`.                                                              |
-| `repos`       | Per repo: `{ slug, ok, error, fetchedAt, columns, prs, stranded }`.                |
+| `repos`       | Per repo: `{ slug, ok, error, fetchedAt, columns, prs, stranded, details }`.       |
 
-- `columns`: `{ intake, waiting, task, running, human, promote }`, placed as in [canopy](/reference/canopy/#queue-placement). Each item is `{ repo, number, title, url, createdAt, updatedAt, labels, why, priority }`; a `waiting` item adds `wait: { kind, reason, until, blockers }`. `promote` includes closed issues awaiting promotion.
+- `columns`: `{ intake, waiting, task, running, human, promote }`, placed as in [canopy](/reference/canopy/#queue-placement). Each item is `{ repo, number, title, url, createdAt, updatedAt, labels, why, priority }`; a `waiting` item adds `wait: { kind, reason, until, blockers }`. `promote` includes closed issues awaiting promotion, each with `closedAt`.
 - `prs`: open `agent/*` PRs: `{ repo, number, title, url, branch, draft, checks, tally, inMergeQueue, autoMerge, queue, mergeState, additions, deletions, files, closes, createdAt, updatedAt }`.
 - `stranded`: open issues in no queue whose `agent/*` PR, among the 50 most recently closed unmerged, has no open replacement. Each adds `pr: { number, title, url, branch, closedAt }`.
+- `details`: every issue on the board outside `promote`, and each stranded issue the snapshot holds: `{ repo, number, title, url, state, author, body, createdAt, updatedAt, labels, status, comments, earlier }`. `status` is cambium's state comment; `comments` the newest 10 others, oldest first, each `{ author, body, createdAt, updatedAt, url }`; `earlier` how many others are left out.
 - A repo not read this tick (a failed or paused read) keeps its last board, with `ok: false`, the `error`, and the `fetchedAt` of that board.
 
-canopy treats the file as stale once `writtenAt` is more than 3 × `tickSeconds` old, and then reads GitHub itself.
+canopy treats the file as stale once `writtenAt` is more than 3 × `tickSeconds` old, and says so beside the last board.
 
 ## Snapshots (`snapshots.json`)
 
@@ -120,6 +121,7 @@ Written every tick, after the queue view and before the heartbeat, to `paths.sna
 
 - `fetchedAt`: when the tick that read the snapshot started.
 - `snapshot`: the snapshot cambium read, with `issues` as an array.
+- `details`: every issue on the board outside `promote`, and each stranded issue the snapshot holds: `{ repo, number, title, url, state, author, body, createdAt, updatedAt, labels, status, comments, earlier }`. `status` is cambium's state comment; `comments` the newest 10 others, oldest first, each `{ author, body, createdAt, updatedAt, url }`; `earlier` how many others are left out.
 - A repo not read this tick has `ok: false`, the `error`, and `snapshot: null`. An old snapshot is never kept.
 
 ## `cambium status --json`

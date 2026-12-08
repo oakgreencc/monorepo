@@ -10,13 +10,14 @@ import { intakeBadge } from './intake-view.mjs'
 /**
  * A banner: `lead` in bold, then `parts`, each text or a link.
  * @typedef {{ url: string | null | undefined, text: string }} LinkPart
- * @typedef {{ tone: '' | 'warn' | 'err', lead: string | null, parts: (string | LinkPart | null)[], fallback?: boolean }} Banner
+ * @typedef {{ tone: '' | 'warn' | 'err', lead: string | null, parts: (string | LinkPart | null)[], queues?: boolean }} Banner
+ *   `queues`: the banner about cambium's queue view itself (missing, another version, old).
  */
 
 /**
  * The page's one health word: the worst of no heartbeat, a failed step, a killed worker, a red watched workflow
- * (all `err`), then a stale tick, a mode other than running, a paused read, a failed GitHub read (canopy's or
- * cambium's), an error event in the last 15 minutes (`warn`).
+ * (all `err`), then a stale tick, a mode other than running, a paused read, no usable queue view, a failed GitHub read
+ * (cambium's), an error event in the last 15 minutes (`warn`).
  * @param {any} s /api/state
  * @returns {[tone: 'ok' | 'warn' | 'err', why: string]}
  */
@@ -35,10 +36,12 @@ export function healthOf(s) {
   if (d.mode !== 'running') return ['warn', 'cambium is ' + d.mode]
   const paused = d.repos.filter((/** @type {any} */ r) => r.pausedUntil).map((/** @type {any} */ r) => r.slug)
   if (paused.length) return ['warn', 'reads paused for ' + paused.join(', ')]
+  if (s.github && s.github.problem && !(s.github.repos || []).some((/** @type {any} */ r) => r.fetchedAt))
+    return ['warn', 'no queue view from cambium']
   const failed = [
     ...new Set([
       ...((s.github && s.github.repos) || [])
-        .filter((/** @type {any} */ r) => !r.ok)
+        .filter((/** @type {any} */ r) => !r.ok && (r.fetchedAt || !s.github.problem))
         .map((/** @type {any} */ r) => r.slug),
       ...d.repos.filter((/** @type {any} */ r) => !r.ok && !r.pausedUntil).map((/** @type {any} */ r) => r.slug),
     ]),
@@ -65,7 +68,6 @@ export function headerOf(s, now) {
     d = hb.data,
     gh = s.github
   const MODE = { running: 'ok', draining: 'warn', paused: 'warn' }
-  const fromCambium = gh.source === 'cambium'
   let next = null
   if (d && d.tick.nextAt && !hb.stale) {
     const left = Date.parse(d.tick.nextAt) - now
@@ -87,19 +89,16 @@ export function headerOf(s, now) {
           next,
         }
       : null,
-    read: gh.fetchedAt
-      ? (fromCambium ? 'queues read by cambium ' : 'GitHub read ') + ago(gh.fetchedAt, now)
-      : 'GitHub not read yet',
-    readTitle: fromCambium
-      ? "Queues from cambium's queue view, written every tick"
-      : s.cacheMs
-        ? 'Each repo is re-read from GitHub at most every ' + dur(s.cacheMs)
-        : null,
+    read: gh.fetchedAt ? 'queues read by cambium ' + ago(gh.fetchedAt, now) : 'cambium has not read the queues yet',
+    readTitle:
+      "Queues and issues from cambium's queue view, written every tick" +
+      (gh.fetchedAt ? ' (read ' + gh.fetchedAt + ')' : '') +
+      '. canopy reads nothing from GitHub itself.',
   }
 }
 
 /**
- * The banners over every tab, worst first: the heartbeat, a GitHub fallback or failed read, each repo cambium could
+ * The banners over every tab, worst first: the heartbeat, a missing or old queue view, a failed read, each repo cambium could
  * not read (or paused), each red watched workflow, and any notes.
  * @param {any} s @param {number} now
  * @returns {Banner[]}
@@ -121,10 +120,11 @@ export function bannersOf(s, now) {
       parts: [hb.message],
     })
   else if (hb.stale) out.push({ tone: 'warn', lead: 'cambium may have stopped: ', parts: [hb.message] })
-  if (s.github.fallback)
-    out.push({ tone: 'warn', lead: 'Queues read from GitHub: ', parts: [s.github.fallback], fallback: true })
+  if (s.github.problem)
+    out.push({ tone: 'warn', lead: "cambium's queue view: ", parts: [s.github.problem], queues: true })
+  // A repo cambium never read is already explained by the queue-view banner when there is one.
   for (const r of s.github.repos)
-    if (!r.ok)
+    if (!r.ok && (r.fetchedAt || !s.github.problem))
       out.push({
         tone: 'err',
         lead: 'GitHub read failed for ' + r.slug + ': ',

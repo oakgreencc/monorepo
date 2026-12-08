@@ -1,10 +1,9 @@
 // @ts-check
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cachedIssues } from '../src/github.mjs'
 import { facetsOf, groupOf, inboxGroups, inboxItems, inboxStats, priorityRank, viewOf } from '../src/inbox.mjs'
 import { newMarker, renderMarker } from '@oakgreencc/cambium/marker'
-import { askOf, issueDetail } from '../src/issue.mjs'
+import { askOf } from '../src/issue.mjs'
 import { markdown } from '../src/markdown.mjs'
 import { iso, T0 } from './fixtures.mjs'
 
@@ -217,47 +216,6 @@ test('markdown: only http(s) links; images become links; raw HTML stays text', (
   assert.match(text(nodes[0]), /<img src=x onerror=alert\(1\)>/)
 })
 
-const c = (/** @type {string} */ body, /** @type {number} */ n) => ({
-  url: `https://github.com/${REPO}/issues/4#issuecomment-${n}`,
-  body,
-  createdAt: iso(T0 + n * 1000),
-  updatedAt: iso(T0 + n * 1000),
-  author: { login: n === 1 ? 'cambium[bot]' : 'me' },
-})
-
-test('issueDetail pins the state comment and keeps the newest others, counting what it leaves out', () => {
-  const head = [
-    c('<!-- cambium:state {} -->\n**cambium**', 1),
-    ...Array.from({ length: 49 }, (_, i) => c(`old ${i}`, i + 2)),
-  ]
-  const tail = Array.from({ length: 20 }, (_, i) => c(`new ${i}`, 100 + i))
-  const answer = {
-    data: {
-      repository: {
-        issue: {
-          number: 4,
-          title: 'T',
-          url: `https://github.com/${REPO}/issues/4`,
-          state: 'OPEN',
-          body: 'b',
-          author: { login: 'me' },
-          labels: { nodes: [{ name: 'q:human' }] },
-          head: { totalCount: 75, nodes: head },
-          tail: { nodes: tail },
-        },
-      },
-    },
-  }
-  const d = /** @type {import('../src/issue.mjs').IssueDetail} */ (issueDetail(answer, REPO, 4))
-  assert.equal(d.status?.author, 'cambium[bot]')
-  assert.equal(d.comments.length, 10)
-  assert.equal(d.comments[9].body, 'new 19')
-  assert.equal(d.earlier, 74 - 10)
-  assert.deepEqual(d.labels, ['q:human'])
-  assert.equal(issueDetail({ repository: { issue: null } }, REPO, 5), null)
-  assert.throws(() => issueDetail({}, REPO, 5), /no repository/)
-})
-
 test('askOf reads the typed ask from a to-human state comment, else the hand-off reason, else nothing', () => {
   const body = (/** @type {any} */ m) => renderMarker(newMarker(m))
   const chore = { kind: 'chore', question: 'Set up the closed track in Play Console.', interactive: false }
@@ -290,29 +248,4 @@ test('askOf reads the typed ask from a to-human state comment, else the hand-off
   assert.equal(askOf(body({ node: 'triaging', ask: chore })), null, 'only to-human asks')
   assert.equal(askOf('plain comment'), null)
   assert.equal(askOf(null), null)
-})
-
-test('cachedIssues: one fetch per ttl, the last good answer kept beside a failed refresh', async () => {
-  let t = T0
-  let fail = false
-  let calls = 0
-  const client = {
-    queues: async () => assert.fail('not used'),
-    issue: async (/** @type {string} */ slug, /** @type {number} */ n) => {
-      calls++
-      if (fail) throw new Error('graft: 502')
-      return /** @type {any} */ ({ repo: slug, number: n, title: `#${n}` })
-    },
-  }
-  const cache = cachedIssues({ client, now: () => t })
-  const a = await cache.get(REPO, 4)
-  await cache.get(REPO, 4)
-  assert.equal(calls, 1)
-  assert.equal(a.issue?.title, '#4')
-  t += 61_000
-  fail = true
-  const b = await cache.get(REPO, 4)
-  assert.equal(b.issue?.title, '#4')
-  assert.equal(b.error, 'graft: 502')
-  await assert.rejects(cache.get(REPO, 5), /502/)
 })
