@@ -119,6 +119,8 @@ importers:
         specifier: workspace:*
         version: link:../oakgreen
 
+  packages/release-guard: {}
+
   packages/runner-watchdog: {}
 
 packages:
