@@ -7,6 +7,7 @@
  *                                 `canopy`, `graft`, `proxy`) holding the machine-wide settings and the defaults a
  *                                 project subsection overrides. `$OAKGREEN_FOREST_CONFIG_PATH` points to a different
  *                                 file. Never secrets: a project names a key in `~/.oakgreen/env` (`{ "env": "KEY" }`).
+ *                                 A `telemetry` section, shared by every service, says where traces go.
  *   `~/.oakgreen/env`             secrets: `KEY=value` lines, mode 0600.
  *   `~/.oakgreen/<service>/`      each service's state, and its logs under `logs/`.
  *
@@ -305,6 +306,70 @@ export function assertMigrated(service, forest, w = {}, exists = existsSync) {
     )
 }
 
+/** What forest.json's `telemetry` section may hold. */
+export const TELEMETRY_KEYS = Object.freeze(['endpoint', 'timeoutMs', 'claudeCode'])
+
+/**
+ * @typedef {{ endpoint: string | null, timeoutMs: number | null, claudeCode: boolean }} Telemetry
+ *   forest.json's `telemetry` section. `endpoint`: the OTLP/HTTP collector every service sends spans to (null:
+ *   tracing off). `timeoutMs`: the exporters' timeout. `claudeCode`: workers also send Claude Code's own spans.
+ */
+
+/**
+ * forest.json's `telemetry` section, checked. Absent: tracing off. Throws naming the bad key.
+ * @param {Record<string, any>} forest @returns {Telemetry}
+ */
+export function telemetryOf(forest) {
+  const t = sectionOf(forest, 'telemetry')
+  for (const k of Object.keys(t))
+    if (!TELEMETRY_KEYS.includes(k))
+      throw new Error(`forest.json: telemetry.${k}: telemetry holds ${TELEMETRY_KEYS.join(', ')}; ${k} is none of them`)
+  const { endpoint = null, timeoutMs = null, claudeCode = false } = t
+  if (endpoint !== null && !(typeof endpoint === 'string' && /^https?:\/\/\S+$/.test(endpoint)))
+    throw new Error('forest.json: telemetry.endpoint must be an http(s) URL, e.g. "http://127.0.0.1:4318"')
+  if (timeoutMs !== null && !(Number.isInteger(timeoutMs) && timeoutMs > 0))
+    throw new Error('forest.json: telemetry.timeoutMs must be a positive whole number of milliseconds')
+  if (typeof claudeCode !== 'boolean') throw new Error('forest.json: telemetry.claudeCode must be true or false')
+  return { endpoint, timeoutMs, claudeCode }
+}
+
+/** Tracing off: what {@link telemetryOf} gives without a section. @type {Telemetry} */
+export const NO_TELEMETRY = Object.freeze({ endpoint: null, timeoutMs: null, claudeCode: false })
+
+/**
+ * `env` with the standard `OTEL_EXPORTER_OTLP_*` variables from `telemetry` added where `env` has none (precedence:
+ * environment > forest.json). A new object; `env` is not changed.
+ * @param {Env} env @param {Telemetry} telemetry @returns {Env}
+ */
+export function withTelemetryEnv(env, telemetry) {
+  /** @type {Env} */
+  const out = { ...env }
+  const fill = (/** @type {string} */ k, /** @type {unknown} */ v) => {
+    if (v != null && (out[k] === undefined || out[k] === '')) out[k] = String(v)
+  }
+  fill('OTEL_EXPORTER_OTLP_ENDPOINT', telemetry.endpoint)
+  fill('OTEL_EXPORTER_OTLP_TIMEOUT', telemetry.timeoutMs)
+  return out
+}
+
+/**
+ * A Claude Code worker's environment for sending its own spans to `telemetry.endpoint` (traces only, OTLP/HTTP), or
+ * `{}` unless `claudeCode` is on and there is an endpoint.
+ * @param {Telemetry} telemetry @returns {Record<string, string>}
+ */
+export function claudeCodeEnv(telemetry) {
+  if (!telemetry.claudeCode || !telemetry.endpoint) return {}
+  return {
+    CLAUDE_CODE_ENABLE_TELEMETRY: '1',
+    CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: '1',
+    OTEL_TRACES_EXPORTER: 'otlp',
+    OTEL_METRICS_EXPORTER: 'none',
+    OTEL_LOGS_EXPORTER: 'none',
+    OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf',
+    OTEL_EXPORTER_OTLP_ENDPOINT: telemetry.endpoint,
+  }
+}
+
 /** A config error: `migrate` when the machine must run `oakgreen config migrate` first. */
 export class ForestError extends Error {
   /** @param {string} message @param {boolean} [migrate] */
@@ -331,10 +396,12 @@ export class ForestError extends Error {
  *   service's pre-forest files (the shape is still checked). `read` may return null or throw ENOENT for a missing file.
  * @typedef {{
  *   path: string, explicit: boolean, present: boolean, forest: Record<string, any>,
- *   section: Record<string, any>, projects: Project[], settings: Record<string, any>, error: ForestError | null,
+ *   section: Record<string, any>, projects: Project[], telemetry: Telemetry, settings: Record<string, any>,
+ *   error: ForestError | null,
  * }} Loaded
  *   `explicit`: the path came from `--config` or `$OAKGREEN_FOREST_CONFIG_PATH`. `forest`: the file as parsed (`{}`
  *   when absent or unreadable). `section` and `projects`: the service's, validated (`{}`/`[]` when they are not).
+ *   `telemetry`: the shared `telemetry` section ({@link telemetryOf}; off when invalid).
  *   `settings`: each of `settings` by precedence. `error`: the first thing wrong, a migration refusal first; the
  *   parts that did load are still filled, for a caller that only reports it.
  */
@@ -397,6 +464,13 @@ export function loadForest(service, o = {}) {
   } catch (err) {
     fail(new Error(`${path}: ${/** @type {Error} */ (err).message}`))
   }
+  /** @type {Telemetry} */
+  let telemetry = NO_TELEMETRY
+  try {
+    telemetry = telemetryOf(forest)
+  } catch (err) {
+    fail(new Error(`${path}: ${/** @type {Error} */ (err).message}`))
+  }
   /** @type {Record<string, any>} */
   const settings = {}
   const set = (/** @type {unknown} */ v) => v !== undefined && v !== null && v !== ''
@@ -405,5 +479,5 @@ export function loadForest(service, o = {}) {
     const v = [o.flags?.[key], fromEnv, section[key]].find(set) ?? spec.default
     settings[key] = spec.path && typeof v === 'string' && v ? untilde(v, home, o.cwd) : v
   }
-  return { path, explicit, present, forest, section, projects, settings, error }
+  return { path, explicit, present, forest, section, projects, telemetry, settings, error }
 }

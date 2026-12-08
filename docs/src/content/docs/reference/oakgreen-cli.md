@@ -29,7 +29,7 @@ sidebar:
 
 | Path | Holds |
 | --- | --- |
-| `~/.oakgreen/forest.json` | Config: a `projects` map with one entry per repository, then one section per service (`cambium`, `mycelium`, `canopy`, `graft`, `proxy`) for machine-wide settings and defaults. No secrets. |
+| `~/.oakgreen/forest.json` | Config: a `projects` map with one entry per repository, then one section per service (`cambium`, `mycelium`, `canopy`, `graft`, `proxy`) for machine-wide settings and defaults, and `telemetry` for where traces go. No secrets. |
 | `~/.oakgreen/env` | Secrets, `KEY=value`, mode 600. |
 | `~/.oakgreen/<service>/` | The service's state, e.g. `cambium/cambium.db`, `cambium/otel/traces.jsonl`, `mycelium/status.json`. |
 | `~/.oakgreen/<service>/logs/` | The service's logs. |
@@ -56,7 +56,8 @@ sidebar:
   "mycelium": { "discordGuild": "456" },
   "canopy": { "port": 4317 },
   "graft": { "defaultApp": "you-agents", "owners": { "you": "you-agents" } },
-  "proxy": { "routes": { "grafana": 3000 } }
+  "proxy": { "routes": { "grafana": 3000 } },
+  "telemetry": { "endpoint": "http://127.0.0.1:4318", "timeoutMs": 2000, "claudeCode": true }
 }
 ```
 

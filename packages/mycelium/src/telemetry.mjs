@@ -65,7 +65,9 @@ export function otlpConfigured(env) {
 export async function createTracing({ env = process.env, exporter, serviceName = SERVICE_NAME } = {}) {
   if (!exporter && !otlpConfigured(env)) return NO_TRACING
   const [sdk, res] = await Promise.all([import('@opentelemetry/sdk-trace'), import('@opentelemetry/resources')])
-  const out = exporter ?? new (await import('@opentelemetry/exporter-trace-otlp-http')).OTLPTraceExporter()
+  const out =
+    exporter ??
+    new (await import('@opentelemetry/exporter-trace-otlp-http')).OTLPTraceExporter(otlpOptions(env, 'traces'))
   const resource = res
     .defaultResource()
     .merge(res.resourceFromAttributes({ 'service.name': serviceName }))
@@ -86,6 +88,24 @@ export async function createTracing({ env = process.env, exporter, serviceName =
       await provider.shutdown()
     },
   }
+}
+
+/**
+ * An OTLP/HTTP exporter's `url` and `timeoutMillis` from `env`, the standard variables' meaning: the signal's own
+ * endpoint as is, else the base endpoint plus `/v1/<signal>`; the signal's timeout, else the shared one. The
+ * exporters would read these from `process.env` only, so a service's merged settings (forest.json's `telemetry`,
+ * `~/.oakgreen/env`) are passed this way. Headers still come from the process environment.
+ *
+ * @param {Record<string, string | undefined>} env @param {'traces' | 'metrics'} signal
+ * @returns {{ url?: string, timeoutMillis?: number }}
+ */
+export function otlpOptions(env, signal) {
+  const S = signal.toUpperCase()
+  const own = env[`OTEL_EXPORTER_OTLP_${S}_ENDPOINT`]
+  const base = env.OTEL_EXPORTER_OTLP_ENDPOINT
+  const url = own || (base ? `${base.replace(/\/+$/, '')}/v1/${signal}` : undefined)
+  const timeout = Number(env[`OTEL_EXPORTER_OTLP_${S}_TIMEOUT`] || env.OTEL_EXPORTER_OTLP_TIMEOUT)
+  return { ...(url && { url }), ...(timeout > 0 && { timeoutMillis: timeout }) }
 }
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/

@@ -34,16 +34,19 @@ Every graph run is traced. The doctor does not check tracing; the checks below a
      -d '{"resourceSpans":[]}' http://127.0.0.1:4318/v1/traces
    ```
 
-## Point cambium and mycelium at it
+## Point the stack at it
 
-Add to `~/.oakgreen/env`:
+Add a `telemetry` section to `~/.oakgreen/forest.json`:
 
-```sh
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-OTEL_EXPORTER_OTLP_TIMEOUT=2000
+```json
+"telemetry": {
+  "endpoint": "http://127.0.0.1:4318",
+  "timeoutMs": 2000,
+  "claudeCode": true
+}
 ```
 
-Then `oakgreen restart cambium` and `oakgreen restart mycelium`. A value in cambium's launchd agent wins over the file.
+Then `oakgreen restart cambium` and `oakgreen restart mycelium`. `claudeCode` also sends Claude Code's own spans from every worker; leave it out to keep them off.
 
 Check: `~/.oakgreen/cambium/otel/traces.jsonl` grows after the next graph run, and canopy's **Debug › Traces** lists it. Until then canopy says tracing is off. Issues mycelium files start their trace.
 
@@ -61,25 +64,11 @@ The UI is on `http://127.0.0.1:16686`. Without Jaeger, the collector still write
 2. Enable X-Ray Transaction Search in the region, and give the collector's process AWS credentials through the default chain (for example a profile in `~/.aws`).
 3. `oakgreen restart otelcol`, then check `~/.oakgreen/cambium/logs/otelcol.log` for export errors.
 
-cambium's environment stays the same.
+`forest.json` stays the same.
 
-## Add Claude Code's own spans
+## About Claude Code's own spans
 
-Add to `worker.env` in the cambium config:
-
-```json
-"worker": {
-  "env": {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
-    "OTEL_TRACES_EXPORTER": "otlp",
-    "OTEL_METRICS_EXPORTER": "none",
-    "OTEL_LOGS_EXPORTER": "none",
-    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318"
-  }
-}
-```
+`claudeCode: true` gives each worker request timing and tokens beside cambium's own worker spans.
 
 :::caution
 These spans carry your account's email and ids. The shipped collector configs delete them; a config of your own must too.

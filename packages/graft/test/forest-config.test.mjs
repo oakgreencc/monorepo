@@ -6,7 +6,18 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { appFor, graftHome, loadUserConfig } from '../src/config.mjs'
-import { isSlug, loadForest, projectsFor, projectsOf, secretOf, untilde } from '../src/forest.mjs'
+import {
+  claudeCodeEnv,
+  isSlug,
+  loadForest,
+  NO_TELEMETRY,
+  projectsFor,
+  projectsOf,
+  secretOf,
+  telemetryOf,
+  untilde,
+  withTelemetryEnv,
+} from '../src/forest.mjs'
 
 const home = () => mkdtempSync(join(tmpdir(), 'graft-forest-'))
 
@@ -193,6 +204,50 @@ test('loadForest: an unmigrated machine is refused, naming oakgreen config migra
   assert.match(String(shape.error?.message), /cambium\.repos.*oakgreen config migrate/)
   const both = loadForest('canopy', { ...fake({ [FOREST]: '{' }, ['/h/.canopy']), env: {} })
   assert.equal(both.error?.migrate, true, 'the migration refusal wins over a parse error')
+})
+
+test("telemetry: forest.json's shared section, checked; absent is off", () => {
+  assert.deepEqual(telemetryOf({}), NO_TELEMETRY)
+  const t = telemetryOf({ telemetry: { endpoint: 'http://127.0.0.1:4318', timeoutMs: 2000, claudeCode: true } })
+  assert.deepEqual(t, { endpoint: 'http://127.0.0.1:4318', timeoutMs: 2000, claudeCode: true })
+  assert.throws(() => telemetryOf({ telemetry: { endpont: 'x' } }), /telemetry\.endpont: telemetry holds/)
+  assert.throws(() => telemetryOf({ telemetry: { endpoint: '127.0.0.1:4318' } }), /http\(s\) URL/)
+  assert.throws(() => telemetryOf({ telemetry: { timeoutMs: '2000' } }), /timeoutMs/)
+  assert.throws(() => telemetryOf({ telemetry: { claudeCode: 'yes' } }), /claudeCode/)
+
+  const loaded = loadForest('cambium', {
+    config: '/f.json',
+    env: {},
+    legacy: false,
+    read: () => JSON.stringify({ telemetry: { endpoint: 'http://c:4318' } }),
+  })
+  assert.equal(loaded.error, null)
+  assert.equal(loaded.telemetry.endpoint, 'http://c:4318')
+  const bad = loadForest('cambium', {
+    config: '/f.json',
+    env: {},
+    legacy: false,
+    read: () => JSON.stringify({ telemetry: { endpoint: 1 } }),
+  })
+  assert.match(String(bad.error?.message), /telemetry\.endpoint/)
+  assert.deepEqual(bad.telemetry, NO_TELEMETRY)
+})
+
+test('withTelemetryEnv: OTEL_* from the section where the environment has none; claudeCodeEnv only when on', () => {
+  const t = { endpoint: 'http://c:4318', timeoutMs: 2000, claudeCode: true }
+  const env = { HOME: '/h', OTEL_EXPORTER_OTLP_TIMEOUT: '500' }
+  assert.deepEqual(withTelemetryEnv(env, t), {
+    HOME: '/h',
+    OTEL_EXPORTER_OTLP_ENDPOINT: 'http://c:4318',
+    OTEL_EXPORTER_OTLP_TIMEOUT: '500',
+  })
+  assert.deepEqual(env, { HOME: '/h', OTEL_EXPORTER_OTLP_TIMEOUT: '500' }, 'the input is not changed')
+  assert.deepEqual(withTelemetryEnv({ A: '1' }, NO_TELEMETRY), { A: '1' })
+
+  assert.equal(claudeCodeEnv(t).CLAUDE_CODE_ENABLE_TELEMETRY, '1')
+  assert.equal(claudeCodeEnv(t).OTEL_EXPORTER_OTLP_ENDPOINT, 'http://c:4318')
+  assert.deepEqual(claudeCodeEnv({ ...t, claudeCode: false }), {})
+  assert.deepEqual(claudeCodeEnv({ ...t, endpoint: null }), {})
 })
 
 test('untilde and isSlug', () => {

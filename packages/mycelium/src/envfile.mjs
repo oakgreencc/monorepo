@@ -13,7 +13,7 @@
  * are strings, numbers or booleans; a list joins with commas. A literal credential in forest.json is refused.
  */
 import { existsSync, readFileSync } from 'node:fs'
-import { envFilePath, forestPath, loadForest, readEnvFile, secretOf } from '@oakgreencc/graft/forest'
+import { envFilePath, forestPath, loadForest, readEnvFile, secretOf, withTelemetryEnv } from '@oakgreencc/graft/forest'
 
 export { envFilePath, parseEnvFile } from '@oakgreencc/graft/forest'
 
@@ -170,7 +170,7 @@ export function projectEnv(slug, section, machine) {
 }
 
 /**
- * The environment over `~/.oakgreen/env` over forest.json's `mycelium` section, and each project with a `mycelium`
+ * The environment over `~/.oakgreen/env` over forest.json's `mycelium` section (and its `telemetry` section's OTEL_*), and each project with a `mycelium`
  * subsection, its environment ({@link projectEnv}). `file` is the env file read, or null when there is none. Throws
  * on forest.json in the old shape (`mycelium.repo`) and on a machine still holding `~/.mycelium` (run
  * `oakgreen config migrate`).
@@ -186,7 +186,8 @@ export function withEnvFile(env, o = {}) {
   if (loaded.error) throw loaded.error
   const file = readEnvFile(where, read)
   /** @type {Env} */
-  const merged = { ...sectionEnv(loaded.section), ...file.values }
+  // forest.json's shared `telemetry` section supplies OTEL_* under everything else.
+  const merged = withTelemetryEnv({ ...sectionEnv(loaded.section), ...file.values }, loaded.telemetry)
   for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== '') merged[k] = v
   const projects = loaded.projects.map((p) => ({
     slug: p.slug,

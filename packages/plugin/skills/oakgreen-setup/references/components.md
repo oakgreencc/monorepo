@@ -69,7 +69,7 @@ Run (each with a yes):
 1. `otelcol-contrib` on `PATH`: `command -v otelcol-contrib`. If missing, it is a download from the [otelcol releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) (`otelcol-contrib_<v>_darwin_arm64.tar.gz`, or `darwin_amd64` on Intel) into `/opt/homebrew/bin` or `/usr/local/bin`, as in cambium's README "Local collector". The agent's `PATH` is `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`, so it must be in one of those.
 2. `mkdir -p ~/.oakgreen/cambium/otel ~/.oakgreen/cambium/logs && cp "$OTEL_DIR/otelcol.yaml" ~/.oakgreen/cambium/otel/otelcol.yaml` (or `otelcol-aws.yaml` saved under the same name, for AWS), then `otelcol-contrib validate --config ~/.oakgreen/cambium/otel/otelcol.yaml`.
 3. `cp "$OTEL_DIR/com.oakgreencc.otelcol.plist" ~/Library/LaunchAgents/`, then `oakgreen start otelcol`.
-4. cambium's and mycelium's `OTEL_*`: add `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` and `OTEL_EXPORTER_OTLP_TIMEOUT=2000` to `~/.oakgreen/env` (cambium reads any its environment lacks from there, so a `cambium install` does not lose them).
+4. Add a `telemetry` section to `~/.oakgreen/forest.json` (show the diff, ask): `"telemetry": { "endpoint": "http://127.0.0.1:4318", "timeoutMs": 2000 }`, plus `"claudeCode": true` if the user wants Claude Code's own spans from workers. Not in `~/.oakgreen/env`: it is not a secret.
 5. `oakgreen restart cambium`, and `oakgreen restart mycelium` if chosen. cambium's agent must exist (step 5 of the run order writes it; do this right after).
 6. Jaeger (optional): `docker run -d --name jaeger -p 16686:16686 -p 14317:4317 jaegertracing/jaeger:latest`; UI on `http://127.0.0.1:16686`. AWS: the collector's process needs AWS credentials from the default chain, and X-Ray Transaction Search enabled; that is a human step.
 
@@ -77,7 +77,7 @@ Check:
 
 - `oakgreen services otelcol` shows it running.
 - `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' -d '{"resourceSpans":[]}' http://127.0.0.1:4318/v1/traces` prints `200`.
-- `grep OTEL_EXPORTER_OTLP_ENDPOINT ~/.oakgreen/env` prints the endpoint.
+- `python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.oakgreen/forest.json')))['telemetry']['endpoint'])"` prints the endpoint.
 - `~/.oakgreen/cambium/otel/traces.jsonl` grows after cambium's next graph run.
 
 The doctor does not check tracing; these checks are its proof.

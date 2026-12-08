@@ -40,7 +40,7 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | Symptom | Fix |
 | --- | --- |
 | `curl …:4318/v1/traces` is refused | otelcol is not running. Check `oakgreen services otelcol` and `~/.oakgreen/cambium/logs/otelcol.log`; often `otelcol-contrib` is not in `/opt/homebrew/bin` or `/usr/local/bin`. |
-| No traces in canopy | `OTEL_EXPORTER_OTLP_ENDPOINT` is not in `~/.oakgreen/env`, or cambium has not restarted since it was added. See [Set up tracing](/how-to/set-up-tracing/). |
+| No traces in canopy | `forest.json` has no `telemetry.endpoint`, or cambium has not restarted since it was added. See [Set up tracing](/how-to/set-up-tracing/). |
 
 ## graft refusals
 

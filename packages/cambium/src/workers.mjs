@@ -22,6 +22,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { claudeCodeEnv, NO_TELEMETRY } from '@oakgreencc/graft/forest'
 import { settingsOf } from './config.mjs'
 import { readConvention, topicOf } from './convention.mjs'
 import { exec as defaultExec } from './github.mjs'
@@ -35,7 +36,8 @@ import { exec as defaultExec } from './github.mjs'
  * }} StartSpec
  *   `readOnly`: a disposable checkout for a worker that only reads (triage): detached at the base branch, no
  *   install, hydrate or prepare, no Edit/Write; `branch` only names its directory (see {@link topicOf}).
- *   `env`: added to the worker's environment after `config.worker.env` (the step's `TRACEPARENT`).
+ *   `env`: added to the worker's environment after Claude Code's telemetry and `config.worker.env` (the step's
+ *   `TRACEPARENT`).
  * @typedef {{
  *   pid: number, worktree: string, stdout: string, stderr: string, prompt: string, exited: Promise<number | null>,
  *   reused: string | null,
@@ -348,7 +350,9 @@ export function processSpawner({
               },
         ),
         ...(repo.workerApp ? { GRAFT_APP: repo.workerApp } : {}),
-        // config.worker.env (e.g. Claude Code's own telemetry), then this start's (TRACEPARENT).
+        // Claude Code's own spans (forest.json's telemetry.claudeCode), config.worker.env over them, then this
+        // start's (TRACEPARENT).
+        ...claudeCodeEnv(config.telemetry ?? NO_TELEMETRY),
         ...config.worker.env,
         ...extraEnv,
       }

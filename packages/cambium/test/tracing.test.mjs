@@ -13,14 +13,7 @@ import {
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace'
 import { z } from 'zod'
 import { advance, defineGraph, defineNode, defineWait } from '@oakgreencc/cambium/graph'
-import {
-  advanceHooks,
-  createTelemetry,
-  otlpMetricsConfigured,
-  traceparentFor,
-  withOtelEnvFile,
-  workerSpans,
-} from '../src/tracing.mjs'
+import { advanceHooks, createTelemetry, otlpMetricsConfigured, traceparentFor, workerSpans } from '../src/tracing.mjs'
 
 const TP = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'
 const BASE = { graph: 'task', graphVersion: 3, attempt: 2, repo: 'o/r', issue: 7 }
@@ -476,24 +469,4 @@ test('workerSpans: tool targets and errors, per-turn tokens, the result text and
   assert.equal(session?.attributes['claude.result.text'], 'Opened PR #9.')
   assert.equal(session?.attributes['claude.context.max_tokens'], 12 + 3000 + 5)
   await t.shutdown()
-})
-
-test('withOtelEnvFile: OTEL_* from ~/.oakgreen/env fill gaps; the environment wins; other keys stay out', () => {
-  /** @type {string[]} */
-  const read = []
-  const file = "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318\nOTEL_EXPORTER_OTLP_TIMEOUT='2000'\nGH_TOKEN=x\n"
-  /** @type {Record<string, string | undefined>} */
-  const env = { HOME: '/h', OTEL_EXPORTER_OTLP_TIMEOUT: '500' }
-  withOtelEnvFile(env, (p) => {
-    read.push(p)
-    return file
-  })
-  assert.deepEqual(read, ['/h/.oakgreen/env'])
-  assert.equal(env.OTEL_EXPORTER_OTLP_ENDPOINT, 'http://127.0.0.1:4318')
-  assert.equal(env.OTEL_EXPORTER_OTLP_TIMEOUT, '500')
-  assert.equal(env.GH_TOKEN, undefined)
-  /** @type {Record<string, string | undefined>} */
-  const none = { HOME: '/h' }
-  withOtelEnvFile(none, () => null)
-  assert.deepEqual(none, { HOME: '/h' })
 })

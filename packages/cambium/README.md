@@ -96,7 +96,7 @@ A worker is `claude -p --output-format stream-json --verbose --thinking-display 
 - in its own worktree, by the target repo's [worktree convention](#target-repo-convention);
 - behind the prepare step: `node src/prepare.mjs -- claude …` runs install-fresh, hydrate and the repo's `prepare` commands in the worktree, writing to the worker's stderr log, then becomes the worker. It runs in the detached process so a long install never blocks a tick;
 - detached, leading its own process group (a kill takes the group and, by a `ps` snapshot, every descendant), stdin from the prompt file;
-- with `CAMBIUM_REPO`, `CAMBIUM_ISSUE`, `CAMBIUM_PHASE`, `CAMBIUM_BRANCH` set, `GRAFT_APP=<the project's app, else worker.graftApp>` when configured, then `worker.env`, then `TRACEPARENT` (the starting node's span) when [tracing](#tracing) is on;
+- with `CAMBIUM_REPO`, `CAMBIUM_ISSUE`, `CAMBIUM_PHASE`, `CAMBIUM_BRANCH` set, `GRAFT_APP=<the project's app, else worker.graftApp>` when configured, then Claude Code's telemetry when `telemetry.claudeCode` is on, then `worker.env`, then `TRACEPARENT` (the starting node's span) when [tracing](#tracing) is on;
 - with its prompt, stdout and stderr at `<paths.logs>/<owner>__<name>/issue-<n>/a<attempt>-<stamp>.{prompt.md,out.log,err.log}`, keeping the newest `logs.keepPerIssue` runs per issue.
 
 The prompt states the four-point contract (task issue, `pnpm verify`, `graft publish <branch> … --closes <n>`, `graft ci wait`), the attempt, the existing PR if any (`graft advance` onto it), the last failure, the issue's history, the issue body, and the worktree's `AGENTS.md`.
@@ -184,7 +184,7 @@ A `cambium.repos` list is the old shape: cambium refuses it and names `oakgreen 
 
 - `intake.adopt` (default `true`) and `intake.ignoreLabels` (default `[]`): see Adopt in [the tick](#one-tick).
 - `costFlagUsd`: an open issue whose task-phase cost is over this many US dollars with no merged PR closing it is `flagged` in the heartbeat; canopy lists it in the Inbox as a session candidate. `0` turns the flag off.
-- `worker.env` is extra environment for every worker (string values only), e.g. Claude Code's own telemetry ([Tracing](#claude-codes-own-spans-under-the-worker)).
+- `worker.env` is extra environment for every worker (string values only); it overrides the Claude Code telemetry variables `telemetry.claudeCode` sets ([Tracing](#claude-codes-own-spans-under-the-worker)).
 
 - The daemon re-reads `forest.json` before every tick, so caps, limits, `tickSeconds`, the projects, priority labels, `release` and `worker` take effect without a restart (logged as `config reloaded: <keys>`). `host`, `paths`, `logs` and `graft` are baked in at start: a change to them logs `restart cambium to apply` once and is not applied. A file that does not load, or has no repo, keeps the running config and logs one warning until it is fixed.
 - A project's `path` is a local clone; worktrees are added from it and `graft` runs in it.
@@ -272,7 +272,7 @@ cambium updates itself only when it is a **global npm install** (`<prefix>/lib/n
 
 - **`cambium update`** installs, then `launchctl kill TERM gui/<uid>/com.oakgreencc.cambium`: the daemon finishes its tick and exits, and KeepAlive starts the new version. Workers keep running and are re-adopted. When the agent is not loaded it only installs.
 - **`"update": { "auto": true }`** (off by default; reloaded with the config) makes the daemon check every `update.checkMinutes` (default 360, at least 5) between ticks. On a newer version it installs it, logs `updating cambium a → b`, and ends its loop; the process exits and launchd starts the new one. Only when it is the launchd agent (`XPC_SERVICE_NAME=com.oakgreencc.cambium`), since nothing else would bring it back; otherwise, or when it is not a global install, it logs why once and skips. A failed check or install is a warning and is retried at the next check. The last check time is `update.lastCheck` in the SQLite `control` table.
-- The plist is never rewritten, so env added by hand (e.g. `OTEL_*`) survives an update. To pick up a plist change, `oakgreen reload cambium`.
+- The plist is never rewritten, so env added by hand survives an update. To pick up a plist change, `oakgreen reload cambium`.
 
 ## Snapshots (`snapshots.json`)
 
@@ -879,7 +879,7 @@ if (polled.ready) out = await app.invoke(new Command({ resume: polled.output }),
 
 ## Tracing
 
-`src/tracing.mjs` is OpenTelemetry for cambium, configured only by the standard `OTEL_*` variables with `service.name=cambium`. It reuses mycelium's `createTracing` (same packages, same on/off rule): **on only when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set**, unless `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none`; otherwise nothing is imported and every call is a no-op. Metrics follow the same rule for their signal (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `OTEL_METRICS_EXPORTER`). With an endpoint but no collector, shutdown can take ~8 s; set `OTEL_EXPORTER_OTLP_TIMEOUT=2000` for the daemon. `OTEL_*` the environment lacks are filled in from `~/.oakgreen/env` (`withOtelEnvFile`), so `cambium install` rewriting the launchd plist does not turn tracing off.
+`src/tracing.mjs` is OpenTelemetry for cambium, with `service.name=cambium`, configured by forest.json's shared `telemetry` section (`endpoint`, `timeoutMs`, `claudeCode`; see oakgreen's README) under the standard `OTEL_*` variables, which win. It reuses mycelium's `createTracing` (same packages, same on/off rule): **on only when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set**, unless `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none`; otherwise nothing is imported and every call is a no-op. Metrics follow the same rule for their signal (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `OTEL_METRICS_EXPORTER`). With an endpoint but no collector, shutdown can take ~8 s; set `telemetry.timeoutMs: 2000`. The section becomes `OTEL_EXPORTER_OTLP_*` (`withTelemetryEnv`) for the exporters, which are handed their URL and timeout (mycelium's `otlpOptions`) rather than reading `process.env`. It is read at start: `oakgreen restart cambium` after changing it.
 
 Why not a shared package: cambium is published to npm, so it can only depend on published packages; a new publishable `@oakgreencc/telemetry` needs a protected `nx.json` release change. mycelium already publishes `createTracing`, so it gained a `serviceName` option and cambium depends on `@oakgreencc/mycelium` (which also gives it `parseTraceparent` for the intake trace).
 
@@ -962,24 +962,10 @@ telemetry.workerSpans(stream, parent)   // same, with cambium's tracer
   └ claude_code.llm_request
 ```
 
-Workers already get `TRACEPARENT`, so turning these on is config only:
-
-```jsonc
-"worker": {
-  "env": {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
-    "OTEL_TRACES_EXPORTER": "otlp",
-    "OTEL_METRICS_EXPORTER": "none",
-    "OTEL_LOGS_EXPORTER": "none",
-    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318"
-  }
-}
-```
+Workers already get `TRACEPARENT`, so turning these on is `"claudeCode": true` in forest.json's `telemetry` section. Each worker then gets `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=none`, `OTEL_LOGS_EXPORTER=none`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` and the endpoint (graft's `claudeCodeEnv`); `worker.env` overrides any of them.
 
 - They complement the stream-json spans rather than replace them: they carry per-request timing and tokens but no cost, and need telemetry on in the worker; `claude.session` carries the session's `claude.cost_usd` and works without it. With both on, a worker has `claude.*` and `claude_code.*` spans side by side under start-worker.
-- **Identity in spans.** Every `claude_code.*` span carries `user.email`, `user.account_uuid`, `user.account_id` and `organization.id`. Fine for the local collector file; mind it before exporting elsewhere (strip them in the collector with an `attributes` processor).
+- **Identity in spans.** Every `claude_code.*` span carries `user.email`, `user.account_uuid`, `user.account_id` and `organization.id`. The shipped collector configs delete them.
 
 ### Does `claude -p` export traces that honour `TRACEPARENT`? (the docs)
 
@@ -1012,13 +998,13 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.oakgreencc.otelcol.p
 # 3. Jaeger UI on :16686, OTLP/gRPC on 14317 (its 4318 would clash with the collector)
 docker run -d --name jaeger -p 16686:16686 -p 14317:4317 jaegertracing/jaeger:latest
 
-# 4. point cambium and mycelium at it: these lines in ~/.oakgreen/env, then restart both
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_EXPORTER_OTLP_TIMEOUT=2000
+# 4. point cambium and mycelium at it: in ~/.oakgreen/forest.json, then restart both
+#    "telemetry": { "endpoint": "http://127.0.0.1:4318", "timeoutMs": 2000, "claudeCode": true }
 ```
 
 Without Jaeger running the collector still writes the files; the Jaeger exporter just logs failures. Both shipped configs drop `claude_code.tool.blocked_on_user` and `claude_code.tool.execution` spans (a headless worker is never blocked on a user; `.execution` repeats its parent) and delete `user.email`, `user.account_uuid`, `user.account_id`, `user.id` and `organization.id` from span and resource attributes. Stop it with `launchctl bootout gui/$(id -u)/com.oakgreencc.otelcol`.
 
-**AWS** is a collector-config change only: [`otel/otelcol-aws.yaml`](otel/otelcol-aws.yaml) keeps the same receiver and sends traces to X-Ray's OTLP endpoint (`https://xray.<region>.amazonaws.com/v1/traces`, `otlphttp` + `sigv4auth` with `service: xray`; needs X-Ray Transaction Search enabled) and metrics to Amazon Managed Service for Prometheus (`prometheusremotewrite` + `sigv4auth` with `service: aps`). Credentials come from the default AWS chain of the collector's process. cambium's env stays `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`.
+**AWS** is a collector-config change only: [`otel/otelcol-aws.yaml`](otel/otelcol-aws.yaml) keeps the same receiver and sends traces to X-Ray's OTLP endpoint (`https://xray.<region>.amazonaws.com/v1/traces`, `otlphttp` + `sigv4auth` with `service: xray`; needs X-Ray Transaction Search enabled) and metrics to Amazon Managed Service for Prometheus (`prometheusremotewrite` + `sigv4auth` with `service: aps`). Credentials come from the default AWS chain of the collector's process. forest.json's `telemetry.endpoint` stays `http://127.0.0.1:4318`.
 
 ## Lessons from the old Clock
 
