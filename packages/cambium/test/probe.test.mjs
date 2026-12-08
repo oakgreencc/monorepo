@@ -270,3 +270,14 @@ test('a reused snapshot marks its release part not fresh, as a kept one is', asy
   assert.deepEqual(ctx.reads.get(h.deps.config.repos[0].slug), { kind: 'probe', why: null })
   assert.equal(reused.release?.fresh, false)
 })
+
+test('each full read logs its GraphQL cost and how long it took; a reused read logs none', async () => {
+  const h = probed({ issues: [task(1)] })
+  await tick(h.deps)
+  const reads = () => h.events.filter((e) => e.msg.startsWith('snapshot read'))
+  assert.equal(reads().length, 1)
+  assert.match(reads()[0].msg, /^snapshot read \(first\): cost 10, \d+ms$/)
+  assert.equal(reads()[0].repo, 'o/r')
+  await h.next()
+  assert.equal(reads().length, 1, 'all 304: no read, no line')
+})

@@ -7,7 +7,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { resolveConfig } from '../src/config.mjs'
-import { graftGitHub, ISSUES_PAGE_QUERY, issuesQuery, SNAPSHOT_QUERY } from '../src/github.mjs'
+import {
+  graftGitHub,
+  ISSUES_FIRST,
+  ISSUES_PAGE_QUERY,
+  issuesQuery,
+  oldestCommentsQuery,
+  RECENT_COMMENTS,
+  SNAPSHOT_QUERY,
+} from '../src/github.mjs'
 import { addIssues, normalize, unreadCloses } from '../src/snapshot.mjs'
 import { byPriorityThenAge, move } from '../src/labels.mjs'
 import { plist } from '../src/launchd.mjs'
@@ -599,7 +607,7 @@ test('graft client: behindBase compares the base branch to the PR head, live; up
   ])
 })
 
-test('graft client: more than 100 queued issues → it follows the cursor (the newest are scheduled too)', async () => {
+test('graft client: more queued issues than the first page → it follows the cursor until every one is read', async () => {
   const issue = (/** @type {number} */ n) => ({
     number: n,
     title: `T${n}`,
@@ -608,12 +616,25 @@ test('graft client: more than 100 queued issues → it follows the cursor (the n
     createdAt: '2026-11-01T00:00:00Z',
     body: '',
     labels: { nodes: [{ name: 'q:task' }] },
-    comments: { nodes: [] },
+    recent: { totalCount: 0, nodes: [] },
   })
+  const range = (/** @type {number} */ from, /** @type {number} */ count) =>
+    Array.from({ length: count }, (_, i) => issue(from + i))
+  // ISSUES_FIRST + 102 queued issues: the snapshot's first page, then pages of 100 from ISSUES_PAGE_QUERY.
   const first = /** @type {any} */ (structuredClone(graphqlAnswer))
-  first.repository.issues = { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [issue(5)] }
-  const second = { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: 'c2' }, nodes: [issue(6)] } } }
-  const answers = [JSON.stringify(first), JSON.stringify(second)]
+  first.repository.issues = { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: range(1, ISSUES_FIRST) }
+  first.rateLimit = { cost: 7, remaining: 4993, resetAt: '2026-11-16T13:00:00Z' }
+  const page = (/** @type {number} */ from, /** @type {number} */ count, /** @type {string | null} */ next) => ({
+    rateLimit: { cost: 1, remaining: next ? 4992 : 4991, resetAt: '2026-11-16T13:00:00Z' },
+    repository: {
+      issues: { pageInfo: { hasNextPage: next !== null, endCursor: next ?? 'end' }, nodes: range(from, count) },
+    },
+  })
+  const answers = [
+    JSON.stringify(first),
+    JSON.stringify(page(ISSUES_FIRST + 1, 100, 'c2')),
+    JSON.stringify(page(ISSUES_FIRST + 101, 2, null)),
+  ]
   /** @type {string[][]} */
   const argv = []
   const config = resolveConfig({ repos: [{ slug: 'o/r', path: '/src/r' }] })
@@ -621,11 +642,65 @@ test('graft client: more than 100 queued issues → it follows the cursor (the n
     config,
     exec: async (_cmd, args) => {
       argv.push(args)
-      return /** @type {string} */ (answers.shift())
+      return /** @type {string} */ (answers.shift() ?? '{}')
     },
   })
   const snap = await gh.read('o/r')
-  assert.deepEqual([...snap.issues.keys()].sort(), [5, 6])
-  assert.equal(argv[1][1], ISSUES_PAGE_QUERY)
-  assert.equal(JSON.parse(argv[1][3]).after, 'c1')
+  const queued = [...snap.issues.keys()].filter((n) => n <= ISSUES_FIRST + 102)
+  assert.equal(queued.length, ISSUES_FIRST + 102, 'every queued issue, across three pages')
+  assert.deepEqual(
+    snap.rateLimit,
+    { cost: 9, remaining: 4991, resetAt: '2026-11-16T13:00:00Z' },
+    "the read's cost is all three queries'; the budget left is the last one's",
+  )
+  assert.deepEqual(
+    argv.slice(1, 3).map((a) => [a[1], JSON.parse(a[3]).after]),
+    [
+      [ISSUES_PAGE_QUERY, 'c1'],
+      [ISSUES_PAGE_QUERY, 'c2'],
+    ],
+  )
+})
+
+test('graft client: an issue with more comments than `recent` holds gets its oldest read too, for its marker', async () => {
+  const marker = renderMarker(newMarker({ attempt: 1 }))
+  const long = {
+    number: 70,
+    title: 'long',
+    url: 'u70',
+    state: 'OPEN',
+    createdAt: '2026-11-01T00:00:00Z',
+    body: '',
+    labels: { nodes: [{ name: 'q:task' }] },
+    recent: {
+      totalCount: RECENT_COMMENTS + 5,
+      nodes: [{ databaseId: 900, createdAt: '2026-11-02T00:00:00Z', body: 'late', author: { login: 'james' } }],
+    },
+  }
+  const short = { ...long, number: 71, recent: { totalCount: 1, nodes: long.recent.nodes } }
+  const first = /** @type {any} */ (structuredClone(graphqlAnswer))
+  first.repository.issues = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [long, short] }
+  const oldest = {
+    repository: { i70: { comments: { nodes: [{ databaseId: 11, body: marker, author: { login: 'bot' } }] } } },
+  }
+  const answers = [JSON.stringify(first), JSON.stringify(oldest)]
+  /** @type {string[][]} */
+  const argv = []
+  const config = resolveConfig({ repos: [{ slug: 'o/r', path: '/src/r' }] })
+  const gh = graftGitHub({
+    config,
+    exec: async (_cmd, args) => {
+      argv.push(args)
+      return /** @type {string} */ (answers.shift() ?? '{}')
+    },
+  })
+  const snap = await gh.read('o/r')
+  assert.equal(argv[1][1], oldestCommentsQuery([70]), 'one query, for the long issue only')
+  assert.equal(snap.issues.get(70)?.stateComment?.id, 11)
+  assert.equal(snap.issues.get(71)?.stateComment, null)
+  assert.deepEqual(
+    snap.issues.get(70)?.comments?.map((c) => c.id),
+    [900],
+    '`Issue.comments` stays the newest ones',
+  )
 })
