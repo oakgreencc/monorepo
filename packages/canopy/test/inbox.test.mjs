@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { cachedIssues } from '../src/github.mjs'
 import { facetsOf, groupOf, inboxGroups, inboxItems, inboxStats, priorityRank, viewOf } from '../src/inbox.mjs'
-import { issueDetail } from '../src/issue.mjs'
+import { newMarker, renderMarker } from '@oakgreencc/cambium/marker'
+import { askOf, issueDetail } from '../src/issue.mjs'
 import { markdown } from '../src/markdown.mjs'
 import { iso, T0 } from './fixtures.mjs'
 
@@ -255,6 +256,40 @@ test('issueDetail pins the state comment and keeps the newest others, counting w
   assert.deepEqual(d.labels, ['q:human'])
   assert.equal(issueDetail({ repository: { issue: null } }, REPO, 5), null)
   assert.throws(() => issueDetail({}, REPO, 5), /no repository/)
+})
+
+test('askOf reads the typed ask from a to-human state comment, else the hand-off reason, else nothing', () => {
+  const body = (/** @type {any} */ m) => renderMarker(newMarker(m))
+  const chore = { kind: 'chore', question: 'Set up the closed track in Play Console.', interactive: false }
+  assert.deepEqual(askOf(body({ node: 'to-human', ask: chore })), {
+    kind: 'chore',
+    question: 'Set up the closed track in Play Console.',
+    options: [],
+    recommendation: null,
+  })
+  const options = [
+    { label: 'Small', detail: 'Name only' },
+    { label: 'Full', detail: 'With OAuth' },
+  ]
+  const decide = { kind: 'decide', question: ' Which scope? ', options, recommendation: 'Small', interactive: false }
+  assert.deepEqual(askOf(body({ node: 'to-human', ask: decide })), {
+    kind: 'decide',
+    question: 'Which scope?',
+    options,
+    recommendation: 'Small',
+  })
+  const reason = "Pick a region.\n\n(triage's ask was invalid and was dropped: options: too few)"
+  const history = [{ at: iso(0), attempt: 1, outcome: 'needs-human', reason }]
+  assert.deepEqual(askOf(body({ node: 'to-human', history })), {
+    kind: null,
+    question: 'Pick a region.',
+    options: [],
+    recommendation: null,
+  })
+  assert.equal(askOf(body({ node: 'to-human', ask: chore, status: 'done' })), null, 'a done hand-off asks nothing')
+  assert.equal(askOf(body({ node: 'triaging', ask: chore })), null, 'only to-human asks')
+  assert.equal(askOf('plain comment'), null)
+  assert.equal(askOf(null), null)
 })
 
 test('cachedIssues: one fetch per ttl, the last good answer kept beside a failed refresh', async () => {

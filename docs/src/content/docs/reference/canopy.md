@@ -97,6 +97,8 @@ Approvals are matched before the other groups.
 
 ### Interactive session
 
+The reading pane's action box starts with the ask from cambium's state comment, above the answer box. For `ask:decide` it shows the question, the options and the recommendation. For `ask:chore` it shows the steps under **What to do**, and for `ask:verify` the check under **Check this**, each followed by **Mark done**. With no ask in the state comment, it shows one line for the item's group, and cambium's hand-off reason, when there is one, under **cambium's full reason**.
+
 A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<name>/issue-<n>.md`, currently `why:budget` only) shows **Interactive session** in the reading pane: the command `cd <repo path> && claude "$(cat <brief>)"` a **Copy** button, and, when `--deeplink` is set, an **Open** button that follows it with the command URL-encoded, to start it in your terminal. The repo path is the project's `path` in `forest.json`; without one the command has no `cd`. Items without a brief show nothing.
 
 ### Queue placement

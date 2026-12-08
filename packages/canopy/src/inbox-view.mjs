@@ -249,3 +249,61 @@ export function paneParts(sel, gone, d, flagUsd, now) {
   })
   return out
 }
+
+/**
+ * The action card's words, above the answer box: what the person is asked, in cambium's own words. A decision gives
+ * its question, its choices and the recommendation; a chore or a check gives the steps to do instead, and what to do
+ * once they are done. With no typed ask (still reading, an older state comment, an issue cambium never asked
+ * about), one plain sentence for the item's group (inbox.mjs groupOf), with cambium's hand-off reason, if it gave
+ * one, folded under it (`more`).
+ * @param {string} group @param {import('./issue.mjs').Ask | null | undefined} ask
+ */
+export function askCard(group, ask) {
+  const byGroup = /** @type {Record<string, string>} */ ({ chores: 'chore', approvals: 'approve', comment: 'decide' })
+  const kind = (ask && ask.kind) || byGroup[group] || null
+  const TITLE = /** @type {Record<string, string>} */ ({
+    decide: 'Decide',
+    approve: 'Approve, or say what to change',
+    verify: 'Check this',
+    chore: 'What to do',
+  })
+  const GROUP_TITLE = /** @type {Record<string, string>} */ ({
+    session: 'Sit down with it',
+    stranded: 'Send it back, or let it go',
+  })
+  const FALLBACK = /** @type {Record<string, string>} */ ({
+    session: 'It needs a live session with the code. Start one, or answer here and triage tries again.',
+    comment: 'Reply with your choice. The description below has the question.',
+    chores: 'The steps are in the description below. Mark it done when they are.',
+    approvals: 'Only a person may make this merge. Approve it, or reply with what to change.',
+    other: 'cambium asked nothing specific. Its status below says what stopped it.',
+    stranded: 'Its agent PR closed unmerged and no queue holds it. Requeue it for a worker, or close it.',
+  })
+  const AFTER = /** @type {Record<string, string>} */ ({
+    chore: 'Done? Mark it done, or reply with anything the work needs from it.',
+    verify: 'Works? Mark it done. If not, reply with what you saw.',
+  })
+  const PLACEHOLDER = /** @type {Record<string, string>} */ ({
+    decide: 'Your choice, and anything the work needs to know…',
+    approve: 'Yes, or what to change…',
+    verify: 'What you saw…',
+    chore: 'Anything the work needs from it…',
+  })
+  const WITH_REASON = 'cambium handed this over without a specific question. Its reason says what it needs.'
+  const steps = kind === 'chore' || kind === 'verify'
+  // An untyped ask is only the hand-off reason, a working note rather than a question: the group's sentence leads,
+  // and the reason folds away under it.
+  const typed = ask && ask.kind ? ask : null
+  const reason = ask && !ask.kind ? ask.question : null
+  return {
+    title: TITLE[kind || ''] || GROUP_TITLE[group] || 'What is needed',
+    question: typed ? typed.question : null,
+    more: reason,
+    steps: !!typed && steps,
+    text: typed ? null : (reason && group === 'other' ? WITH_REASON : FALLBACK[group]) || null,
+    options: typed && kind === 'decide' ? typed.options : [],
+    recommendation: typed ? typed.recommendation : null,
+    after: steps ? AFTER[kind || ''] : null,
+    placeholder: PLACEHOLDER[kind || ''] || 'Your answer, as cambium should read it…',
+  }
+}
