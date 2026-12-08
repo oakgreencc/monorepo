@@ -45,7 +45,7 @@ Everything the stack keeps on a machine lives under `~/.oakgreen`:
 
 | Path                 | Holds                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `forest.json`        | Config: a `projects` map (one entry per repo), then one section per service. Never secrets.           |
+| `forest.json`        | Config: a `projects` map (one entry per repo), one section per service, and `telemetry`. No secrets.  |
 | `env`                | Secrets, `KEY=value` lines, mode 0600: mycelium's credentials, `OTEL_*` headers and the like.         |
 | `<service>/`         | That service's state, e.g. `cambium/cambium.db`, `cambium/otel/traces.jsonl`, `mycelium/status.json`. |
 | `<service>/logs/`    | Its logs.                                                                                             |
@@ -69,9 +69,12 @@ Everything the stack keeps on a machine lives under `~/.oakgreen`:
   "mycelium": { "discordGuild": "789", "backfillHours": 24 },
   "canopy": { "port": 4317 },
   "graft": { "defaultApp": "you-agents", "owners": { "you": "you-agents" } },
-  "proxy": { "routes": { "grafana": 3000 } }
+  "proxy": { "routes": { "grafana": 3000 } },
+  "telemetry": { "endpoint": "http://127.0.0.1:4318", "timeoutMs": 2000, "claudeCode": true }
 }
 ```
+
+`telemetry` is shared: `endpoint` is the OTLP/HTTP collector cambium and mycelium send spans to (none: tracing off), `timeoutMs` the export timeout, `claudeCode` whether cambium's workers send Claude Code's own spans too. An `OTEL_*` environment variable wins over it. graft's `forest.mjs` reads it (`telemetryOf`, `withTelemetryEnv`, `claudeCodeEnv`).
 
 - **`projects`**, keyed by `owner/name`: each repo's shared facts (`path`, its local clone; `baseBranch`; `app`, the GitHub App that acts for it) and one subsection per service. cambium, canopy, graft and mycelium all read `path`, `baseBranch` and `app` from here; no service section repeats a slug.
 - A project with no `<service>` subsection is still in scope for a service that needs nothing per project (canopy shows it; cambium works it when it has a `path`). mycelium serves only the projects with a `mycelium` subsection.

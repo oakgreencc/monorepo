@@ -21,10 +21,10 @@ import {
   formatTraceparent,
   NO_TRACING,
   otlpConfigured,
+  otlpOptions,
   parseTraceparent,
   spanContextOf,
 } from '@oakgreencc/mycelium'
-import { readEnvFile } from '@oakgreencc/graft/forest'
 
 export const SERVICE_NAME = 'cambium'
 
@@ -50,24 +50,6 @@ export const SERVICE_NAME = 'cambium'
  *   `issueTraceparent` is what the marker should hold (new when a root was started); `traceparent` is this
  *   span's, for a worker's `TRACEPARENT`.
  */
-
-/**
- * `OTEL_*` settings from `~/.oakgreen/env` (under `env.HOME`) copied into `env` where it has none, so tracing set
- * up once for the stack survives `cambium install` rewriting the launchd agent's environment. The process
- * environment wins. Mutates and returns `env`: the OTLP exporters read `process.env`, so pass that in production.
- *
- * @param {Record<string, string | undefined>} env @param {(p: string) => string | null} [read]
- */
-export function withOtelEnvFile(env, read) {
-  let values = {}
-  try {
-    values = readEnvFile({ env }, read).values
-  } catch {
-    // An unreadable env file leaves tracing as the environment has it.
-  }
-  for (const [k, v] of Object.entries(values)) if (k.startsWith('OTEL_') && env[k] === undefined) env[k] = v
-  return env
-}
 
 /** W3C `traceparent` of a span context, or null for an invalid (no-op) one. @param {SpanContext | undefined} sc */
 export const traceparentFor = (sc) => (sc ? formatTraceparent(sc) : null)
@@ -118,7 +100,9 @@ async function createMeter({ env = process.env, metricReader } = {}) {
   const reader =
     metricReader ??
     new sdk.PeriodicExportingMetricReader({
-      exporter: new (await import('@opentelemetry/exporter-metrics-otlp-http')).OTLPMetricExporter(),
+      exporter: new (await import('@opentelemetry/exporter-metrics-otlp-http')).OTLPMetricExporter(
+        otlpOptions(env, 'metrics'),
+      ),
     })
   const resource = res
     .defaultResource()

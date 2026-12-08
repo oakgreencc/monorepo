@@ -5,7 +5,7 @@
  * the section over {@link defaults}, derives `repos` and resolves `~` in paths.
  */
 import { hostname } from 'node:os'
-import { homeOf, loadForest, untilde as untildeAt } from '@oakgreencc/graft/forest'
+import { homeOf, loadForest, NO_TELEMETRY, untilde as untildeAt } from '@oakgreencc/graft/forest'
 import { cambiumLayout } from './layout.mjs'
 
 /**
@@ -93,7 +93,9 @@ import { cambiumLayout } from './layout.mjs'
  *   update: { auto: boolean, checkMinutes: number },
  *   gc: GcConfig,
  *   costFlagUsd: number,
+ *   telemetry: import('@oakgreencc/graft/forest').Telemetry,
  * }} Config
+ *   `telemetry`: forest.json's shared `telemetry` section, not the `cambium` one.
  *   `fullReadEvery`: a repo whose probe shows no change reuses its last snapshot, but at most `fullReadEvery - 1`
  *   ticks running: every `fullReadEvery`th tick reads it in full regardless (read.mjs `read`). 1: always read.
  *   `mergeStallMinutes`: an agent PR whose auto-merge has been armed this long, with green checks, while GitHub
@@ -167,6 +169,7 @@ export function defaults(home) {
     update: { auto: false, checkMinutes: 360 },
     gc: { everyMinutes: 60, graceMinutes: 60, staleDays: 14 },
     costFlagUsd: 10,
+    telemetry: NO_TELEMETRY,
   }
 }
 
@@ -509,7 +512,8 @@ export function loadConfig(flag, env = process.env) {
   const loaded = loadForest('cambium', { config: flag, env })
   if (loaded.error) throw loaded.error
   try {
-    return { path: loaded.path, config: resolveConfig({ ...loaded.section, repos: reposOf(loaded.projects) }) }
+    const config = resolveConfig({ ...loaded.section, repos: reposOf(loaded.projects) })
+    return { path: loaded.path, config: { ...config, telemetry: loaded.telemetry } }
   } catch (err) {
     throw new Error(`${loaded.path}: ${/** @type {Error} */ (err).message}`)
   }

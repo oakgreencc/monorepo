@@ -17,7 +17,8 @@ import { REPO_GRAPHS, runIssue } from './graph-engine.mjs'
 import { advanceDecision, describePosition, load as loadDecision } from './decide-session.mjs'
 import { graftGitHub } from './github.mjs'
 import { heartbeatFresh } from './snapshot-file.mjs'
-import { createTelemetry, withOtelEnvFile } from './tracing.mjs'
+import { withTelemetryEnv } from '@oakgreencc/graft/forest'
+import { createTelemetry } from './tracing.mjs'
 import { defaultExec, realUpdater, runUpdate, VERSION } from './update.mjs'
 
 export { VERSION }
@@ -66,17 +67,18 @@ const flag = (argv, name) => {
 const has = (argv, name) => argv.includes(name)
 
 /**
- * Run `fn` with `deps.telemetry` set (from the OTEL_* vars in `io.env`, filled in from `~/.oakgreen/env`'s; a no-op
- * without them, unless the deps already carry one), shutting it down afterwards so queued spans are exported before
+ * Run `fn` with `deps.telemetry` set (from the OTEL_* vars in `io.env` over forest.json's `telemetry` section; a
+ * no-op without an endpoint, unless the deps already carry one), shutting it down afterwards so queued spans are exported before
  * the process exits.
  *
  * @template T
- * @param {import('./tick-ctx.mjs').Deps} deps @param {IO} io @param {() => Promise<T>} fn
+ * @param {import('./tick-ctx.mjs').Deps} deps @param {IO} io @param {import('./config.mjs').Config} config
+ * @param {() => Promise<T>} fn
  * @returns {Promise<T>}
  */
-async function withTelemetry(deps, io, fn) {
+async function withTelemetry(deps, io, config, fn) {
   const own = !deps.telemetry
-  if (own) deps.telemetry = await createTelemetry({ env: withOtelEnvFile(io.env) })
+  if (own) deps.telemetry = await createTelemetry({ env: withTelemetryEnv(io.env, config.telemetry) })
   try {
     return await fn()
   } finally {
@@ -146,7 +148,7 @@ export async function main(argv, io) {
         )
       const deps = depsFor(config)
       acquireLock(deps.store, deps.procs, deps.pid ?? process.pid)
-      await withTelemetry(deps, io, () =>
+      await withTelemetry(deps, io, config, () =>
         runDaemon(deps, {
           signal: io.signal,
           once: has(rest, '--once'),
@@ -328,7 +330,7 @@ async function runOne(config, argv, io, depsFor) {
       `--repo must name one of the configured repos: ${config.repos.map((r) => r.slug).join(', ') || '(none)'}`,
     )
   const deps = depsFor(config)
-  const r = await withTelemetry(deps, io, () =>
+  const r = await withTelemetry(deps, io, config, () =>
     runIssue(deps, {
       graph,
       slug,

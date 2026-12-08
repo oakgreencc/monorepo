@@ -5,7 +5,19 @@ sidebar:
   order: 6
 ---
 
-cambium's tracing is configured by the standard `OTEL_*` variables only, with `service.name=cambium`. Every graph run is traced. cambium reads `OTEL_*` from its environment, then from `~/.oakgreen/env` for any it lacks.
+cambium traces with `service.name=cambium`. Every graph run is traced.
+
+## Settings
+
+forest.json's `telemetry` section, shared by every service:
+
+| Key          | Value                                                         | Default |
+| ------------ | ------------------------------------------------------------- | ------- |
+| `endpoint`   | OTLP/HTTP collector URL. Sets `OTEL_EXPORTER_OTLP_ENDPOINT`.   | none: off |
+| `timeoutMs`  | Export timeout. Sets `OTEL_EXPORTER_OTLP_TIMEOUT`.             | 10000   |
+| `claudeCode` | Workers send Claude Code's own spans to `endpoint`.            | `false` |
+
+An `OTEL_*` variable in cambium's environment wins over the section. cambium reads the section at start.
 
 ## On and off
 
@@ -17,7 +29,7 @@ cambium's tracing is configured by the standard `OTEL_*` variables only, with `s
 
 Metrics follow the same rule with `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` and `OTEL_METRICS_EXPORTER`.
 
-With an endpoint but no collector, shutdown can take about 8 s. `OTEL_EXPORTER_OTLP_TIMEOUT=2000` shortens it.
+With an endpoint but no collector, shutdown can take about 8 s. `timeoutMs: 2000` shortens it.
 
 With tracing off there is no `TRACEPARENT` for workers and markers keep `traceparent: null`.
 
@@ -62,21 +74,18 @@ One trace covers an issue across ticks: intake, triage, each task attempt, CI an
 
 ## Worker environment
 
-Workers receive `TRACEPARENT` set to their start node's span. Claude Code's own spans under it need these in `worker.env`:
+Workers receive `TRACEPARENT` set to their start node's span. With `claudeCode: true`, they also get:
 
-```jsonc
-"worker": {
-  "env": {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
-    "OTEL_TRACES_EXPORTER": "otlp",
-    "OTEL_METRICS_EXPORTER": "none",
-    "OTEL_LOGS_EXPORTER": "none",
-    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318"
-  }
-}
-```
+| Variable | Value |
+| --- | --- |
+| `CLAUDE_CODE_ENABLE_TELEMETRY` | `1` |
+| `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA` | `1` |
+| `OTEL_TRACES_EXPORTER` | `otlp` |
+| `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `none` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `endpoint` |
+
+A key in cambium's `worker.env` overrides any of them.
 
 Resulting spans: `claude_code.interaction` → `claude_code.llm_request`, `claude_code.tool` (→ `.execution`, `.blocked_on_user`). They carry per-request timing and tokens but no cost.
 

@@ -489,6 +489,26 @@ test('worker env: config worker.env, then the start spec env (TRACEPARENT) wins'
   assert.throws(() => resolveConfig({ worker: { env: ['x'] } }), /worker\.env/)
 })
 
+test("worker env: forest.json's telemetry.claudeCode turns on Claude Code's spans; worker.env still wins", async () => {
+  const base = resolveConfig({
+    repos: [{ slug: 'o/r', path: tmp() }],
+    paths: { home: tmp() },
+    worker: { env: { OTEL_LOGS_EXPORTER: 'otlp' } },
+  })
+  const config = { ...base, telemetry: { endpoint: 'http://c:4318', timeoutMs: null, claudeCode: true } }
+  const { spawner, spawned } = spawnerWith({ config })
+  await spawner.start(startSpec(config))
+  const env = spawned[0].opts.env
+  assert.equal(env.CLAUDE_CODE_ENABLE_TELEMETRY, '1')
+  assert.equal(env.OTEL_EXPORTER_OTLP_ENDPOINT, 'http://c:4318')
+  assert.equal(env.OTEL_LOGS_EXPORTER, 'otlp', 'worker.env overrides')
+
+  const off = { ...base, telemetry: { ...config.telemetry, claudeCode: false } }
+  const second = spawnerWith({ config: off })
+  await second.spawner.start(startSpec(off))
+  assert.equal(second.spawned[0].opts.env.CLAUDE_CODE_ENABLE_TELEMETRY, undefined)
+})
+
 // ---- prepare
 
 test('the entry point: prepare, then become the worker; a failure exits 78 with the marker line', () => {

@@ -12,6 +12,7 @@ import {
   SETTING_KEYS,
   withEnvFile,
 } from '../src/envfile.mjs'
+import { otlpOptions } from '../src/telemetry.mjs'
 
 test('parseEnvFile: comments, export, bare, double and shell single quotes', () => {
   const text = [
@@ -68,6 +69,34 @@ test('withEnvFile: environment over ~/.oakgreen/env over forest.json over defaul
     forest: '/h/.oakgreen/forest.json',
     projects: [],
   })
+})
+
+test("withEnvFile: forest.json's telemetry section supplies OTEL_* under the env file and the environment", () => {
+  const forest = JSON.stringify({ telemetry: { endpoint: 'http://127.0.0.1:4318', timeoutMs: 2000 } })
+  const read = reader({ '/h/.oakgreen/forest.json': forest, '/h/.oakgreen/env': 'OTEL_EXPORTER_OTLP_TIMEOUT=900\n' })
+  const r = withEnvFile({}, { home: '/h', read, exists: none })
+  assert.equal(r.env.OTEL_EXPORTER_OTLP_ENDPOINT, 'http://127.0.0.1:4318')
+  assert.equal(r.env.OTEL_EXPORTER_OTLP_TIMEOUT, '900', 'the env file beats forest.json')
+  const e = withEnvFile({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://x:1' }, { home: '/h', read, exists: none })
+  assert.equal(e.env.OTEL_EXPORTER_OTLP_ENDPOINT, 'http://x:1', 'the environment beats forest.json')
+})
+
+test('otlpOptions: the signal endpoint as is, else the base plus /v1/<signal>; the timeout as a number', () => {
+  assert.deepEqual(
+    otlpOptions({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://c:4318/', OTEL_EXPORTER_OTLP_TIMEOUT: '2000' }, 'traces'),
+    {
+      url: 'http://c:4318/v1/traces',
+      timeoutMillis: 2000,
+    },
+  )
+  assert.deepEqual(
+    otlpOptions(
+      { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://c:4318', OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: 'http://m/x' },
+      'metrics',
+    ),
+    { url: 'http://m/x' },
+  )
+  assert.deepEqual(otlpOptions({}, 'traces'), {})
 })
 
 test('withEnvFile: two projects, each its own sources; a project without a mycelium subsection is skipped', () => {
