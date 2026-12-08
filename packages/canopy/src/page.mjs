@@ -2477,7 +2477,8 @@ $('main').addEventListener('click', async (e) => {
   }
   const mb = e.target.closest('[data-menu]')
   if (mb) { ibMenu = ibMenu === mb.dataset.menu ? null : mb.dataset.menu; if (last) render(last); return }
-  const ctl = e.target.closest('[data-sort],[data-tag],[data-clear],[data-key],[data-back],[data-retry]')
+  // .row only: the pane and the answer box carry data-key too, and a click in them must not hand focus back to the list.
+  const ctl = e.target.closest('[data-sort],[data-tag],[data-clear],.row[data-key],[data-back],[data-retry]')
   if (ctl) {
     const ds = ctl.dataset
     if (ds.key) return select(ds.key, { open: true, focus: true })

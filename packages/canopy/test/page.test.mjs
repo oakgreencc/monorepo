@@ -73,3 +73,9 @@ test('the inlined view functions run on their own, with nothing from the page ar
     assert.deepEqual(json(fns[name](...args)), json(/** @type {any} */ (mod)[name](...args)), name)
   }
 })
+
+test('a click in the reading pane or answer box does not reselect the row and steal focus back to the list', () => {
+  // The pane <section> and the answer <textarea> carry data-key as rows do; only a list row's click selects.
+  assert.match(script, /closest\('[^']*\.row\[data-key\][^']*'\)/)
+  assert.doesNotMatch(script, /closest\('(?:[^']*,)?\[data-key\][^']*'\)/)
+})
