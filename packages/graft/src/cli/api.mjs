@@ -11,7 +11,8 @@ import { jobFailed, jobLines, runIdFrom, runLine } from '../actions-jobs.mjs'
 import { flag, has, positionals } from '../context.mjs'
 import { PublishError } from '../errors.mjs'
 import { reasonFor } from '../hooks/guard-pr-writes.mjs'
-import { graphqlMergeField, restMergeTarget } from '../raw-merge.mjs'
+import { retryServerErrors } from '../github/app.mjs'
+import { graphqlMergeField, hasMutation, restMergeTarget } from '../raw-merge.mjs'
 import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
 
 /**
@@ -19,9 +20,13 @@ import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
  * `/repos/<owner>/<repo>/` path names its own; else the checkout's origin.
  * The token covers the whole installation, so any repo in it works.
  */
-async function clientForPath(argv, path = '') {
+async function clientForPath(argv, path = '', client = null) {
   const fromPath = /^(?:https:\/\/api\.github\.com)?\/repos\/([^/]+)\/([^/?#]+)/.exec(path)
-  const ctx = contextFrom(argv, { needRoot: false, repo: fromPath ? `${fromPath[1]}/${fromPath[2]}` : null })
+  const ctx = contextFrom(argv, {
+    needRoot: false,
+    repo: fromPath ? `${fromPath[1]}/${fromPath[2]}` : null,
+    client,
+  })
   return { ctx, client: await ctx.client() }
 }
 
@@ -69,10 +74,20 @@ export function headersFrom(argv) {
 export const includeHead = (res) =>
   [`HTTP ${res.status}`, ...Object.entries(res.headers ?? {}).map(([k, v]) => `${k}: ${v}`), '', ''].join('\n')
 
+/**
+ * Test seams: `client` replaces the minted one, `sleep` the wait between
+ * retries, `report` where a retry line goes (stderr).
+ * @typedef {{ client?: any, sleep?: (ms: number) => Promise<void>, report?: (line: string) => void }} Deps
+ */
+
+/** Retry lines go to stderr, so stdout stays the answer alone. */
+const toStderr = (line) => console.error(line)
+
 /** The output modes; each replaces the others, so asking for two is a mistake. */
 const OUTPUT_MODES = ['--raw', '--paginate', '--out']
 
-export async function runApi(argv) {
+/** @param {string[]} argv @param {Deps} [deps] */
+export async function runApi(argv, { client: given = null, sleep, report = toStderr } = {}) {
   const [method, path] = positionals(argv, [...COMMON_VALUE_FLAGS, '--body', '--body-file', '--out', '--header'])
   if (!method || !path || has(argv, '--help')) {
     console.log(API_USAGE)
@@ -90,7 +105,7 @@ export async function runApi(argv) {
   // before any client, so a runner without the hook is held to it too.
   const merge = restMergeTarget({ method, path })
   if (merge) throw new PublishError(reasonFor([merge], 'call'))
-  const { client } = await clientForPath(argv, path)
+  const { client } = await clientForPath(argv, path, given)
   const bodyFile = flag(argv, '--body-file')
   const body = bodyFile ? readFileSync(resolve(bodyFile), 'utf8') : flag(argv, '--body')
   const init = {
@@ -98,19 +113,24 @@ export async function runApi(argv) {
     headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
     ...(body ? { body } : {}),
   }
+  // A GET or HEAD reads, so a 5xx or a dropped connection is retried; any
+  // other method may have written before it failed, so it is not.
+  const safe = init.method === 'GET' || init.method === 'HEAD'
+  /** @type {<T>(call: () => Promise<T>) => Promise<T>} */
+  const attempt = (call) => (safe ? retryServerErrors(`${init.method} ${path}`, call, { sleep, report }) : call())
 
   // --out writes the body as bytes. Required for anything binary — artifact
   // zips in particular, which stdout would corrupt.
   const out = flag(argv, '--out')
   if (out) {
-    writeFileSync(out, await client.download(path, init))
+    writeFileSync(out, await attempt(() => client.download(path, init)))
     console.log(`wrote ${out}`)
     return 0
   }
 
   // --raw: exactly as GitHub sent it, for callers that parse it themselves.
   if (has(argv, '--raw')) {
-    const res = await client.raw(path, init)
+    const res = await attempt(() => client.raw(path, init))
     console.log(`${include ? includeHead(res) : ''}${res.text}`)
     return 0
   }
@@ -119,7 +139,7 @@ export async function runApi(argv) {
     // A body that is not JSON (`/actions/jobs/<id>/logs`) is printed as the
     // text it is; printing `null` read as "the endpoint returned nothing".
     // A 304 (to the caller's own If-None-Match) has no body: nothing is printed.
-    const res = await client.raw(path, init)
+    const res = await attempt(() => client.raw(path, init))
     const { text, json } = res
     const shown = res.status === 304 ? '' : json === null && text ? text : JSON.stringify(json, null, 2)
     console.log(`${include ? includeHead(res) : ''}${shown}`)
@@ -128,11 +148,12 @@ export async function runApi(argv) {
 
   // Array pages concatenated; a wrapped list (`{ total_count, workflow_runs:
   // [...] }`) concatenated on its one array key — see `client.paginate`.
-  console.log(JSON.stringify(await client.paginate(path, init), null, 2))
+  console.log(JSON.stringify(await attempt(() => client.paginate(path, init)), null, 2))
   return 0
 }
 
-export async function runGraphql(argv) {
+/** @param {string[]} argv @param {Deps} [deps] */
+export async function runGraphql(argv, { client: given = null, sleep, report = toStderr } = {}) {
   const [query] = positionals(argv, [...COMMON_VALUE_FLAGS, '--vars', '--vars-file'])
   if (!query || has(argv, '--help')) {
     console.log(
@@ -143,12 +164,16 @@ export async function runGraphql(argv) {
   }
   const field = graphqlMergeField(query)
   if (field) throw new PublishError(reasonFor([{ kind: 'graphql', field }], 'call'))
-  const { client } = await clientForPath(argv)
+  const { client } = await clientForPath(argv, '', given)
   const varsFile = flag(argv, '--vars-file')
   const varsRaw = varsFile ? readFileSync(resolve(varsFile), 'utf8') : flag(argv, '--vars')
   // client.graphql throws on an `errors` array: GraphQL answers 200 even when
   // the call failed entirely, and printing `null` would read as success.
-  const data = await client.graphql(query, varsRaw ? JSON.parse(varsRaw) : {})
+  // A document with no mutation only reads: a 5xx or a dropped connection is
+  // retried. A mutation may have written before it failed, so it is not.
+  const vars = varsRaw ? JSON.parse(varsRaw) : {}
+  const call = () => client.graphql(query, vars)
+  const data = hasMutation(query) ? await call() : await retryServerErrors('graphql', call, { sleep, report })
   console.log(JSON.stringify(data, null, 2))
   return 0
 }

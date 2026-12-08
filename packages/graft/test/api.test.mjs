@@ -135,3 +135,126 @@ for (const other of ['--paginate', '--out']) {
     assert.match(await refusal(() => runApi(argv)), /--include shows one answer/)
   })
 }
+
+/** An HTTP failure as `request()` throws it. */
+const httpError = (status) => Object.assign(new Error(`GET /graphql: ${status} (HTML page: ${status})`), { status })
+
+/**
+ * A client whose `method` answers each call with the next of `answers` (an Error is thrown), counting calls, and
+ * the lines `console.log` printed while `fn` ran.
+ */
+async function withStub(method, answers, fn) {
+  const calls = { n: 0 }
+  const client = {
+    [method]: async () => {
+      const a = answers[Math.min(calls.n++, answers.length - 1)]
+      if (a instanceof Error) throw a
+      return a
+    },
+  }
+  const stdout = []
+  const stderr = []
+  const log = console.log
+  console.log = (line) => stdout.push(String(line))
+  /** @type {any} */
+  let outcome
+  try {
+    outcome = await fn({ client, sleep: async () => {}, report: (line) => stderr.push(line) }).then(
+      (code) => ({ code }),
+      (err) => ({ err }),
+    )
+  } finally {
+    console.log = log
+  }
+  return { ...outcome, calls: calls.n, stdout, stderr }
+}
+
+test('graft graphql: a query that gets a 502 then a 200 exits 0 and prints the data; the retry line goes to stderr', async () => {
+  const r = await withStub('graphql', [httpError(502), { viewer: { login: 'x' } }], (deps) =>
+    runGraphql(['{ viewer { login } }', '--repo', 'o/r'], deps),
+  )
+  assert.equal(r.code, 0)
+  assert.equal(r.calls, 2)
+  assert.deepEqual(JSON.parse(r.stdout.join('\n')), { viewer: { login: 'x' } })
+  assert.equal(r.stderr.length, 1)
+  assert.match(r.stderr[0], /server error \(502\) on graphql: waiting 1s \(retry 1\/4\)/)
+})
+
+test('graft graphql: the default report writes the retry line to stderr, not stdout', async () => {
+  const err = console.error
+  const errs = []
+  console.error = (line) => errs.push(String(line))
+  try {
+    const r = await withStub('graphql', [httpError(504), { ok: true }], ({ client, sleep }) =>
+      runGraphql(['query { ok }', '--repo', 'o/r'], { client, sleep }),
+    )
+    assert.equal(r.code, 0)
+    assert.deepEqual(JSON.parse(r.stdout.join('\n')), { ok: true })
+    assert.match(errs.join('\n'), /server error \(504\) on graphql/)
+    assert.doesNotMatch(r.stdout.join('\n'), /server error/)
+  } finally {
+    console.error = err
+  }
+})
+
+for (const query of [
+  'mutation { addComment(input:{subjectId:"x",body:"y"}){clientMutationId} }',
+  '  # a comment\n  mutation M { addComment(input:{subjectId:"x",body:"y"}){clientMutationId} }',
+  'query Q { viewer { login } } mutation { addComment(input:{subjectId:"x",body:"y"}){clientMutationId} }',
+]) {
+  test(`graft graphql: a mutation that gets a 502 is not retried (${query.slice(0, 30)})`, async () => {
+    const r = await withStub('graphql', [httpError(502), { ok: true }], (deps) =>
+      runGraphql([query, '--repo', 'o/r'], deps),
+    )
+    assert.equal(r.calls, 1)
+    assert.equal(r.err?.status, 502)
+    assert.deepEqual(r.stderr, [])
+  })
+}
+
+test('graft graphql: a query whose comment or string says mutation is still retried', async () => {
+  const r = await withStub('graphql', [httpError(503), { ok: true }], (deps) =>
+    runGraphql(['# mutation\nquery { search(query:"mutation") { issueCount } }', '--repo', 'o/r'], deps),
+  )
+  assert.equal(r.code, 0)
+  assert.equal(r.calls, 2)
+})
+
+for (const status of [401, 404]) {
+  test(`graft graphql: a query that gets a ${status} is not retried`, async () => {
+    const r = await withStub('graphql', [httpError(status), { ok: true }], (deps) =>
+      runGraphql(['{ viewer { login } }', '--repo', 'o/r'], deps),
+    )
+    assert.equal(r.calls, 1)
+    assert.equal(r.err?.status, status)
+    assert.deepEqual(r.stderr, [])
+  })
+}
+
+test('graft api: a GET that gets a 502 then a 200 exits 0 and prints the body', async () => {
+  const r = await withStub('raw', [httpError(502), { status: 200, text: '{"a":1}', json: { a: 1 } }], (deps) =>
+    runApi(['GET', '/repos/o/r/pulls/1'], deps),
+  )
+  assert.equal(r.code, 0)
+  assert.equal(r.calls, 2)
+  assert.deepEqual(JSON.parse(r.stdout.join('\n')), { a: 1 })
+  assert.match(r.stderr[0], /server error \(502\) on GET \/repos\/o\/r\/pulls\/1/)
+})
+
+for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+  test(`graft api: a ${method} that gets a 502 is not retried`, async () => {
+    const r = await withStub('raw', [httpError(502), { status: 200, text: '{}', json: {} }], (deps) =>
+      runApi([method, '/repos/o/r/issues/1/comments', '--body', '{}'], deps),
+    )
+    assert.equal(r.calls, 1)
+    assert.equal(r.err?.status, 502)
+  })
+}
+
+test('graft api: a GET that gets a 404 is not retried', async () => {
+  const r = await withStub('raw', [httpError(404), { status: 200, text: '{}', json: {} }], (deps) =>
+    runApi(['GET', '/repos/o/r/pulls/1'], deps),
+  )
+  assert.equal(r.calls, 1)
+  assert.equal(r.err?.status, 404)
+})
