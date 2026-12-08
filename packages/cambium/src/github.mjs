@@ -14,12 +14,16 @@ import { bodyCloses, snapshotGitHub, UNQUEUED } from './snapshot.mjs'
 /**
  * @typedef {{
  *   number: number, title: string, url: string, state: 'OPEN' | 'CLOSED', createdAt: string, body: string,
- *   labels: string[], stateComment: { id: number, marker: import('./marker.mjs').Marker, author?: string | null } | null,
+ *   labels: string[], stateComment: { id: number, marker: import('./marker.mjs').Marker, author?: string | null,
+ *     body?: string, createdAt?: string | null, updatedAt?: string | null } | null,
  *   blockedBy: Blocker[], comments?: Comment[], updatedAt?: string | null,
  *   decideComment?: { id: number, marker: import('./graphs/decide.mjs').DecideMarker } | null,
+ *   author?: string | null, commentCount?: number | null, closedAt?: string | null,
  * }} Issue
- *   `stateComment.author`: the login that wrote the state comment (cambium's). `comments`: the newest 20, oldest
- *   first, for human-reply detection (human-reply.mjs). `decideComment`: the `cambium:decide` marker of a decision
+ *   `stateComment.author`: the login that wrote the state comment (cambium's); on an issue it also carries the
+ *   comment's `body`, `createdAt` and `updatedAt`, for canopy's reading pane (queue-view.mjs `detailOf`).
+ *   `comments`: the newest 20, oldest first, for human-reply detection (human-reply.mjs). `author`: who opened it.
+ *   `commentCount`: all its comments, as GitHub counts them. `decideComment`: the `cambium:decide` marker of a decision
  *   on the issue (graphs/decide.mjs), from any author: drivers on other channels write as their own login.
  * @typedef {{ id?: number, author: string | null, bot: boolean, createdAt: string, body: string }} Comment
  *   `bot`: GitHub says the author is a `Bot` (an App). `id`: GitHub's database id (triage-inputs.mjs).
@@ -201,10 +205,11 @@ export const SNAPSHOT_QUERY = `query($owner: String!, $name: String!, $labels: [
   }
 }
 fragment I on Issue {
-  number title url state createdAt updatedAt body
+  number title url state createdAt updatedAt closedAt body
+  author { login }
   labels(first: 30) { nodes { name } }
   blockedBy(first: 20) { nodes { number title url state closedAt } }
-  comments(first: 100) { nodes { databaseId body author { login } } }
+  comments(first: 100) { totalCount nodes { databaseId createdAt updatedAt body author { login } } }
   recent: comments(last: 20) { nodes { databaseId createdAt body author { login __typename } } }
 }
 fragment P on PullRequest {

@@ -282,7 +282,7 @@ Every tick, after the queue view and before the heartbeat (paused too), cambium 
 
 ## Queue view (`queues.json`)
 
-Every tick, after the other steps and before the heartbeat (paused too; nothing goes to GitHub), cambium writes canopy's board, built from the tick's snapshots (src/queue-view.mjs), to `paths.queues` (default `~/.oakgreen/cambium/queues.json`), whole and renamed into place. canopy reads it instead of querying GitHub and falls back to GitHub once it is older than 3 ticks. For it, the snapshot also reads each PR's title, draft flag, merge-queue entry, size and check counts by state, each issue's `updatedAt` and its blockers' titles, and the 50 most recently closed unmerged PRs with the issues they would have closed.
+Every tick, after the other steps and before the heartbeat (paused too; nothing goes to GitHub), cambium writes canopy's board, built from the tick's snapshots (src/queue-view.mjs), to `paths.queues` (default `~/.oakgreen/cambium/queues.json`), whole and renamed into place. It is canopy's only source for the queues and the Inbox reading pane; canopy makes no GitHub reads of its own, and says how old the file is once it is older than 3 ticks. For it, the snapshot also reads each PR's title, draft flag, merge-queue entry, size and check counts by state, each issue's `updatedAt`, `closedAt`, author, comment count and its blockers' titles, the state comment's body and times, and the 50 most recently closed unmerged PRs with the issues they would have closed.
 
 ```jsonc
 {
@@ -297,13 +297,14 @@ Every tick, after the other steps and before the heartbeat (paused too; nothing 
       "fetchedAt": "2026-11-16T12:00:30.000Z", // when this board was read
       "columns": { "intake": [], "waiting": [], "task": [], "running": [], "human": [], "promote": [] },
       "prs": [], // open agent/* PRs: number, title, branch, draft, checks, tally, queue, mergeState, size, closes
-      "stranded": [] // open issues in no queue whose agent PR closed unmerged; each with `pr`
+      "stranded": [], // open issues in no queue whose agent PR closed unmerged; each with `pr`
+      "details": [] // the board's issues (not Promote) and stranded ones the snapshot holds, for canopy's reading pane
     }
   ]
 }
 ```
 
-Items and PRs have canopy's shapes (canopy's README, `/api/state`). An item labelled `ask:decide`, or with a `cambium:decide` marker, also has `decide`, how far the decision has got (`decideOf`):
+Items and PRs have canopy's shapes (canopy's README, `/api/state`); a closed Promote item has `closedAt`. A detail is canopy's `IssueDetail` (`detailOf`): `{ repo, number, title, url, state, author, body, createdAt, updatedAt, labels, status, comments, earlier }`, where `status` is cambium's state comment, `comments` the newest 10 others from the snapshot's last 20 (oldest first, each `{ author, body, createdAt, updatedAt, url }`), and `earlier` how many others are left out. An item labelled `ask:decide`, or with a `cambium:decide` marker, also has `decide`, how far the decision has got (`decideOf`):
 
 ```jsonc
 "decide": {

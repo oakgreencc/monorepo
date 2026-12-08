@@ -86,7 +86,91 @@ test('queueView: with nothing to keep, an unread repo has an empty board', () =>
     columns: { intake: [], waiting: [], task: [], running: [], human: [], promote: [] },
     prs: [],
     stranded: [],
+    details: [],
   })
+})
+
+test("boardOf: details carry the body, the state comment and the newest other comments, for canopy's reading pane", () => {
+  const state = renderMarker(newMarker({ issue: 7, at: '2026-11-01T00:00:00Z' }))
+  const node = (/** @type {number} */ number, /** @type {string[]} */ labels, extra = {}) => ({
+    number,
+    title: `I${number}`,
+    url: `https://github.com/${SLUG}/issues/${number}`,
+    state: 'OPEN',
+    createdAt: '2026-11-01T00:00:00Z',
+    updatedAt: '2026-11-02T00:00:00Z',
+    body: `body ${number}`,
+    author: { login: 'jane' },
+    labels: { nodes: labels.map((name) => ({ name })) },
+    comments: { totalCount: 0, nodes: [] },
+    ...extra,
+  })
+  const recent = Array.from({ length: 14 }, (_, k) => ({
+    databaseId: 100 + k,
+    createdAt: `2026-11-03T00:00:${String(k).padStart(2, '0')}Z`,
+    body: `c${k}`,
+    author: { login: k % 2 ? 'jane' : 'cambium[bot]', __typename: k % 2 ? 'User' : 'Bot' },
+  }))
+  const snap = normalize({
+    repository: {
+      issues: {
+        nodes: [
+          node(7, ['q:human', 'why:decide'], {
+            comments: {
+              totalCount: 30,
+              nodes: [
+                {
+                  databaseId: 50,
+                  createdAt: '2026-11-01T01:00:00Z',
+                  updatedAt: '2026-11-04T00:00:00Z',
+                  body: `Working.\n${state}`,
+                  author: { login: 'cambium[bot]' },
+                },
+              ],
+            },
+            recent: {
+              nodes: [
+                {
+                  databaseId: 50,
+                  createdAt: '2026-11-01T01:00:00Z',
+                  body: `Working.\n${state}`,
+                  author: { login: 'cambium[bot]', __typename: 'Bot' },
+                },
+                ...recent,
+              ],
+            },
+          }),
+          node(8, ['q:task']),
+        ],
+      },
+      awaiting: { nodes: [node(9, ['q:promote'], { state: 'CLOSED' })] },
+      open: { nodes: [] },
+    },
+  })
+  const { details } = boardOf(SLUG, snap)
+  assert.deepEqual(details.map((d) => d.number).sort(), [7, 8], 'board issues outside Promote')
+  const d = /** @type {import('../src/queue-view.mjs').Detail} */ (details.find((x) => x.number === 7))
+  assert.equal(d.body, 'body 7')
+  assert.equal(d.author, 'jane')
+  assert.deepEqual(d.labels, ['q:human', 'why:decide'])
+  assert.deepEqual(d.status, {
+    author: 'cambium[bot]',
+    body: `Working.\n${state}`,
+    createdAt: '2026-11-01T01:00:00Z',
+    updatedAt: '2026-11-04T00:00:00Z',
+    url: `https://github.com/${SLUG}/issues/7#issuecomment-50`,
+  })
+  assert.deepEqual(
+    d.comments.map((c) => c.body),
+    ['c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13'],
+    'the newest ten, oldest first, without the state comment',
+  )
+  assert.equal(d.comments[0].url, `https://github.com/${SLUG}/issues/7#issuecomment-104`)
+  assert.equal(d.earlier, 30 - 1 - 10)
+  const plain = /** @type {any} */ (details.find((x) => x.number === 8))
+  assert.equal(plain.status, null)
+  assert.deepEqual(plain.comments, [])
+  assert.equal(plain.earlier, 0)
 })
 
 test('boardOf: blockers, awaiting promotion, PR detail and stranded issues from the GraphQL answer', () => {

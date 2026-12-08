@@ -80,21 +80,25 @@ const labelsOf = (n) => (n?.labels?.nodes ?? []).map((/** @type {any} */ l) => l
 const nodesOf = (field) => (field?.nodes ?? []).filter(Boolean)
 
 /**
- * The first comment holding a marker (from `botLogin` only, when set). Issues and PRs alike.
- * @param {any} n an issue or PR node with `comments` @param {string | null} botLogin
- * @returns {{ id: number, marker: import('./marker.mjs').Marker, author: string | null } | null}
+ * The first comment holding a marker (from `botLogin` only, when set). Issues and PRs alike; `full` (issues) keeps
+ * its body and times too, for canopy's reading pane.
+ * @param {any} n an issue or PR node with `comments` @param {string | null} botLogin @param {{ full?: boolean }} [opts]
+ * @returns {{ id: number, marker: import('./marker.mjs').Marker, author: string | null, body?: string,
+ *   createdAt?: string | null, updatedAt?: string | null } | null}
  */
-function stateCommentOf(n, botLogin) {
+function stateCommentOf(n, botLogin, { full = false } = {}) {
   const comment = nodesOf(n.comments).find(
     (/** @type {any} */ c) => parseMarker(c.body) && (!botLogin || c.author?.login === botLogin),
   )
-  return comment
-    ? {
-        id: comment.databaseId,
-        marker: /** @type {any} */ (parseMarker(comment.body)),
-        author: comment.author?.login ?? null,
-      }
-    : null
+  if (!comment) return null
+  const found = {
+    id: comment.databaseId,
+    marker: /** @type {any} */ (parseMarker(comment.body)),
+    author: comment.author?.login ?? null,
+  }
+  return full
+    ? { ...found, body: comment.body ?? '', createdAt: comment.createdAt ?? null, updatedAt: comment.updatedAt ?? null }
+    : found
 }
 
 /**
@@ -116,8 +120,11 @@ function toIssue(n, botLogin) {
     createdAt: n.createdAt,
     updatedAt: n.updatedAt ?? null,
     body: n.body ?? '',
+    ...(n.closedAt ? { closedAt: n.closedAt } : {}),
+    author: n.author?.login ?? null,
+    commentCount: typeof n.comments?.totalCount === 'number' ? n.comments.totalCount : null,
     labels: labelsOf(n),
-    stateComment: stateCommentOf(n, botLogin),
+    stateComment: stateCommentOf(n, botLogin, { full: true }),
     decideComment: decideCommentOf(n),
     blockedBy: nodesOf(n.blockedBy).map((/** @type {any} */ b) => ({
       number: b.number,

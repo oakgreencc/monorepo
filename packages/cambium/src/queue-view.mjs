@@ -17,8 +17,9 @@ export const QUEUES_VERSION = 1
  * @typedef {{
  *   repo: string, number: number, title: string, url: string, createdAt: string | null, updatedAt: string | null,
  *   labels: string[], why: string | null, priority: string | null, wait?: Wait, decide?: DecideSummary,
+ *   closedAt?: string,
  * }} Item
- *   `decide`: on an `ask:decide` issue, or one with a `cambium:decide` marker; absent on any other.
+ *   `closedAt`: on a closed Promote issue, when it closed (its merge). `decide`: on an `ask:decide` issue, or one with a `cambium:decide` marker; absent on any other.
  * @typedef {{ kind: 'deferred' | 'blocked', reason: string | null, until: string | null,
  *   blockers: { number: number, title: string, url: string }[] }} Wait
  * @typedef {{ status: 'none' | 'leased' | 'paused' | 'done', node: string | null, round: number,
@@ -27,12 +28,20 @@ export const QUEUES_VERSION = 1
  *   How far a decision has got, from its `cambium:decide` marker (graphs/decide.mjs, read with `parseDecideMarker` by
  *   the snapshot). `status: 'none'`: no marker yet, not started. `node`: where it stands (paused: the wait it left), null once done. `round`: rounds of questions asked so far.
  *   `holder`: who holds the lease. `lens`: the marker's, else the ask's in the state comment, else null.
+ * @typedef {{ author: string | null, body: string, createdAt: string | null, updatedAt: string | null, url: string }} DetailComment
+ * @typedef {{ repo: string, number: number, title: string, url: string, state: string, author: string | null,
+ *   body: string, createdAt: string | null, updatedAt: string | null, labels: string[],
+ *   status: DetailComment | null, comments: DetailComment[], earlier: number }} Detail
+ *   One issue as canopy's Inbox reading pane shows it (canopy's `IssueDetail`): `status` is cambium's state comment,
+ *   `comments` the newest others (oldest first, at most {@link DETAIL_COMMENTS}), `earlier` how many others are left
+ *   out.
  * @typedef {{
  *   slug: string, ok: boolean, error: string | null, fetchedAt: string | null,
- *   columns: Record<Column, Item[]>, prs: any[], stranded: any[],
+ *   columns: Record<Column, Item[]>, prs: any[], stranded: any[], details?: Detail[],
  * }} RepoView
  *   `fetchedAt`: when cambium read this repo's snapshot. A repo it could not read this tick keeps its last view, with
- *   `ok: false` and the error.
+ *   `ok: false` and the error. `details`: the open issues on the board (any column but Promote) and the stranded ones
+ *   the snapshot holds, with their body and thread, so canopy's reading pane needs no GitHub read of its own.
  * @typedef {{ version: number, writtenAt: string, tickSeconds: number, repos: RepoView[] }} QueuesFile
  */
 
@@ -108,6 +117,7 @@ function itemOf(repo, i, col) {
     why: labelValue(i.labels, 'why:'),
     priority: labelValue(i.labels, 'priority:'),
   })
+  if (col === 'promote' && i.closedAt) item.closedAt = i.closedAt
   const decide = decideOf(i)
   if (decide) item.decide = decide
   if (col !== 'waiting') return item
@@ -128,12 +138,58 @@ function itemOf(repo, i, col) {
   return item
 }
 
+/** Comments a detail carries below the body; older ones are left to GitHub. */
+export const DETAIL_COMMENTS = 10
+
+/**
+ * An issue of the snapshot → what canopy's reading pane shows of it: the body, cambium's state comment, and the newest
+ * other comments (the snapshot's `recent`, without the state comment).
+ * @param {string} repo @param {Issue} i @returns {Detail}
+ */
+export function detailOf(repo, i) {
+  const url = i.url || `https://github.com/${repo}/issues/${i.number}`
+  const sc = i.stateComment
+  const status = sc
+    ? {
+        author: sc.author ?? null,
+        body: sc.body ?? '',
+        createdAt: sc.createdAt ?? null,
+        updatedAt: sc.updatedAt ?? null,
+        url: sc.id ? `${url}#issuecomment-${sc.id}` : url,
+      }
+    : null
+  const others = (i.comments ?? []).filter((c) => !sc || c.id !== sc.id)
+  const comments = others.slice(-DETAIL_COMMENTS).map((c) => ({
+    author: c.author,
+    body: c.body,
+    createdAt: c.createdAt || null,
+    updatedAt: null,
+    url: c.id ? `${url}#issuecomment-${c.id}` : url,
+  }))
+  const total = Math.max((i.commentCount ?? 0) - (status ? 1 : 0), others.length)
+  return {
+    repo,
+    number: i.number,
+    title: i.title,
+    url,
+    state: i.state,
+    author: i.author ?? null,
+    body: i.body ?? '',
+    createdAt: i.createdAt ?? null,
+    updatedAt: i.updatedAt ?? null,
+    labels: i.labels,
+    status,
+    comments,
+    earlier: Math.max(0, total - comments.length),
+  }
+}
+
 /**
  * One repo's snapshot → its board. Open queued issues by column (a closed one only in Promote, while it keeps
  * `q:promote`), the open `agent/*` PRs, and the open issues in no queue whose `agent/*` PR closed unmerged with no
  * open PR to replace it.
  * @param {string} repo @param {Snapshot} snap
- * @returns {Pick<RepoView, 'columns' | 'prs' | 'stranded'>}
+ * @returns {Required<Pick<RepoView, 'columns' | 'prs' | 'stranded' | 'details'>>}
  */
 export function boardOf(repo, snap) {
   const columns = emptyColumns()
@@ -194,7 +250,15 @@ export function boardOf(repo, snap) {
       })
     }
   }
-  return { columns, prs, stranded }
+  const shown = new Set([
+    ...Object.entries(columns).flatMap(([col, items]) => (col === 'promote' ? [] : items.map((i) => i.number))),
+    ...stranded.map((s) => s.number),
+  ])
+  const details = [...shown].flatMap((n) => {
+    const i = snap.issues.get(n)
+    return i ? [detailOf(repo, i)] : []
+  })
+  return { columns, prs, stranded, details }
 }
 
 /**
@@ -217,7 +281,7 @@ export function queueView({ repos, snaps, readErrors, now, tickSeconds, prev = n
       const last = prev?.repos?.find((r) => r.slug === slug)
       return last
         ? { ...last, ok: false, error }
-        : { slug, ok: false, error, fetchedAt: null, columns: emptyColumns(), prs: [], stranded: [] }
+        : { slug, ok: false, error, fetchedAt: null, columns: emptyColumns(), prs: [], stranded: [], details: [] }
     }),
   }
 }
