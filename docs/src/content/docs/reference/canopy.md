@@ -134,10 +134,10 @@ From the heartbeat's [`repos[]`](/reference/cambium/heartbeat/#top-level). One r
 | Column            | Shows                                                                                                                                                     |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | last read         | `read`, `read failed` (error on hover) or `paused`.                                                                                                       |
-| GraphQL budget    | Points left after the last read and when the budget resets. `spent` with the reset time while paused. `not reported` for a heartbeat without `rateLimit`. |
+| GraphQL budget    | Points left after the last read and when the budget resets. `spent` with the reset time while paused for budget. `not reported` for a heartbeat without `rateLimit`. |
 | watched workflows | Each workflow and branch: `passing`, `failing` or `unknown`. The name links to the newest completed run; `#<n>` links to the open `watch` issue.                |
 
-A paused repository is one whose reads cambium stopped until the budget resets. It gets a neutral banner, not a failure banner, and turns the health dot amber. A failing workflow gets a red banner linking to the run and the `watch` issue, and turns the health dot red. Heartbeats without `watch` or `rateLimit` show no workflows and an unreported budget.
+A paused repository is one whose reads cambium stopped, either until the budget resets or for a while after GitHub server errors in a row. It gets a neutral banner, not a failure banner, saying which and when reads resume, and turns the health dot amber. A failing workflow gets a red banner linking to the run and the `watch` issue, and turns the health dot red. Heartbeats without `watch` or `rateLimit` show no workflows and an unreported budget.
 
 ### Cost
 

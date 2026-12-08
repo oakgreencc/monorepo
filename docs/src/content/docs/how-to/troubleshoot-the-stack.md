@@ -34,6 +34,7 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | A task is requeued as `spawn-failed` | The worktree's install, hydrate or prepare step failed. The stderr tail is in the issue's state comment and the worker's `err.log`. |
 | `q:intake` issues are never triaged | Triage needs `phases.dispatch.cap` above 0. |
 | `GraphQL budget spent; reads paused until …` in the heartbeat | The App installation's hourly GraphQL budget ran low, so cambium stops reading that repository until the reset. Workers keep running. Close canopy tabs you are not using; each open tab refetches queues every `--cache` seconds. |
+| `GitHub server errors (N in a row); reads paused until …` in the heartbeat | GitHub answered that repository's reads with a 5xx, or the connection dropped. cambium skips the repository for one tick after the first error, then two, four and so on, up to about 10 minutes. The first read that works ends the pause. Nothing to fix unless it lasts: check [githubstatus.com](https://www.githubstatus.com). |
 
 ## Tracing
 

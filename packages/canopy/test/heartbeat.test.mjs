@@ -171,6 +171,18 @@ test('a repo paused for budget is marked paused, not just failed', () => {
   assert.equal(failed.pausedUntil, null)
 })
 
+test('a repo backing off after GitHub server errors is paused, for errors, until its end time', () => {
+  const r = withRepo({
+    ok: false,
+    error: 'GitHub server errors (3 in a row); reads paused until 2026-11-24T11:02:15.000Z',
+  })
+  assert.equal(r.pausedUntil, '2026-11-24T11:02:15.000Z')
+  assert.equal(r.pausedFor, 'errors')
+  const budget = withRepo({ ok: false, error: 'GraphQL budget spent; reads paused until 2026-11-24T11:00:00.000Z' })
+  assert.equal(budget.pausedFor, 'budget')
+  assert.equal(withRepo({ ok: false, error: 'HTTP 502' }).pausedFor, null)
+})
+
 test('an older heartbeat without watch or rateLimit still reads: none watched, budget unknown', () => {
   const r = judge(heartbeat(), { now: T0 }).data.repos[0]
   assert.deepEqual(r.watch, [])

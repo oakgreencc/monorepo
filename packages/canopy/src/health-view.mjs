@@ -141,9 +141,13 @@ export function bannersOf(s, now) {
         tone: '',
         lead: 'Reads paused for ' + r.slug + ': ',
         parts: [
-          'the GraphQL budget is spent, so cambium waits for it to reset ' +
-            until(r.pausedUntil, now) +
-            '. Nothing is failing.',
+          r.pausedFor === 'errors'
+            ? 'GitHub keeps answering with server errors, so cambium backs off and reads again ' +
+              until(r.pausedUntil, now) +
+              '.'
+            : 'the GraphQL budget is spent, so cambium waits for it to reset ' +
+              until(r.pausedUntil, now) +
+              '. Nothing is failing.',
         ],
       })
     else if (!r.ok)
@@ -222,16 +226,17 @@ export function repoRows(d, now) {
         ? { tone: 'ok', word: 'read', title: null }
         : { tone: 'err', word: 'read failed', title: r.error || '' }
     const rl = r.rateLimit
-    const budget = r.pausedUntil
-      ? { text: 'spent · resets ' + until(r.pausedUntil, now), reset: null, title: null, faint: false }
-      : rl
-        ? {
-            text: rl.remaining.toLocaleString() + ' left',
-            reset: rl.resetAt ? ' · resets ' + until(rl.resetAt, now) : null,
-            title: rl.cost != null ? 'Each read costs ' + rl.cost : null,
-            faint: false,
-          }
-        : { text: 'not reported', reset: null, title: null, faint: true }
+    const budget =
+      r.pausedUntil && r.pausedFor !== 'errors'
+        ? { text: 'spent · resets ' + until(r.pausedUntil, now), reset: null, title: null, faint: false }
+        : rl
+          ? {
+              text: rl.remaining.toLocaleString() + ' left',
+              reset: rl.resetAt ? ' · resets ' + until(rl.resetAt, now) : null,
+              title: rl.cost != null ? 'Each read costs ' + rl.cost : null,
+              faint: false,
+            }
+          : { text: 'not reported', reset: null, title: null, faint: true }
     const watch = r.watch.map((/** @type {any} */ w) => {
       const [tone, word] = /** @type {Record<string, string[]>} */ (WATCH)[w.state] || WATCH.unknown
       return {
