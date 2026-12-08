@@ -155,7 +155,7 @@ canopy reads freely and writes only through these five, each one `graft` call as
 | `requeue` | `graft issue label`: removes `q:human` and the issue's `why:*` labels, adds `q:task`.                                                                                                                                                            |
 | `close`   | `graft issue close --reason not_planned`, commenting `text` or a line saying it was closed from canopy.                                                                                                                                          |
 
-A write needs all of: a loopback `Host`, an `Origin` that is loopback or absent, `content-type: application/json`, and the `x-canopy-token` header equal to the token from `/api/session`, which changes at every start. After an action succeeds, that repo's cached GitHub reads are dropped so the next `/api/state` reads it again (while cambium's queue view is fresh, the change shows from cambium's next tick), and the action goes into the history.
+A write needs all of: a loopback `Host`, an `Origin` that is loopback or absent (`localhost`, `127.0.0.1`, `::1` or any `*.localhost` name, such as `canopy.localhost` behind `oakgreen proxy`), `content-type: application/json`, and the `x-canopy-token` header equal to the token from `/api/session`, which changes at every start. After an action succeeds, that repo's cached GitHub reads are dropped so the next `/api/state` reads it again (while cambium's queue view is fresh, the change shows from cambium's next tick), and the action goes into the history.
 
 ## Contract with cambium and mycelium
 

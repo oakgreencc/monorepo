@@ -38,7 +38,7 @@ The only view that joins cambium's local heartbeat file with the GitHub queue la
 - **Light and dark follow the OS** via `prefers-color-scheme`; no in-page theme toggle.
 - **Public OSS:** published to npm as `@oakgreencc/canopy`, AGPL-3.0-only. The page must make sense to someone who has never seen cambium's internals.
 - Reads are `GET`/`HEAD`, only for a loopback `Host`, to defeat DNS rebinding.
-- **Decided: inbox actions.** canopy reads freely and writes only through five inbox actions: answer, done, approve, requeue and close, each one `graft` call as the App. They are a loopback `POST /api/action` that must carry a token canopy makes at each start (handed to the page by `/api/session`), a JSON body and a loopback or absent `Origin`. Anything beyond those five is still out of scope.
+- **Decided: inbox actions.** canopy reads freely and writes only through five inbox actions: answer, done, approve, requeue and close, each one `graft` call as the App. They are a loopback `POST /api/action` that must carry a token canopy makes at each start (handed to the page by `/api/session`), a JSON body and a loopback (`*.localhost` included) or absent `Origin`. Anything beyond those five is still out of scope.
 
 ## Brand Commitments
 

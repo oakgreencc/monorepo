@@ -189,6 +189,9 @@ export async function buildState({
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1'])
 
+/** Loopback by name: the usual three, or any `*.localhost` (RFC 6761), which is how `oakgreen proxy` serves canopy. */
+const isLoopback = (/** @type {string} */ h) => LOOPBACK.has(h) || h.endsWith('.localhost')
+
 /** Hostname of a Host header, without port or IPv6 brackets. */
 export function hostnameOf(/** @type {string | undefined} */ header) {
   if (!header) return ''
@@ -235,7 +238,8 @@ const sameToken = (a, b) => {
  * @returns {import('node:http').RequestListener}
  */
 export function createHandler(opts) {
-  const allowed = new Set([...LOOPBACK, ...(opts.host ? [opts.host.toLowerCase()] : [])])
+  const extra = opts.host?.toLowerCase()
+  const allowed = (/** @type {string} */ h) => isLoopback(h) || h === extra
   const anyHost = opts.host === '0.0.0.0' || opts.host === '::'
   const token = opts.token ?? randomBytes(24).toString('hex')
   /** @type {Promise<string | null> | null} */
@@ -255,7 +259,7 @@ export function createHandler(opts) {
       })
       res.end(req.method === 'HEAD' ? undefined : body)
     }
-    if (!anyHost && !allowed.has(hostnameOf(req.headers.host)))
+    if (!anyHost && !allowed(hostnameOf(req.headers.host)))
       return send(403, 'text/plain; charset=utf-8', 'forbidden host\n')
     const url = new URL(req.url ?? '/', 'http://x')
     const path = url.pathname
@@ -269,7 +273,7 @@ export function createHandler(opts) {
         try {
           host = hostnameOf(new URL(origin).host)
         } catch {}
-        if (!allowed.has(host) && !anyHost) return sendJson(403, { ok: false, error: 'forbidden origin' })
+        if (!allowed(host) && !anyHost) return sendJson(403, { ok: false, error: 'forbidden origin' })
       }
       if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? '')))
         return sendJson(415, { ok: false, error: 'content-type must be application/json' })
