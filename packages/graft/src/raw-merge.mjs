@@ -97,6 +97,28 @@ export function mutationRootFields(query) {
 }
 
 /**
+ * Whether a GraphQL document holds a `mutation` operation anywhere, comments
+ * and strings skipped. A document without one only reads, so repeating it is
+ * safe; one with a mutation may have written before it failed.
+ *
+ * @param {string} query
+ * @returns {boolean}
+ */
+export function hasMutation(query) {
+  const text = String(query)
+    .replace(/"""[\s\S]*?"""/g, '""')
+    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
+    .replace(/#[^\n]*/g, '')
+  let braces = 0
+  for (const t of text.match(/[{}]|[_A-Za-z][_0-9A-Za-z]*/g) ?? []) {
+    if (t === '{') braces++
+    else if (t === '}') braces--
+    else if (braces === 0 && t === 'mutation') return true
+  }
+  return false
+}
+
+/**
  * The first merge mutation a raw GraphQL document runs, or `null`.
  *
  * @param {string} query
