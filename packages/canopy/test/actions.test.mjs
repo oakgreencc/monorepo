@@ -132,6 +132,10 @@ test('POST /api/action: only with the token, JSON, a loopback Origin and a watch
     assert.equal((await call('/api/action', { ...post(body), headers: noToken })).status, 403)
     assert.equal((await call('/api/action', post(body, { 'content-type': 'text/plain' }))).status, 415)
     assert.equal((await call('/api/action', post(body, { origin: 'https://evil.example' }))).status, 403)
+    assert.equal(
+      (await call('/api/action', post(body, { origin: 'http://canopy.localhost.evil.example' }))).status,
+      403,
+    )
     assert.equal((await call('/api/action', post(body, { host: 'evil.example' }))).status, 403, 'foreign Host')
     assert.equal((await call('/api/action', post({ ...body, repo: 'other/repo' }))).status, 400)
     assert.equal((await call('/api/action', post({ ...body, kind: 'delete' }))).status, 400)
@@ -140,6 +144,8 @@ test('POST /api/action: only with the token, JSON, a loopback Origin and a watch
     assert.equal(calls.length, 0, 'nothing reached graft')
     const ok = await call('/api/action', post(body, { origin: 'http://localhost:4317' }))
     assert.equal(ok.status, 200)
+    const proxied = await call('/api/action', post(body, { origin: 'http://canopy.localhost' }))
+    assert.equal(proxied.status, 200, 'oakgreen proxy keeps the page on canopy.localhost')
     assert.equal(ok.json.ok, true)
     assert.equal(ok.json.at, iso(T0))
     assert.equal((await call('/api/state', { method: 'POST' })).status, 405, 'everything else stays read-only')

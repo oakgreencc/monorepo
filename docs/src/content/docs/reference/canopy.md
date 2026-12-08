@@ -188,7 +188,7 @@ Only for a loopback `Host` (or the `--host` given). Every endpoint is `GET`/`HEA
 
 ## Actions
 
-Each is one `graft` call as the App, for an issue in a watched repository. A request needs a loopback `Origin` (or none), `content-type: application/json` and the `x-canopy-token` header from `/api/session`. Body: `{ repo, number, kind, text?, pr? }`.
+Each is one `graft` call as the App, for an issue in a watched repository. A request needs a loopback `Origin` (or none; `*.localhost` names such as `canopy.localhost` from `oakgreen proxy` count as loopback), `content-type: application/json` and the `x-canopy-token` header from `/api/session`. Body: `{ repo, number, kind, text?, pr? }`.
 
 | `kind`    | Effect                                                                                                                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
