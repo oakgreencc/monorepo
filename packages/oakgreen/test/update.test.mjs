@@ -406,3 +406,33 @@ test('after installing, the installed oakgreen config migrate runs before the se
   await run(['update'], ports({ updater: current.updater, exec: fakeLaunchctl([]).exec }))
   assert.equal(ran, 0, 'nothing installed: nothing to migrate')
 })
+
+test('--auto, up to date: one timestamped line; no version list, no doctor', async () => {
+  const f = fakeUpdater({ latest: '0.0.31' })
+  const r = await run(['update', '--auto'], ports({ updater: f.updater, exec: fakeLaunchctl([]).exec }))
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /^\d{4}-\d\d-\d\dT\S+Z oakgreen 0\.0\.31 is up to date\n$/)
+  assert.equal(f.doctors(), 0)
+  assert.deepEqual(f.installs, [])
+})
+
+test('--auto, newer out: a full update that restarts daemons but never the autoupdate job running it', async () => {
+  const f = fakeUpdater()
+  const lc = fakeLaunchctl(['cambium', 'autoupdate'])
+  const r = await run(['update', '--auto'], ports({ updater: f.updater, exec: lc.exec }))
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /a newer version is out; updating/)
+  assert.deepEqual(f.installs, [{ prefix: '/opt/homebrew', specs: ['oakgreen@0.1.0'] }])
+  assert.deepEqual(
+    lc.calls.filter((c) => c[1] === 'kill').map((c) => c.at(-1)),
+    ['gui/501/com.oakgreencc.cambium'],
+  )
+  assert.equal(f.doctors(), 1)
+})
+
+test('--auto with --check is refused', async () => {
+  const f = fakeUpdater()
+  const r = await run(['update', '--auto', '--check'], ports({ updater: f.updater, exec: fakeLaunchctl([]).exec }))
+  assert.equal(r.code, 2)
+  assert.deepEqual(f.installs, [])
+})

@@ -15,12 +15,13 @@ sidebar:
 | `oakgreen doctor [--json] [--repo o/n] [--config <file>]` | The [doctor checks](#doctor-checks): `✓`/`✗` with a fix per failing line. Exit 1 if a required check fails. `--json` prints `{ ok, checks }`. |
 | `oakgreen setup [--dry-run] [--repo o/n] [--config <file>]` | Idempotent bootstrap ([setup steps](#setup-steps)). `--dry-run` prints the plan and writes nothing. |
 | `oakgreen services [--json] [service...]` | Each service's launchd agent: installed, loaded, running, pid. |
-| `oakgreen start [service...]` | Installs the agent if missing, enables it, starts it. Default: every service. |
+| `oakgreen start [service...]` | Installs the agent if missing, enables it, starts it. Default: every service except `autoupdate`. |
 | `oakgreen stop [service...]` | Disables and unloads each, in reverse order. Stays stopped across logins until `start`. |
 | `oakgreen restart [service...]` | A new process for each, on the same agent definition. Default: every installed service. |
 | `oakgreen reload [service...]` | Re-reads each agent's plist (environment, program), then starts it. |
 | `oakgreen config migrate [--dry-run]` | Moves this machine's old per-service files into `~/.oakgreen` and gives `forest.json` its current shape ([migration](#migration)). `--dry-run` prints the plan and the resulting `forest.json`, and changes nothing. |
 | `oakgreen update [--check]` | Installs the latest oakgreen and its tools, runs its `oakgreen config migrate`, restarts running services, then runs `oakgreen doctor`. `--check` only reports. |
+| `oakgreen update --auto` | The same, except when nothing is newer: one timestamped line, no version list, no doctor. The `autoupdate` service runs this. Not with `--check`. |
 
 `--config` is `forest.json`, the stack's config file. Default: `$OAKGREEN_FOREST_CONFIG_PATH`, then `~/.oakgreen/forest.json`.
 
@@ -113,6 +114,8 @@ launchd user agents, macOS only. Handled in this order:
 | `cambium` | `com.oakgreencc.cambium` | The scheduler daemon | `cambium install` |
 | `mycelium` | `com.oakgreencc.mycelium` | `mycelium run` | `mycelium install` |
 | `canopy` | `com.oakgreencc.canopy` | Status page, `http://127.0.0.1:4317/` | `canopy install` |
+| `proxy` | `com.oakgreencc.proxy` | `http://<name>.localhost/` on :80 | `oakgreen proxy install` |
+| `autoupdate` | `com.oakgreencc.autoupdate` | `oakgreen update --auto` at load, then every 3600 s. Opt-in. | `oakgreen start autoupdate` |
 
 | Command | launchd behaviour |
 | --- | --- |
@@ -124,6 +127,7 @@ launchd user agents, macOS only. Handled in this order:
 - With no names, every service is handled and an uninstalled one is skipped. A named service that is not installed fails.
 - Each command waits up to 3 minutes per process. Exit 1 if any did not come up.
 - canopy's agent carries no flags; canopy reads the `canopy` section of `forest.json`.
+- `autoupdate` is a periodic job, not a daemon: it counts as up while loaded, with no process between runs. With no names, `start` skips it until it is installed. `restart`, and the restarts in `oakgreen update`, leave it alone; each run is a new process on the installed version.
 
 ## Update
 

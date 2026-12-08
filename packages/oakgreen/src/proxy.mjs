@@ -180,23 +180,37 @@ const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 export function plist(
   /** @type {{ node: string, bin: string, args: string[], home: string, path: string, logFile: string }} */ o,
 ) {
-  const argv = [o.node, o.bin, 'proxy', ...o.args].map((a) => `    <string>${xml(a)}</string>`).join('\n')
+  return agentPlist({ ...o, label: LABEL, args: ['proxy', ...o.args] })
+}
+
+/**
+ * A launchd user agent running `node <bin> ...args`. Without `interval` it is a KeepAlive daemon; with it, a job
+ * launchd runs at load and then every `interval` seconds (never two at once).
+ */
+export function agentPlist(
+  /** @type {{ label: string, node: string, bin: string, args: string[], home: string, path: string, logFile: string, interval?: number }} */ o,
+) {
+  const argv = [o.node, o.bin, ...o.args].map((a) => `    <string>${xml(a)}</string>`).join('\n')
+  const schedule = o.interval
+    ? `  <key>StartInterval</key>
+  <integer>${o.interval}</integer>`
+    : `  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>`
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>${LABEL}</string>
+  <string>${xml(o.label)}</string>
   <key>ProgramArguments</key>
   <array>
 ${argv}
   </array>
   <key>RunAtLoad</key>
   <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>ThrottleInterval</key>
-  <integer>30</integer>
+${schedule}
   <key>ProcessType</key>
   <string>Background</string>
   <key>WorkingDirectory</key>

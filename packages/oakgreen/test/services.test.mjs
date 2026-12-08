@@ -150,6 +150,7 @@ test('services: running, loaded but down, installed but not loaded, not installe
       ['mycelium', false, false],
       ['canopy', false, false],
       ['proxy', false, false],
+      ['autoupdate', false, false],
     ],
   )
 })
@@ -217,7 +218,7 @@ test('unknown service, unknown option, and not macOS', async () => {
   const { ports } = fakeLaunchd({ cambium: {} })
   const u = await run(['restart', 'deadwood'], ports)
   assert.equal(u.code, 2)
-  assert.match(u.err, /unknown service deadwood \(known: otelcol, cambium, mycelium, canopy, proxy\)/)
+  assert.match(u.err, /unknown service deadwood \(known: otelcol, cambium, mycelium, canopy, proxy, autoupdate\)/)
   assert.equal((await run(['reload', '--force'], ports)).code, 2)
   const linux = await run(['services'], { ...ports, platform: 'linux' })
   assert.equal(linux.code, 2)
@@ -312,4 +313,41 @@ test('stop: disables and unloads in reverse order; start brings it back; a loade
 
   state['com.oakgreencc.mycelium'].pid = null
   assert.match((await run(['start', 'mycelium'], ports)).out, /✓ mycelium started, pid \d+/)
+})
+
+test('autoupdate is opt-in: start with no names skips it; start autoupdate writes an hourly update --auto job', async () => {
+  const launchd = fakeLaunchd({ cambium: {} })
+  const { ports, state, calls } = launchd
+  /** @type {Record<string, string>} */
+  const written = {}
+  const write = (/** @type {string} */ p, /** @type {string} */ t) => {
+    written[p] = t
+    ports.write(p)
+  }
+  const all = await run(['start'], { ...ports, exec: installer(launchd).exec, write })
+  assert.match(all.out, /· autoupdate not installed, skipped \(opt in: oakgreen start autoupdate\)/)
+  assert.ok(!state['com.oakgreencc.autoupdate'], 'not written')
+  assert.match((await run(['services'], ports)).out, /· autoupdate off; turn on: oakgreen start autoupdate/)
+
+  const on = await run(['start', 'autoupdate'], { ...ports, write })
+  assert.equal(on.code, 0, on.out)
+  assert.match(on.out, /✓ autoupdate loaded, scheduled every 60 min/)
+  const text = written['/Users/me/Library/LaunchAgents/com.oakgreencc.autoupdate.plist']
+  assert.match(text, /<string>update<\/string>\n {4}<string>--auto<\/string>/)
+  assert.match(text, /<key>StartInterval<\/key>\n {2}<integer>3600<\/integer>/)
+  assert.doesNotMatch(text, /KeepAlive/)
+  assert.match(text, /\.oakgreen\/autoupdate\/logs\/autoupdate\.log/)
+
+  // Between runs it has no process and is still up; restart leaves it alone.
+  state['com.oakgreencc.autoupdate'].pid = null
+  assert.match((await run(['services'], ports)).out, /✓ autoupdate scheduled every 60 min \(last exit 0\)/)
+  assert.match((await run(['start', 'autoupdate'], ports)).out, /✓ autoupdate already scheduled every 60 min/)
+  const re = await run(['restart'], ports)
+  assert.equal(re.code, 0, re.out)
+  assert.match(re.out, /✓ autoupdate scheduled every 60 min; each run is a new process/)
+  assert.ok(!calls.some((c) => c[1] === 'kill' && c.at(-1)?.endsWith('autoupdate')))
+
+  const off = await run(['stop', 'autoupdate'], ports)
+  assert.equal(off.code, 0, off.out)
+  assert.ok(state['com.oakgreencc.autoupdate'].disabled && !state['com.oakgreencc.autoupdate'].loaded)
 })
