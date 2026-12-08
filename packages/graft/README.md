@@ -64,6 +64,7 @@ Full walkthrough: [skills/graft/references/setup.md](skills/graft/references/set
 | `src/github/`                             | the App client; issue reads/writes (`graft issue`); check verdicts (`graft ci wait`)                                                           |
 | `src/hooks/`                              | Claude Code hooks: credential guard, protected-path guard, PR-write guard, worktree sync and desktop bootstrap                                 |
 | `src/status.mjs`, `src/worktree.mjs`      | `graft status`, and `graft worktree done`: rewind a merged worktree so ExitWorktree passes (`graft pr merge` runs it in the PR's own worktree) |
+| `src/forest.mjs`                          | `@oakgreencc/graft/forest`: the one `forest.json` loader the other tools import                                                                |
 | `src/setup/`                              | `graft setup` (App manifest flow, project bootstrap) and `graft doctor`                                                                        |
 
 Design notes: [docs/design.md](docs/design.md). The one invariant everything rests on: [docs/verified-commits.md](docs/verified-commits.md).

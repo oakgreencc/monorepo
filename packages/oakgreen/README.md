@@ -142,6 +142,7 @@ oakgreen depends on every tool, so updating it updates the stack. It updates its
 - Every `oakgreen update` (not `--check`) ends with the installed oakgreen's `oakgreen doctor`, so you see config the new version wants changed. Its result does not change the exit code.
 - Every run lists versions (`versions:`): oakgreen (also the proxy service), then graft, canker, deadwood, cambium, mycelium and canopy, each from its standalone global copy if there is one, else the copy bundled with oakgreen. After an install these are the new versions. otelcol is not an oakgreen package and is not listed.
 - cambium's own `cambium update` / `update.auto` cover a separately installed `@oakgreencc/cambium`.
+- Each release of oakgreen pins every tool to an exact version, so an update installs one tested set.
 
 ## Doctor
 

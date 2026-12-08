@@ -144,6 +144,10 @@ inbox.after('cambium', 'issue:owner/repo#12', cursor)
 
 The bot needs View Channel, Read Message History, Send Messages, Create Public Threads and Send Messages in Threads on the decisions channel.
 
+## Entry points
+
+Besides the `mycelium` CLI: `@oakgreencc/mycelium` (the intake runner), `@oakgreencc/mycelium/broker` (the [broker](#broker)) and `@oakgreencc/mycelium/envfile` (the env-file reader the other tools share).
+
 ## Configuration
 
 mycelium serves every project in `~/.oakgreen/forest.json`'s `projects` map (`$OAKGREEN_FOREST_CONFIG_PATH` names another file) that has a `mycelium` subsection; a project without one is skipped. Each files into its own repo, the project's key. One `run` serves them all: one Discord client and guild, each project's own channels (a message routes by its channel), and per project its own cursors, dedupe and notifier. `--repo <owner/name>` narrows any verb to one project.
