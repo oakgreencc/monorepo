@@ -316,3 +316,66 @@ test('writeTargetsIn: each target with the directory a preceding cd moved to', a
     { path: 'b.txt', dir: 'packages/a' },
   ])
 })
+
+// ---------------------------------------------------------------------------
+// check-protected: the effect of a Bash call, judged after it ran
+// ---------------------------------------------------------------------------
+
+test('check-protected: a protected file an interpreter heredoc wrote is blocked, naming it; a grant or an unprotected change is silent', async (t) => {
+  const { decide } = await import('../src/hooks/check-protected.mjs')
+  const { respond } = await import('../src/hooks/index.mjs')
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'graft-check-')))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+  const git = (...args) => execFileSync('git', ['-C', tmp, ...args], { env, stdio: 'pipe' })
+  mkdirSync(join(tmp, '.github'))
+  mkdirSync(join(tmp, 'src'))
+  writeFileSync(join(tmp, '.github/CODEOWNERS'), '/src/data.ts @alice\n/ci/ @alice\n')
+  writeFileSync(join(tmp, 'src/data.ts'), 'old\n')
+  writeFileSync(join(tmp, 'src/app.ts'), 'old\n')
+  git('init', '-q', '-b', 'main')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init', '--no-gpg-sign')
+
+  const event = (session) => ({ tool_name: 'Bash', cwd: join(tmp, 'src'), session_id: session })
+  const ask = (session) => decide(event(session), { env: {} })
+
+  // Clean tree: silent.
+  assert.equal(ask('s1'), null)
+
+  // Only an unprotected file changed: silent.
+  writeFileSync(join(tmp, 'src/app.ts'), 'new\n')
+  assert.equal(ask('s1'), null)
+
+  // What `python3 - <<'EOF' open('src/data.ts','w').write('x') EOF` leaves behind.
+  writeFileSync(join(tmp, 'src/data.ts'), 'x')
+  const reason = ask('s1')
+  assert.ok(reason)
+  assert.match(reason, /src\/data\.ts/)
+  assert.match(reason, /not granted/)
+  assert.match(reason, /git checkout -- <path>|git restore/)
+  assert.doesNotMatch(reason, /src\/app\.ts/)
+
+  // Through the host: a PostToolUse block decision, and the file is untouched.
+  const out = JSON.parse(
+    String(await respond({ event: 'PostToolUse', blocks: true, decide }, JSON.stringify(event('s1')), { env: {} })),
+  )
+  assert.equal(out.decision, 'block')
+  assert.match(out.reason, /src\/data\.ts/)
+  assert.equal(execFileSync('cat', [join(tmp, 'src/data.ts')], { encoding: 'utf8' }), 'x')
+
+  // A new untracked protected file counts too.
+  mkdirSync(join(tmp, 'ci'))
+  writeFileSync(join(tmp, 'ci/new.mjs'), 'x')
+  assert.match(String(ask('s1')), /ci\/new\.mjs/)
+
+  // The session's protected grant covers it: silent. Another session's does not.
+  mkdirSync(join(tmp, '.git/graft/maintainer'), { recursive: true })
+  writeFileSync(join(tmp, '.git/graft/maintainer/s1.json'), JSON.stringify({ ...GRANT, session: 's1' }))
+  assert.equal(ask('s1'), null)
+  assert.notEqual(ask('s2'), null)
+
+  // Not a Bash call, or not a checkout: silent.
+  assert.equal(decide({ ...event('s2'), tool_name: 'Write' }, { env: {} }), null)
+  assert.equal(decide({ tool_name: 'Bash', cwd: tmpdir() }, { env: {} }), null)
+})

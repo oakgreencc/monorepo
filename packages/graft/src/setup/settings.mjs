@@ -113,6 +113,11 @@ export function claudeHooks() {
     ],
     PostToolUse: [
       {
+        // The effect, not the shape: protected paths a Bash call left changed without a grant.
+        matcher: 'Bash',
+        hooks: [hook('graft hook check-protected', { timeout: 10 })],
+      },
+      {
         matcher: 'EnterWorktree',
         hooks: [hook('graft hook sync-worktree', { timeout: 60, statusMessage: 'Syncing worktree to its base' })],
       },
@@ -231,6 +236,7 @@ export function missingFromSettings(settings) {
     'guard-credentials',
     'guard-pr-writes',
     'guard-protected',
+    'check-protected',
     'finish-worktree',
     'warn-worktree',
     'session-check',

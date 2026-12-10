@@ -9,6 +9,8 @@
  *
  *   guard-credentials   PreToolUse Bash                 keep off human credentials
  *   guard-protected     PreToolUse Bash, Write|Edit|…   CODEOWNERS paths need a grant
+ *   check-protected     PostToolUse Bash                after the call: changed CODEOWNERS paths
+ *                                                       need a grant (blocks; never reverts)
  *   guard-pr-writes     PreToolUse Bash                 merges go through `graft pr merge`
  *   sync-worktree       PostToolUse EnterWorktree       record the entry commit, fast-forward a new worktree
  *   finish-worktree     PreToolUse ExitWorktree         `graft worktree done` before a remove (CLI)
@@ -25,6 +27,8 @@
  *   event                    'PreToolUse' (a guard: its message DENIES the call)
  *                            or 'PostToolUse' / 'SessionStart' / 'Stop' (a
  *                            notice: its message is shown, nothing blocks)
+ *   blocks                   optional, PostToolUse only: its message is a
+ *                            block decision fed back to the agent
  *   decide(event, { env })   the message, or null for no opinion
  *
  * FAILURE POSTURE: open. An unreadable event, a hook that cannot load, or a
@@ -38,6 +42,7 @@ import { readFileSync } from 'node:fs'
 export const HOOKS = {
   'guard-credentials': () => import('./guard-credentials.mjs'),
   'guard-protected': () => import('./guard-protected.mjs'),
+  'check-protected': () => import('./check-protected.mjs'),
   'guard-pr-writes': () => import('./guard-pr-writes.mjs'),
   'sync-worktree': () => import('./sync-worktree.mjs'),
   'finish-worktree': () => import('./finish-worktree.mjs'),
@@ -49,14 +54,22 @@ export const HOOKS = {
 /**
  * @typedef {{
  *   event: 'PreToolUse' | 'PostToolUse' | 'SessionStart' | 'Stop',
+ *   blocks?: boolean,
  *   decide: (event: any, opts: { env: NodeJS.ProcessEnv }) => string | null | Promise<string | null>,
  * }} Hook
  */
 
 /** The JSON Claude Code reads back, for a hook of `kind` saying `message`. */
-export function envelope(kind, message) {
+export function envelope(kind, message, { blocks = false } = {}) {
   // Stop takes no hookSpecificOutput: the message is for the human.
   if (kind === 'Stop') return { systemMessage: message }
+  // A PostToolUse block: the call already ran; the reason goes to the agent.
+  if (kind === 'PostToolUse' && blocks)
+    return {
+      decision: 'block',
+      reason: message,
+      hookSpecificOutput: { hookEventName: kind, additionalContext: message },
+    }
   return kind === 'PreToolUse'
     ? {
         hookSpecificOutput: {
@@ -93,7 +106,7 @@ export async function respond(hook, input, { env = process.env } = {}) {
   } catch {
     return null // a bug in a hook must not wedge the session
   }
-  return message ? JSON.stringify(envelope(hook.event, message)) : null
+  return message ? JSON.stringify(envelope(hook.event, message, { blocks: !!hook.blocks })) : null
 }
 
 /**
@@ -111,6 +124,12 @@ export const HELP = {
     purpose: 'Deny writes to CODEOWNERS-protected paths unless a maintainer grant covers them.',
     event: 'PreToolUse, matchers Bash and Write|Edit|MultiEdit|NotebookEdit',
     changes: 'Nothing. It may deny the tool call.',
+  },
+  'check-protected': {
+    purpose:
+      'After a Bash call, block on CODEOWNERS-protected paths `git status` shows changed without a maintainer grant, whatever shell shape wrote them.',
+    event: 'PostToolUse, matcher Bash',
+    changes: 'Nothing. It never reverts; its block tells the agent which paths to revert or get a grant for.',
   },
   'guard-pr-writes': {
     purpose: 'Deny PR merges that do not go through `graft pr merge`.',
