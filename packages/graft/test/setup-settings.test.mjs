@@ -80,6 +80,11 @@ test('mergeSettings: keeps unrelated keys, hooks, permissions and non-graft git 
     bash[0].hooks.map((h) => h.command),
     ['my-hook', 'graft hook guard-credentials', 'graft hook guard-pr-writes', 'graft hook guard-protected'],
   )
+  // The post-write protected check runs after every Bash call.
+  assert.deepEqual(
+    out.hooks.PostToolUse.filter((g) => g.matcher === 'Bash').flatMap((g) => g.hooks.map((h) => h.command)),
+    ['graft hook check-protected'],
+  )
   // The user's Stop group is kept as it was; graft's desktop warning is its own group.
   assert.deepEqual(out.hooks.Stop[0], existing.hooks.Stop[0])
   assert.deepEqual(out.hooks.Stop.slice(1), [
@@ -92,9 +97,10 @@ test('mergeSettings: keeps unrelated keys, hooks, permissions and non-graft git 
 
 test('missingFromSettings: names each missing piece', () => {
   const missing = missingFromSettings({})
-  assert.equal(missing.length, 9)
+  assert.equal(missing.length, 10)
   assert.ok(missing.some((m) => m.includes('graft credential')))
   assert.ok(missing.some((m) => m.includes('guard-protected')))
+  assert.ok(missing.some((m) => m.includes('check-protected')))
   assert.ok(missing.some((m) => m.includes('session-check')))
   assert.ok(missing.some((m) => m.includes('finish-worktree')))
   assert.ok(missing.some((m) => m.includes('warn-worktree')))

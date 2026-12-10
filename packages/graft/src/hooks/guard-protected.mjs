@@ -60,6 +60,7 @@
  * was ported from stripped one hard-coded worktree prefix, and the guard was
  * silently off for every session whose worktree lived anywhere else.
  */
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 
@@ -314,6 +315,91 @@ export function textAfter(tool, input, before) {
     return text
   }
   return null
+}
+
+/**
+ * The paths `git status` reports changed, staged, deleted or untracked in the
+ * checkout at `root` (renames give both sides), relative to it.
+ *
+ * @param {string} root
+ */
+function dirtyPaths(root) {
+  const out = execFileSync('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 100 * 1024 * 1024,
+  })
+  const fields = out.split('\0')
+  const paths = []
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i]
+    if (f.length < 4) continue
+    paths.push(f.slice(3))
+    // A rename or copy carries its source as the next field.
+    if (/[RC]/.test(f.slice(0, 2)) && fields[i + 1]) paths.push(fields[++i])
+  }
+  return paths
+}
+
+/**
+ * After a Bash call: the protected paths the checkout at `cwd` now holds
+ * uncommitted changes to that no grant covers, as one reason naming each, or
+ * `null`. This is what `bashVerdict` cannot see — a write from inside an
+ * interpreter (`python3 - <<EOF … open(p, 'w') … EOF`), a script, a build —
+ * judged by its effect instead of its shape. It reports; it never reverts, so
+ * no work is lost. Outside a checkout, or when git fails, it has no opinion.
+ *
+ * @param {{ cwd: string, lookup: LookupFn }} input
+ */
+export function dirtyVerdict({ cwd, lookup }) {
+  let root
+  let paths
+  try {
+    root = execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim()
+    paths = dirtyPaths(root)
+  } catch {
+    return null
+  }
+  /** @type {{ path: string, why: string }[]} */
+  const hits = []
+  let grant = null
+  for (const path of paths) {
+    const found = lookup(path, root)
+    if (!found) continue
+    // A key-protected file (KEYED) counts only when its key moved from HEAD.
+    const keyChanged = (/** @type {string} */ _rel, /** @type {string} */ key) => {
+      let before = null
+      try {
+        before = execFileSync('git', ['-C', root, 'show', `HEAD:${path}`], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      } catch {
+        // Not in HEAD: a new file.
+      }
+      const abs = resolve(root, path)
+      return keyDiffers(before, existsSync(abs) ? readFileSync(abs, 'utf8') : null, key)
+    }
+    const v = judge({ paths: [found.rel], policies: [found.policy], grant: found.grant, keyChanged })
+    if (v.ok) continue
+    for (const h of [...v.impossible, ...v.protected]) hits.push({ path, why: h.why })
+    if (v.protected.length) grant = found.grant
+  }
+  if (!hits.length) return null
+  return (
+    'This Bash call left protected paths changed without a maintainer grant — the write was not granted:\n\n' +
+    hits.map((h) => `    ${h.path}  (${h.why})`).join('\n') +
+    '\n\nRevert each one now (`git checkout -- <path>`, or `git restore --staged --worktree <path>`;\n' +
+    'delete a new untracked file). If the change is needed, revert it anyway, then get a grant\n' +
+    'and write it again' +
+    (grant
+      ? `:\n${grantAdvice(grant, 'protected')}`
+      : ' (this path is human-only: no grant lifts it; post the patch instead).') +
+    '\n\nIf a human made this change, not you, leave it and say so.'
+  )
 }
 
 /**
