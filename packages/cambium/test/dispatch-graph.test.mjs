@@ -56,7 +56,7 @@ async function triage(h, log, n = 7) {
   return w
 }
 
-test('dispatch graph: nine nodes, one wait, valid; entry q:intake at start-triage', () => {
+test('dispatch graph: ten nodes, one wait, valid; entry q:intake at start-triage', () => {
   assert.deepEqual(validateGraph(dispatch), [])
   assert.deepEqual(
     dispatch.nodes.map((n) => n.name),
@@ -67,6 +67,7 @@ test('dispatch graph: nine nodes, one wait, valid; entry q:intake at start-triag
       'to-task',
       'to-human',
       'close-duplicate',
+      'move-upstream',
       'deferred',
       'blocked',
       'close-obsolete',
@@ -85,6 +86,7 @@ test('dispatch graph: nine nodes, one wait, valid; entry q:intake at start-triag
     'to-task': ['q:task', false],
     'to-human': ['q:human', false],
     'close-duplicate': [null, false],
+    'move-upstream': [null, false],
     deferred: ['q:intake', false],
     blocked: ['q:intake', false],
     'close-obsolete': [null, false],
@@ -413,32 +415,81 @@ test('defer without recheckHours uses phases.dispatch.deferHours; past maxDefers
   assert.match(h.gh.marker(7)?.lastFailure ?? '', /deferred 2 times without an answer\. Last: Wait for the release\./)
 })
 
-test('invalid triage output → q:human with the validation error', async () => {
+test('invalid triage output is retried with the error in the next prompt, then goes to a human', async () => {
   const h = intake()
-  await triage(h, logWith(verdictMessage({ verdict: 'duplicate', reason: 'Seen before.' })))
-  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:human', 'why:triage'])
-  const m = h.gh.marker(7)
+  const bad = logWith(verdictMessage({ verdict: 'duplicate', reason: 'Seen before.' }))
+  await triage(h, bad)
+  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:intake', 'running'])
+  let m = h.gh.marker(7)
+  assert.equal(m?.attempt, 2)
   assert.equal(m?.history.at(-1)?.outcome, 'invalid')
   assert.match(m?.lastFailure ?? '', /invalid triage result: duplicateOf: a duplicate verdict needs duplicateOf/)
+  await triage(h, bad)
+  assert.match(h.spawner.started.at(-1)?.prompt ?? '', /previous triage attempt failed[\s\S]*a duplicate verdict needs/)
+  await triage(h, bad)
+  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:human', 'why:triage'])
+  m = h.gh.marker(7)
+  assert.match(m?.lastFailure ?? '', /3 triage attempts spent\. Last: invalid triage result/)
   assert.equal(h.gh.calls.filter((c) => c.op === 'close' || c.op === 'comment').length, 0)
 })
 
-test('a triage worker with no result (crashed) → q:human with the error and the stderr tail', async () => {
+test('a triage worker with no result (crashed) is retried with the error and the stderr tail', async () => {
   const h = intake()
   await triage(h, '{"type":"system","subtype":"init"}\n')
-  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:human', 'why:triage'])
+  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:intake', 'running'])
+  assert.equal(h.gh.marker(7)?.attempt, 2)
   assert.match(h.gh.marker(7)?.lastFailure ?? '', /no result event in the worker log[\s\S]*the last stderr line/)
 })
 
-test('a triage worker over its wall-clock cap is killed and its issue goes to a human', async () => {
+test('a triage worker over its wall-clock cap is killed and triage is retried', async () => {
   const h = intake()
   await tick(h.deps)
   const w = h.deps.store.worker(SLUG, 7)
   h.clock.advance(16 * MIN)
   await tick(h.deps)
   assert.deepEqual(h.procs.terminated, [w?.pid])
+  assert.ok(h.gh.issue(7).labels.includes('q:intake'))
+  assert.ok(!h.gh.issue(7).labels.includes('q:human'))
+  const m = h.gh.marker(7)
+  assert.equal(m?.attempt, 2)
+  assert.equal(m?.history.at(-1)?.outcome, 'killed')
+})
+
+test('upstream → filed in rescue.causeRepo with a link back, closed here as not planned', async () => {
+  const h = intake({ config: { rescue: { causeRepo: 'o/tooling' } } })
+  await triage(
+    h,
+    logWith(verdictMessage({ verdict: 'upstream', title: 'graft: guard misses heredocs', reason: 'In graft.' })),
+  )
+  const made = h.gh.calls.find((c) => c.op === 'createIssue')
+  assert.equal(made?.args[0], 'o/tooling')
+  assert.equal(made?.args[1].title, 'graft: guard misses heredocs')
+  assert.deepEqual(made?.args[1].labels, ['q:intake'])
+  assert.match(made?.args[1].body, /Moved from .*\/issues\/7[\s\S]*In graft\./)
+  const closed = h.gh.calls.find((c) => c.op === 'close')
+  assert.match(closed?.args[2], /Moved upstream to /)
+  assert.equal(closed?.args[3].reason, 'not_planned')
+  assert.equal(h.gh.marker(7)?.history.at(-1)?.outcome, 'upstream')
+})
+
+test('upstream with no rescue.causeRepo → q:human', async () => {
+  const h = intake()
+  await triage(h, logWith(verdictMessage({ verdict: 'upstream', reason: 'In graft.' })))
   assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:human', 'why:triage'])
-  assert.equal(h.gh.marker(7)?.history.at(-1)?.outcome, 'killed')
+  assert.equal(h.gh.calls.filter((c) => c.op === 'createIssue' || c.op === 'close').length, 0)
+})
+
+test('triage prompt offers upstream only with a causeRepo that is not the repo itself', () => {
+  const base = {
+    repo: SLUG,
+    baseBranch: 'main',
+    issue: /** @type {any} */ ({ number: 9, title: 'T', url: 'u', body: 'B' }),
+    queued: [],
+    agentsMd: null,
+  }
+  assert.match(triagePrompt({ ...base, upstream: 'o/tooling' }), /- upstream: .*o\/tooling/)
+  assert.doesNotMatch(triagePrompt({ ...base, upstream: SLUG }), /- upstream:/)
+  assert.doesNotMatch(triagePrompt(base), /"upstream"/)
 })
 
 test('a stale lease on a q:intake issue retries triage, never requeues into q:task', async () => {
@@ -555,7 +606,14 @@ test('readTriage: the last fenced block, bare JSON, and every way it can be wron
     ok: true,
     result: { verdict: 'defer', recheckHours: 12, reason: 'next cd' },
   })
-  assert.match(fail(logWith('{"verdict":"defer","recheckHours":500,"reason":"r"}')), /recheckHours/)
+  assert.deepEqual(readTriage(logWith('{"verdict":"defer","recheckHours":500,"reason":"r"}'), 7), {
+    ok: true,
+    result: { verdict: 'defer', recheckHours: 168, reason: 'r' },
+  })
+  assert.deepEqual(readTriage(logWith('{"verdict":"actionable","title":" ","reason":"r"}'), 7), {
+    ok: true,
+    result: { verdict: 'actionable', reason: 'r', title: undefined },
+  })
   assert.deepEqual(readTriage(logWith('{"verdict":"blocked","blockedBy":[3,4],"reason":"needs both"}'), 7), {
     ok: true,
     result: { verdict: 'blocked', blockedBy: [3, 4], reason: 'needs both' },

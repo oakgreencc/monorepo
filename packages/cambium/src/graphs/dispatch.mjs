@@ -115,6 +115,8 @@ const leaseLost = (/** @type {{ exit: string }} */ o) => o.exit === 'lost'
 /** @typedef {{ exit: string, result?: { verdict: string } }} Triaged */
 const verdictOf = (/** @type {Triaged} */ o) => (o.exit === 'triaged' ? o.result?.verdict : undefined)
 const actionable = (/** @type {Triaged} */ o) => verdictOf(o) === 'actionable'
+const upstream = (/** @type {Triaged} */ o) => verdictOf(o) === 'upstream'
+const noCauseRepo = (/** @type {{ to: string }} */ o) => o.to === 'human'
 const needsHuman = (/** @type {Triaged} */ o) => verdictOf(o) === 'needs-human'
 const duplicate = (/** @type {Triaged} */ o) => verdictOf(o) === 'duplicate'
 const obsolete = (/** @type {Triaged} */ o) => verdictOf(o) === 'obsolete'
@@ -210,6 +212,8 @@ const startTriage = declare(
               blocked:
                 !replies.length && m0.blockedBy?.length ? { by: m0.blockedBy, reason: m0.deferReason ?? '' } : null,
               replied: replies.length ? { question: reply?.question ?? null, replies } : null,
+              upstream: config.rescue.causeRepo,
+              retried: m0.attempt > 1 ? m0.lastFailure : null,
             }),
         })
       } catch (err) {
@@ -482,6 +486,63 @@ const closeDuplicate = declare(
   { queue: null, running: false, about: 'Out of every queue, closed as a duplicate with a link to the original.' },
 )
 
+const UpIn = z.object({ reason: z.string(), title: z.string().optional(), log: z.string() })
+const moveUpstream = declare(
+  defineNode({
+    name: 'move-upstream',
+    input: UpIn,
+    output: z.discriminatedUnion('to', [
+      z.object({ to: z.literal('done') }),
+      z.object({ to: z.literal('human'), ...failure }),
+    ]),
+    /**
+     * A bug in the tooling that runs this repo: filed in `rescue.causeRepo` (`q:intake`, linking back), then closed
+     * here as not planned with a link to it. With no `causeRepo`, or one that is this repo: to a human.
+     * @param {z.infer<typeof UpIn>} u @param {DispatchCtx} ctx
+     */
+    run: async (u, ctx) => {
+      const { slug } = ctx.subject
+      const target = ctx.config.rescue.causeRepo
+      if (!target || target === slug)
+        return {
+          to: 'human',
+          reason: `upstream, but no rescue.causeRepo to file it in. ${u.reason}`,
+          outcome: 'invalid',
+        }
+      const issue = issueOf(ctx)
+      const m = markerOf(issue)
+      const made = await ctx.github.createIssue(target, {
+        title: u.title ?? issue.title,
+        body: `Moved from ${issue.url} by cambium's triage.\n\n${u.reason}\n\n---\n\n${issue.body}`,
+        labels: [Q.intake],
+      })
+      const reason = `${target}#${made.number}: ${u.reason}`
+      await land(
+        ctx,
+        'move-upstream',
+        {
+          ...withHistory(m, { at: iso(ctx.tick.now), attempt: m.attempt, outcome: 'upstream', reason, log: u.log }),
+          host: null,
+          start: null,
+          input: null,
+        },
+        { status: 'done' },
+      )
+      await ctx.github.close(slug, issue.number, `Moved upstream to ${made.url}. ${u.reason}\n\nClosed by cambium.`, {
+        reason: 'not_planned',
+      })
+      issue.state = 'CLOSED'
+      ctx.log('info', `upstream: filed ${target}#${made.number}; closed`, { repo: slug, issue: issue.number })
+      return { to: 'done' }
+    },
+  }),
+  {
+    queue: null,
+    running: false,
+    about: "Filed in rescue.causeRepo (the tooling's repo), then closed here as not planned with a link to it.",
+  },
+)
+
 const DeferIn = z.object({ reason: z.string(), recheckHours: z.number().optional(), log: z.string() })
 const deferred = declare(
   defineNode({
@@ -664,7 +725,18 @@ export const dispatch = defineGraph({
   about: 'Triages a q:intake issue with a one-shot read-only worker, then routes it on its verdict.',
   version: 1,
   entry: { queue: Q.intake, node: 'start-triage', input: () => ({}) },
-  nodes: [startTriage, triaging, retryTriage, toTask, toHuman, closeDuplicate, deferred, blockedNode, closeObsolete],
+  nodes: [
+    startTriage,
+    triaging,
+    retryTriage,
+    toTask,
+    toHuman,
+    closeDuplicate,
+    moveUpstream,
+    deferred,
+    blockedNode,
+    closeObsolete,
+  ],
   edges: [
     ['start-triage', 'triaging', started, (o) => ({ attempt: o.attempt })],
     ['start-triage', 'to-human', budgetSpent],
@@ -672,6 +744,7 @@ export const dispatch = defineGraph({
     ['triaging', END, issueGone],
     ['triaging', 'retry-triage', leaseLost],
     ['triaging', 'to-task', actionable, (o) => ({ ...pick(o.result, ['reason', 'title', 'acceptance']), log: o.log })],
+    ['triaging', 'move-upstream', upstream, (o) => ({ ...pick(o.result, ['reason', 'title']), log: o.log })],
     ['triaging', 'close-duplicate', duplicate, (o) => ({ ...pick(o.result, ['duplicateOf', 'reason']), log: o.log })],
     ['triaging', 'deferred', defer, (o) => ({ ...pick(o.result, ['reason', 'recheckHours']), log: o.log })],
     ['triaging', 'blocked', blocked, (o) => ({ blockedBy: o.result.blockedBy, reason: o.result.reason, log: o.log })],
@@ -687,12 +760,15 @@ export const dispatch = defineGraph({
         ...(o.result.ask ? { ask: o.result.ask } : {}),
       }),
     ],
-    ['triaging', 'to-human'],
+    // Killed over the wall-clock cap, or no valid verdict: another attempt; a human only once they are spent.
+    ['triaging', 'retry-triage'],
     ['retry-triage', 'start-triage', attemptsLeft, () => ({})],
     ['retry-triage', 'to-human'],
     ['to-task', END],
     ['to-human', END],
     ['close-duplicate', END],
+    ['move-upstream', 'to-human', noCauseRepo],
+    ['move-upstream', END],
     ['deferred', 'to-human', budgetSpent],
     ['deferred', END],
     ['blocked', 'deferred', noneOpen, (o) => ({ reason: o.reason, log: o.log })],

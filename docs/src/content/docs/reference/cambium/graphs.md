@@ -131,12 +131,12 @@ The worker's final message ends with a JSON block (the last fenced block of the 
 
 ```ts
 {
-  verdict: 'actionable' | 'needs-human' | 'duplicate' | 'obsolete' | 'defer' | 'blocked',
+  verdict: 'actionable' | 'needs-human' | 'duplicate' | 'obsolete' | 'defer' | 'blocked' | 'upstream',
   duplicateOf?: number,   // required for duplicate; not the issue itself
   blockedBy?: number[],   // required for blocked
-  recheckHours?: number,
+  recheckHours?: number, // over 168 is clamped to 168
   reason: string,
-  title?: string,
+  title?: string,         // an empty title is dropped
   acceptance?: string[],
   ask?: {                 // for needs-human
     kind: 'decide' | 'verify' | 'chore' | 'approve',
@@ -157,7 +157,8 @@ The worker's final message ends with a JSON block (the last fenced block of the 
 | `obsolete`    | Closed as `not_planned` with `Obsolete: <reason>`.                                                                            |
 | `defer`       | Stays in `q:intake` at `deferred` with `wait:deferred`, until `deferUntil` (`recheckHours`, else `deferHours`). After `maxDefers`: `q:human` + `why:triage`. |
 | `blocked`     | Adds missing GitHub "blocked by" links; stays in `q:intake` at `blocked` with `wait:blocked` until every blocker closes. None open: treated as `defer`. |
-| invalid/none  | `q:human` + `why:triage` with the error. Also a worker killed at `wallClockMinutes`.                                          |
+| `upstream`    | Offered only when `rescue.causeRepo` is set and is not this repo. Files the issue in `causeRepo` (`q:intake`, `title`, a link back, the reason, the original body), then closes this one as `not_planned` with a link. No `causeRepo`: `q:human` + `why:triage`. |
+| invalid/none  | Retried (`retry-triage`, attempt + 1), the error quoted in the next prompt. Also a worker killed at `wallClockMinutes`. After `maxAttempts`: `q:human` + `why:triage` with the last error. |
 
 - A deferred issue whose blockers all closed (one after deferral) is triaged at the next tick.
 - A blocked wait does not count toward `maxDefers`.
