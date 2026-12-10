@@ -529,9 +529,10 @@ flowchart TD
   n3["to-task"]
   n4["to-human"]
   n5["close-duplicate"]
-  n6["deferred"]
-  n7["blocked"]
-  n8["close-obsolete"]
+  n6["move-upstream"]
+  n7["deferred"]
+  n8["blocked"]
+  n9["close-obsolete"]
   end_(("end"))
   start_ --> n0
   n0 -->|"started"| n1
@@ -540,22 +541,25 @@ flowchart TD
   n1 -->|"issueGone"| end_
   n1 -->|"leaseLost"| n2
   n1 -->|"actionable"| n3
+  n1 -->|"upstream"| n6
   n1 -->|"duplicate"| n5
-  n1 -->|"defer"| n6
-  n1 -->|"blocked"| n7
-  n1 -->|"obsolete"| n8
+  n1 -->|"defer"| n7
+  n1 -->|"blocked"| n8
+  n1 -->|"obsolete"| n9
   n1 -->|"needsHuman"| n4
-  n1 --> n4
+  n1 --> n2
   n2 -->|"attemptsLeft"| n0
   n2 --> n4
   n3 --> end_
   n4 --> end_
   n5 --> end_
-  n6 -->|"budgetSpent"| n4
+  n6 -->|"noCauseRepo"| n4
   n6 --> end_
-  n7 -->|"noneOpen"| n6
+  n7 -->|"budgetSpent"| n4
   n7 --> end_
+  n8 -->|"noneOpen"| n7
   n8 --> end_
+  n9 --> end_
 ```
 
 | Node              | Kind | Queue label | Holds `running` |
@@ -570,8 +574,8 @@ flowchart TD
 | `blocked`         | step | `q:intake`  | no              |
 | `close-obsolete`  | step | none        | no              |
 
-- **The verdict.** The worker's final message must end with a JSON block, validated by zod (`TriageResult`): `{ verdict: 'actionable' | 'needs-human' | 'duplicate' | 'obsolete' | 'defer' | 'blocked', duplicateOf?, blockedBy?, recheckHours?, reason, title?, acceptance?, ask? }` (`duplicateOf` is required on a duplicate and cannot be the issue itself; `blockedBy`, issue numbers, likewise on blocked). cambium reads it from the worker's stdout log: the last `result` event's `result` text, its last fenced block (else the bare JSON). `ask` (`src/ask.mjs`), read only on `needs-human`: `{ kind: 'decide' | 'verify' | 'chore' | 'approve', question, options?: { label, detail }[], recommendation?, interactive, lens?: 'product' | 'technical' }`, `options` (two or more) required for `decide`, `lens` required for an interactive `decide` (`product`: what users get; `technical`: how it is built; the triage prompt explains the choice, and the session brief passes it to `/oakgreen:decide`). An unknown `lens` reads as absent: dropped on an ask that does not need one, invalidating one that does. An invalid `ask` is dropped with a note in the reason, never failing the verdict, so the issue still lands in `q:human`. The prompt asks for `blocked`, not `needs-human`, when the issue waits on another open issue that is itself a human chore or check.
-- **Outcomes.** `actionable` → a comment with the reason, the task title and acceptance checks (when given), then `q:task` with a task-graph marker at `start-worker`, attempt 1, history kept; the checks also ride in the marker (`triage`) into the task worker's prompt. The issue body is never rewritten: cambium's write path has no issue edit, and the author's text stays as written. `needs-human` → `q:human` + `why:triage` (plus `ask:<kind>`, and `ask:session` when `interactive`; a repo without those labels gets `why:triage` alone and a `warn`, as does rescue's `to-human`), the reason as the state comment's last failure; the marker keeps the `ask`, and the state comment renders it under the status line (question, numbered options with their detail, recommendation, how to answer). `duplicate` → closed with reason `duplicate` and `Duplicate of #n (<link>). <reason>`. `obsolete` (the work no longer applies, verified: the code path is gone, already fixed, its check already passed) → closed as `not_planned` with `Obsolete: <reason>`. `defer` → stays in `q:intake` at `deferred`, `blocked` → stays in `q:intake` at `blocked` (see below). A missing or invalid verdict (no `result` event, no JSON, a schema error) or a worker killed at `wallClockMinutes` (the unlabelled `triaging → to-human` edge) → `q:human` + `why:triage` with the error.
+- **The verdict.** The worker's final message must end with a JSON block, validated by zod (`TriageResult`): `{ verdict: 'actionable' | 'needs-human' | 'duplicate' | 'obsolete' | 'defer' | 'blocked' | 'upstream', duplicateOf?, blockedBy?, recheckHours?, reason, title?, acceptance?, ask? }` (`duplicateOf` is required on a duplicate and cannot be the issue itself; `blockedBy`, issue numbers, likewise on blocked). cambium reads it from the worker's stdout log: the last `result` event's `result` text, its last fenced block (else the bare JSON). `ask` (`src/ask.mjs`), read only on `needs-human`: `{ kind: 'decide' | 'verify' | 'chore' | 'approve', question, options?: { label, detail }[], recommendation?, interactive, lens?: 'product' | 'technical' }`, `options` (two or more) required for `decide`, `lens` required for an interactive `decide` (`product`: what users get; `technical`: how it is built; the triage prompt explains the choice, and the session brief passes it to `/oakgreen:decide`). An unknown `lens` reads as absent: dropped on an ask that does not need one, invalidating one that does. An invalid `ask` is dropped with a note in the reason, never failing the verdict, so the issue still lands in `q:human`. The prompt asks for `blocked`, not `needs-human`, when the issue waits on another open issue that is itself a human chore or check.
+- **Outcomes.** `actionable` → a comment with the reason, the task title and acceptance checks (when given), then `q:task` with a task-graph marker at `start-worker`, attempt 1, history kept; the checks also ride in the marker (`triage`) into the task worker's prompt. The issue body is never rewritten: cambium's write path has no issue edit, and the author's text stays as written. `needs-human` → `q:human` + `why:triage` (plus `ask:<kind>`, and `ask:session` when `interactive`; a repo without those labels gets `why:triage` alone and a `warn`, as does rescue's `to-human`), the reason as the state comment's last failure; the marker keeps the `ask`, and the state comment renders it under the status line (question, numbered options with their detail, recommendation, how to answer). `duplicate` → closed with reason `duplicate` and `Duplicate of #n (<link>). <reason>`. `obsolete` (the work no longer applies, verified: the code path is gone, already fixed, its check already passed) → closed as `not_planned` with `Obsolete: <reason>`. `defer` → stays in `q:intake` at `deferred`, `blocked` → stays in `q:intake` at `blocked` (see below). `upstream` (offered only when `rescue.causeRepo` is set and is not the repo: the bug is in the tooling that runs it) → a `q:intake` issue in `causeRepo` with the triage `title`, a link back and the original body, then this one closed as `not_planned` with a link; no `causeRepo` → `q:human` + `why:triage`. A missing or invalid verdict (no `result` event, no JSON, a schema error) or a worker killed at `wallClockMinutes` (the unlabelled `triaging → retry-triage` edge) → `retry-triage`: attempt + 1, the error quoted in the next prompt, and `q:human` + `why:triage` once `maxAttempts` are spent. `recheckHours` over 168 is clamped to 168 and an empty `title` is dropped, rather than failing the verdict.
 - **Read-only checkout.** Triage reads code to judge feasibility and duplicates, so it gets a checkout, but a disposable one: a detached worktree at `<root>/triage-<n>` on `origin/<base>` (the repo's worktree root), no install, hydrate or `prepare`, tools `Read,Glob,Grep,Bash` with Edit/Write and every graft/git write verb denied. It is removed outright after the verdict (no `graft status`: nothing in it is worth keeping).
 - **Retries.** A worker that cannot start, or a lost `running` lease on a `q:intake` issue (Sweep), goes back to `q:intake` with attempt + 1, then to `q:human` once `phases.dispatch.maxAttempts` are spent. A marker from another graph or a finished triage starts over at attempt 1.
 - **Defer, not a human.** A verdict that hangs on something a machine can check later (a CD run that has not happened, a release, a merge, a deploy) is `defer`, never `needs-human`: asking a human to verify what a machine can is what the factory exists to avoid. The issue rests at `deferred` with `deferUntil` (now + `recheckHours`, else `phases.dispatch.deferHours`, default 6) and `deferReason` in its marker; Schedule skips it until then, and the next triage gets the reason in its prompt ("check it now"). A defer is not a failed attempt. A deferred issue whose GitHub "blocked by" issues are all closed, at least one after it was deferred, is triaged again at the next tick instead of waiting for `deferUntil`. After `phases.dispatch.maxDefers` (default 8) it goes to `q:human` + `why:triage` with the last reason. While it waits it carries `wait:deferred`.

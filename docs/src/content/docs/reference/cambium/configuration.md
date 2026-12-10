@@ -233,7 +233,7 @@ Hosted decisions: cambium walks a person through a `q:human` issue labelled `ask
 | `rescue.graceMinutes`    | `30`      | A label change counts only after this long since the marker last moved.         |
 | `rescue.cooldownHours`   | `24`      | An item rescued within this is skipped.                                         |
 | `rescue.maxRescues`      | `2`       | Rescues per item per week before it goes straight to `q:human` + `why:rescue`.  |
-| `rescue.causeRepo`       | `null`    | Repository for root-cause tickets; `null` files them in the item's own repo.    |
+| `rescue.causeRepo`       | `null`    | Repository for root-cause tickets, and where triage's `upstream` verdict files tooling bugs; `null` files root causes in the item's own repo and turns `upstream` off. |
 | `update.auto`            | `false`   | Self-update between ticks.                                                      |
 | `update.checkMinutes`    | `360`     | Check interval; minimum 5.                                                      |
 

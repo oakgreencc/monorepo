@@ -9,12 +9,22 @@ import { askError, LenientAsk } from '../ask.mjs'
 /** The verdict a triage worker ends with, as the last JSON block of its final message. */
 export const TriageResult = z
   .object({
-    verdict: z.enum(['actionable', 'needs-human', 'duplicate', 'defer', 'blocked', 'obsolete']),
+    verdict: z.enum(['actionable', 'needs-human', 'duplicate', 'defer', 'blocked', 'obsolete', 'upstream']),
     duplicateOf: z.number().int().positive().optional(),
     blockedBy: z.array(z.number().int().positive()).min(1).optional(),
-    recheckHours: z.number().positive().max(168).optional(),
+    // Over a week is clamped to one, not fatal: the stall fallback rechecks a long wait anyway.
+    recheckHours: z
+      .number()
+      .positive()
+      .transform((h) => Math.min(h, 168))
+      .optional(),
     reason: z.string().trim().min(1),
-    title: z.string().trim().min(1).optional(),
+    // An empty title is dropped, not fatal: the issue's own title stands.
+    title: z
+      .string()
+      .trim()
+      .optional()
+      .transform((t) => t || undefined),
     acceptance: z.array(z.string().trim().min(1)).optional(),
     /** For needs-human: what the person is asked to do (ask.mjs). An invalid one is dropped, not fatal. */
     ask: LenientAsk,
@@ -146,7 +156,10 @@ export function readTriage(log, issue) {
  *   deferred?: { count: number, reason: string } | null, deferHours?: number,
  *   blocked?: { by: number[], reason: string } | null,
  *   replied?: { question: string | null, replies: { author: string, at: string, body: string }[] } | null,
+ *   upstream?: string | null, retried?: string | null,
  * }} input
+ *   `upstream`: the repo (owner/name) holding the tooling cambium runs on (`rescue.causeRepo`); when set and not
+ *   `repo`, triage may move a bug in that tooling there. `retried`: why the previous triage attempt failed.
  *   `blocked`: an earlier triage parked it on these issues, all closed now. `replied`: a human commented since the
  *   issue last waited; `question` is what it waited on (the needs-human, defer or blocked reason).
  *   A change to how triage judges an issue bumps `TRIAGE_RUBRIC` (triage-inputs.mjs), so the stall fallback looks again at the issues it finds stalled.
@@ -161,7 +174,10 @@ export function triagePrompt({
   deferHours = 6,
   blocked = null,
   replied = null,
+  upstream = null,
+  retried = null,
 }) {
+  const up = upstream && upstream !== repo ? upstream : null
   const others = queued
     .filter((q) => q.number !== issue.number)
     .map((q) => `- #${q.number} ${q.title} (${q.labels.filter((l) => l.startsWith('q:')).join(', ') || 'no queue'})`)
@@ -183,7 +199,7 @@ Verdicts:
 - obsolete: the work no longer applies, and you verified it: the code path is gone, the bug is already fixed on ${baseBranch}, or its verification already passed. cambium closes it as not planned. \`reason\` gives the evidence (commit, file, run).
 - defer: the verdict hangs on something a machine can check later but not yet: a CI or CD run that has not happened, a release, a PR still merging, a deploy, an upstream fix. cambium triages it again after \`recheckHours\` (default ${deferHours}). \`reason\` says exactly what to check next time and what each answer means (e.g. "next main cd run green → obsolete; red → actionable"). Not for waiting on another issue: that is blocked.
 - blocked: it cannot start until other issues in ${repo} are done (including an open issue waiting on a person for a chore or check). \`blockedBy\` lists their numbers (never #${issue.number}); cambium records each as a GitHub "blocked by" link on this issue and triages it again as soon as the last of them closes, not on a timer. \`reason\` says what each blocker must deliver.
-
+${up ? `- upstream: the bug or change is in the agent tooling that runs this repo (cambium, graft and the rest of the oakgreen stack, which live in ${up}), not in ${repo}'s own code; a fix there is the only fix. cambium files it in ${up} and closes #${issue.number} with a link. \`title\` is the title for ${up}; \`reason\` says what is wrong in the tool and the evidence.\n` : ''}
 How to look:
 - Read the code here (Read, Glob, Grep) to judge what the change touches and whether it already exists.
 - First, has it already been done? Its comments (\`graft api GET /repos/${repo}/issues/${issue.number}/comments\`) and its timeline (\`graft api GET '/repos/${repo}/issues/${issue.number}/timeline?per_page=100'\`: cross-referenced PRs, and whether they merged) often say so. A merged PR whose change is on ${baseBranch}, and nothing left of the issue, is obsolete; a PR still open or in CI is defer.
@@ -194,10 +210,10 @@ How to look:
 
 End your final message with exactly one fenced JSON block, and nothing after it:
 \`\`\`json
-{ "verdict": "actionable" | "needs-human" | "duplicate" | "obsolete" | "defer" | "blocked", "duplicateOf": 123, "blockedBy": [124], "recheckHours": 6, "reason": "…", "title": "…", "acceptance": ["…"], "ask": { "kind": "decide" | "verify" | "chore" | "approve", "question": "…", "options": [{ "label": "…", "detail": "…" }], "recommendation": "…", "interactive": false, "lens": "product" | "technical" } }
+{ "verdict": "actionable" | "needs-human" | "duplicate" | "obsolete" | "defer" | "blocked"${up ? ' | "upstream"' : ''}, "duplicateOf": 123, "blockedBy": [124], "recheckHours": 6, "reason": "…", "title": "…", "acceptance": ["…"], "ask": { "kind": "decide" | "verify" | "chore" | "approve", "question": "…", "options": [{ "label": "…", "detail": "…" }], "recommendation": "…", "interactive": false, "lens": "product" | "technical" } }
 \`\`\`
-\`duplicateOf\` only for duplicate; \`blockedBy\` only for blocked; \`recheckHours\` only for defer, and optional; \`title\` and \`acceptance\` only for actionable, and optional; \`ask\` only for needs-human (\`options\` only for decide, \`recommendation\` optional, \`lens\` only for an interactive decide). A missing or malformed block sends the issue to a human with the error.
-${deferred ? `\nThis is re-triage ${deferred.count + 1}: an earlier triage deferred it to check this:\n${deferred.reason}\nCheck it now. If it still cannot be checked, defer again.\n` : ''}${blocked ? `\nAn earlier triage found it blocked by ${blocked.by.map((n) => `#${n}`).join(', ')}, now closed:\n${blocked.reason}\nJudge it again now that they are done.\n` : ''}${replied ? repliedNote(replied) : ''}${others ? `\nOther issues in cambium's queues right now:\n${others}\n` : ''}
+\`duplicateOf\` only for duplicate; \`blockedBy\` only for blocked; \`recheckHours\` only for defer, and optional; \`title\` and \`acceptance\` only for actionable (and \`title\` for upstream), and optional; \`ask\` only for needs-human (\`options\` only for decide, \`recommendation\` optional, \`lens\` only for an interactive decide). A missing or malformed block is retried with the error, then sent to a human once the attempts are spent.
+${retried ? `\nThe previous triage attempt failed with this; do not repeat it:\n${retried}\n` : ''}${deferred ? `\nThis is re-triage ${deferred.count + 1}: an earlier triage deferred it to check this:\n${deferred.reason}\nCheck it now. If it still cannot be checked, defer again.\n` : ''}${blocked ? `\nAn earlier triage found it blocked by ${blocked.by.map((n) => `#${n}`).join(', ')}, now closed:\n${blocked.reason}\nJudge it again now that they are done.\n` : ''}${replied ? repliedNote(replied) : ''}${others ? `\nOther issues in cambium's queues right now:\n${others}\n` : ''}
 --- Issue #${issue.number}: ${issue.title} (${issue.url})
 ${issue.body}
 ${agentsMd ? `\n--- AGENTS.md (the contract a task worker will follow)\n${agentsMd}` : ''}`

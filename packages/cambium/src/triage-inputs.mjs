@@ -27,7 +27,7 @@ import { RUNNING, STALL_LABEL } from './labels.mjs'
  * (phases/dispatch.mjs `triagePrompt`): every fingerprint stops matching, so each `q:human` issue the stall fallback
  * finds involved in a stall is looked at again.
  */
-export const TRIAGE_RUBRIC = 2
+export const TRIAGE_RUBRIC = 3
 
 /**
  * cambium's own labels: moving an issue between queues is not a change triage should see. `ask:*` above all: the
