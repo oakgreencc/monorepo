@@ -56,7 +56,6 @@
 	--sl-text-h3: 1.3125rem;
 	--sl-text-h4: 1.125rem;
 
-	--og-label-track: 0.16em;
 	--og-label: #56ad70;
 	color-scheme: dark;
 	accent-color: var(--og-brand);
@@ -144,22 +143,20 @@ html {
 	border-bottom-color: var(--sl-color-hairline);
 }
 
-/* Sidebar: wordmark voice for group labels, a filled ring for the current page */
+/* Sidebar: plain group labels, a filled row for the current page */
 
 .sidebar-pane {
 	border-inline-end-color: var(--sl-color-hairline);
 }
 
 .sidebar-content .top-level > li > details > summary .large {
-	font-size: 0.75rem;
-	font-weight: 500;
-	letter-spacing: var(--og-label-track);
-	text-transform: uppercase;
-	color: var(--og-label);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: var(--sl-color-gray-2);
 }
 
 .sidebar-content a {
-	border-radius: 999rem;
+	border-radius: 6px;
 	transition: background-color 150ms ease-out, color 150ms ease-out;
 }
 
@@ -179,11 +176,9 @@ html {
 
 starlight-toc h2,
 mobile-starlight-toc .toggle {
-	letter-spacing: var(--og-label-track);
-	text-transform: uppercase;
-	font-size: 0.75rem;
-	font-weight: 500;
-	color: var(--og-label);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	color: var(--sl-color-gray-2);
 }
 
 starlight-toc a[aria-current='true'],
@@ -191,31 +186,10 @@ starlight-toc a[aria-current='true']:hover {
 	color: var(--og-label);
 }
 
-/* Page title: a faint tree ring cropped off the top-right of the title block */
-
-html:not([data-has-hero]) .main-pane > main > .content-panel:first-child {
-	position: relative;
-	overflow: clip;
-}
-
-html:not([data-has-hero]) .main-pane > main > .content-panel:first-child::before {
-	content: '';
-	position: absolute;
-	top: -7rem;
-	right: -5rem;
-	width: 17rem;
-	aspect-ratio: 1;
-	background-color: var(--og-ring);
-	mask: url('/favicon.svg') center / contain no-repeat;
-	pointer-events: none;
-}
-
-html:not([data-has-hero]) .main-pane > main > .content-panel:first-child > * {
-	position: relative;
-}
+/* Page title */
 
 html:not([data-has-hero]) .content-panel h1#_top {
-	font-weight: 300;
+	font-weight: 600;
 	letter-spacing: -0.015em;
 	text-wrap: balance;
 }
@@ -273,7 +247,7 @@ html:not([data-has-hero]) .content-panel h1#_top {
 	border-color: var(--sl-color-hairline-light);
 }
 
-/* Buttons: brand-green pill */
+/* Buttons: brand green, 6px corners */
 
 .sl-link-button.primary,
 .sl-link-button.primary:hover {
@@ -288,8 +262,9 @@ html:not([data-has-hero]) .content-panel h1#_top {
 }
 
 .sl-link-button {
+	border-radius: 6px;
 	font-weight: 500;
-	transition: background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out;
+	transition: background-color 150ms ease-out, color 150ms ease-out;
 }
 
 .sl-link-button.primary:hover {
@@ -368,7 +343,7 @@ html:not([data-has-hero]) .content-panel h1#_top {
 
 site-search button[data-open-modal] {
 	border-color: var(--sl-color-hairline-light);
-	border-radius: 999rem;
+	border-radius: 6px;
 	background-color: color-mix(in srgb, var(--sl-color-gray-6) 70%, transparent);
 }
 
@@ -386,6 +361,7 @@ footer .meta {
 
 .sl-menu-button {
 	border: 1px solid var(--sl-color-hairline-light);
+	border-radius: 6px;
 	background-color: var(--sl-color-gray-6);
 	color: var(--sl-color-gray-1);
 	box-shadow: none;

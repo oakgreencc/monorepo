@@ -61,9 +61,8 @@ typography:
     fontWeight: 400
     lineHeight: 1.7
   label:
-    fontSize: "0.75rem"
-    fontWeight: 500
-    letterSpacing: "0.16em"
+    fontSize: "0.8125rem"
+    fontWeight: 600
   table-head:
     fontSize: "0.8125rem"
     fontWeight: 500
@@ -74,7 +73,7 @@ rounded:
   inline-code: "0.3em"
   code-block: "0.625rem"
   card: "0.75rem"
-  pill: "999rem"
+  control: "6px"
 spacing:
   xs: "0.5rem"
   sm: "0.75rem"
@@ -86,28 +85,28 @@ components:
   button-primary:
     backgroundColor: "{colors.brand-green}"
     textColor: "{colors.forest-black}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.control}"
   button-primary-light:
     backgroundColor: "{colors.brand-green-light}"
     textColor: "{colors.moss-paper}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.control}"
   button-minimal:
     textColor: "{colors.mint-ink}"
   button-minimal-hover:
     textColor: "{colors.label-green}"
   nav-link:
     textColor: "{colors.ink-2}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.control}"
   nav-link-current:
     backgroundColor: "{colors.deep-green}"
     textColor: "{colors.mint-ink}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.control}"
   nav-group-label:
     textColor: "{colors.label-green}"
     typography: "{typography.label}"
   search-field:
     backgroundColor: "{colors.raised}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.control}"
   link-card:
     textColor: "{colors.mint-ink}"
     rounded: "{rounded.card}"
@@ -129,29 +128,29 @@ components:
 
 The docs are the oakgreen.cc forest at night with a technical manual laid open in it. The ground is near-black green, every surface is a slightly lighter step of the same green, and the only mark is the tree ring: stroked, round-capped, open with a radial notch. Reading pages are calm and dense the way a reference should be: a 46rem column, generous 1.7 leading, hairline rules between sections, and green that points at exactly one thing at a time (the current page, the primary action, a link).
 
-The brand's play is quarantined to the home page. There the ring turns slowly, large and deep green, bleeding off the right edge while the copy owns the left column, with an earth, a teapot and a sputnik in orbit. Every other page carries the ring only as a faint watermark cropped off the top-right of the title block. Dark is the default theme; light mode is moss paper with forest ink and keeps the same structure.
+The brand's play is quarantined to the home page. There the ring sits large and deep green, bleeding off the right edge while the copy owns the left column, with an earth, a teapot and a sputnik placed around it. Every other page carries the ring only as the header mark. Dark is the default theme; light mode is moss paper with forest ink and keeps the same structure.
 
 The world refuses stock Starlight blue-grey and generic neon-on-black dev-docs styling: no glow, no gradient, no saturated accent on a black void.
 
 **Key Characteristics:**
 - One hue family. Grounds, rails, hairlines, marks and actions are all forest greens; blue and gold appear only as orbiters.
 - Flat. No shadows anywhere; depth is tonal steps plus 1px hairlines.
-- The tree ring is the only ornament: logo, home stage, title watermark.
-- Wordmark voice (light weight, wide-tracked uppercase) for the brand name and for navigation group labels only.
-- Pills for things you press or navigate to; 0.75rem corners for cards; code at 0.625rem.
-- Motion is slow and optional: 40s ring turn on home, 150ms ease-out state changes elsewhere, all gated by reduced-motion.
+- The tree ring is the only ornament: logo and home stage.
+- Wordmark voice (light weight, wide-tracked uppercase) for the brand name and the home hero title only.
+- 6px corners for things you press or navigate to; 0.75rem corners for cards; code at 0.625rem.
+- Motion is colour only: 150ms ease-out state changes. Nothing turns, slides or lifts.
 
 ## Colors
 
 A single forest-green family from near-black to mint, with two small non-green accents that exist only in orbit.
 
 ### Primary
-- **Brand Green** (`brand-green`): the action colour. Fills the primary pill button, draws the header mark and favicon, colours the hero title, focus outlines, caret and text selection (at 45% mix). In light mode it deepens to **Deep Brand Green** (`brand-green-light`) to hold contrast on paper.
+- **Brand Green** (`brand-green`): the action colour. Fills the primary button, draws the header mark and favicon, colours the hero title, focus outlines, caret and text selection (at 45% mix). In light mode it deepens to **Deep Brand Green** (`brand-green-light`) to hold contrast on paper.
 - **Label Green** (`label-green`): a lighter step of Brand Green for small text that has to read on the forest ground: navigation group labels, the "On this page" heading, the current TOC entry, card icons on the home index, minimal-button and search hover. In light mode it collapses to Deep Brand Green.
 - **Mint High** (`mint-high`): Starlight's high accent, used for accent text such as links on the dark ground.
 
 ### Secondary
-- **Ring Green** (`ring-green`): the colour of the mark at scale. The turning home ring and the title watermark use it; it sits just above the ground so the ring reads as texture, never as content. Light mode: **Moss Ring** (`moss-ring`).
+- **Ring Green** (`ring-green`): the colour of the mark at scale. The home ring uses it; it sits just above the ground so the ring reads as texture, never as content. Light mode: **Moss Ring** (`moss-ring`).
 - **Deep Green** (`deep-green`): Starlight's low accent. Current sidebar link fill, inline code ground, the open state of the mobile menu button. Light mode: **Moss Accent** (`moss-accent-low`).
 
 ### Tertiary
@@ -169,7 +168,7 @@ A single forest-green family from near-black to mint, with two small non-green a
 ### Named Rules
 **The One Family Rule.** Every surface, line and mark is a green from the forest ramp. A non-green colour is allowed only as Starlight's semantic aside hues (tuned toward the palette) or as a home-page orbiter.
 
-**The Green Points Rule.** Saturated green marks exactly one thing per region: the current page, the primary action, a link, a focus ring. Never use Brand Green as a large fill behind text other than the primary pill.
+**The Green Points Rule.** Saturated green marks exactly one thing per region: the current page, the primary action, a link, a focus ring. Never use Brand Green as a large fill behind text other than the primary button.
 
 ## Typography
 
@@ -185,11 +184,11 @@ A single forest-green family from near-black to mint, with two small non-green a
 - **Title** (500, h2 1.625rem/1.75rem, h3 1.3125rem/1.375rem, h4 1.125rem/1.1875rem, -0.01em, balanced wrap): section headings in the reading column. On home, h2 drops to 400.
 - **Lead** (300, clamp 1.0625rem to 1.3125rem, line-height 1.55, max 36ch, pretty wrap): the home tagline.
 - **Body** (400, 1rem, line-height 1.7, 46rem column): all reading text. Tables use tabular numerals.
-- **Label** (500, 0.75rem, 0.16em tracking, uppercase, Label Green): sidebar group labels and the table-of-contents heading.
+- **Label** (600, 0.8125rem, sentence case, Ink 2): sidebar group labels and the table-of-contents heading.
 - **Table head** (500, 0.8125rem, 0.04em, Ink 1): table column heads, sentence case.
 
 ### Named Rules
-**The Wordmark Voice Rule.** Wide-tracked uppercase belongs to the brand name, the home hero title and navigation labels. Never set a content heading, a card title or a line above a heading in it.
+**The Wordmark Voice Rule.** Wide-tracked uppercase belongs to the brand name and the home hero title. Never set a content heading, a card title or a line above a heading in it.
 
 **The Light Title Rule.** Page titles are light (300); section headings carry the weight (500). Weight goes up as size goes down.
 
@@ -212,15 +211,15 @@ Flat. Nothing in the build casts a shadow: link cards, pagination, code frames a
 
 ## Shapes
 
-Two corner families. Things you press or navigate to are full pills (999rem): primary and minimal buttons, sidebar links, the search field. Containers have soft corners: link cards and pagination at 0.75rem, code blocks at 0.625rem, inline code at 0.3em. The home tools index has no corners at all, only a top rule.
+Two corner families. Things you press or navigate to have 6px corners: primary and minimal buttons, sidebar links, the search field. Containers have soft corners: link cards and pagination at 0.75rem, code blocks at 0.625rem, inline code at 0.3em. The home tools index has no corners at all, only a top rule.
 
 The signature form is the tree ring: three open concentric arcs inside a closed circle with a radial notch, stroked with round caps and joins (stroke 35 on a 500 viewBox, 40 at header size). It appears at three scales: 1.75rem header mark, a 17rem watermark cropped off the title block, and the home stage.
 
 ## Components
 
 ### Buttons
-Brand-green pills, quiet and confident.
-- **Shape:** full pill (999rem).
+Brand green, quiet and confident.
+- **Shape:** 6px corners.
 - **Primary:** Brand Green fill and border, Forest Black text, weight 500. Light mode: Deep Brand Green with Moss Paper text.
 - **Hover:** fill mixes 15% toward Mint Ink; 150ms ease-out on background, colour and transform.
 - **Minimal:** text only, Mint Ink; hover turns Label Green.
@@ -231,12 +230,12 @@ Brand-green pills, quiet and confident.
 - **Home tools index:** borderless, fill-less entries separated by a top hairline; title 1.125rem/500 in Mint Ink, icon in Label Green with no tile, body at reading size in Ink 2.
 
 ### Inputs / Fields
-- **Search:** pill, Hairline Light border, Raised ground at 70%. Hover: border turns Label Green.
+- **Search:** 6px corners, Hairline Light border, Raised ground at 70%. Hover: border turns Label Green.
 - **Theme select:** Starlight's select, offering Dark (default) and Light only; no auto option.
 
 ### Navigation
-- **Header:** Forest Black ground, Hairline bottom edge, ring mark plus wordmark at left. Hovering the title turns the ring -30deg over 600ms on cubic-bezier(0.16, 1, 0.3, 1).
-- **Sidebar:** Rail ground, Hairline edge. Group labels in the Label voice. Links are pills: hover takes a 12% Brand Green wash and Mint Ink text; the current page is a Deep Green pill, Mint Ink, weight 500.
+- **Header:** Forest Black ground, Hairline bottom edge, ring mark plus wordmark at left.
+- **Sidebar:** Rail ground, Hairline edge. Group labels in the Label voice. Links have 6px corners: hover takes a 12% Brand Green wash and Mint Ink text; the current page is a Deep Green row, Mint Ink, weight 500.
 - **Table of contents:** heading in the Label voice; the current entry in Label Green.
 - **Mobile menu button:** Hairline Light border, Raised ground, Ink 1 icon, no shadow; Deep Green ground while the menu is open.
 
@@ -247,21 +246,21 @@ Brand-green pills, quiet and confident.
 - **Tables:** tabular numerals, Ink 5 rule under the head row, Hairline Light between rows.
 
 ### Tree ring (signature)
-The logo as an inline SVG component with `currentColor` stroke, so each placement sets its colour: Brand Green in the header, Ring Green on the home stage and in the watermark (the watermark is the favicon used as a CSS mask). On home it turns once per 40s; an inner orbit (earth) counter-rotates at 90s and an outer orbit (teapot, sputnik) turns at 75s, the teapot also spinning on its own axis at 9s. All of it stops under `prefers-reduced-motion`.
+The logo as an inline SVG component with `currentColor` stroke, so each placement sets its colour: Brand Green in the header, Ring Green on the home stage. It is static; the earth, teapot and sputnik sit at fixed points around it.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** keep dark the default and give every new token a light-mode value on Moss Paper.
 - **Do** separate surfaces with a tonal step or a 1px hairline (`hairline`, `hairline-light`).
-- **Do** use the pill (999rem) for anything pressed or navigated to, and 0.75rem for containers.
+- **Do** use 6px corners for anything pressed or navigated to, and 0.75rem for containers.
 - **Do** colour the ring through `currentColor`: Brand Green as a mark, Ring Green as texture.
 - **Do** use Label Green, not Brand Green, for small text on the dark ground.
 - **Do** wrap every animation in `prefers-reduced-motion: no-preference`; state transitions stay at 150ms ease-out.
 
 ### Don't:
 - **Don't** add shadows, glows or gradients (The Flat Forest Rule).
-- **Don't** bring the orbiters, the turning ring or Earth Blue and Sputnik Gold onto reading pages; play stays on home.
+- **Don't** bring the orbiters, the home ring or Earth Blue and Sputnik Gold onto reading pages; play stays on home.
 - **Don't** reintroduce Starlight's blue-grey or a neon accent on black.
 - **Don't** set wide-tracked uppercase on content headings or as a label above a heading.
 - **Don't** box the home tools index in bordered tiles; it is a ruled index.
