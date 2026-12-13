@@ -39,6 +39,15 @@ test('the guide names every queue label and the configured priorities', () => {
   assert.match(md, /\| `ready-for-agent` \| `q:intake`/)
 })
 
+test('the guide tells agents to hand the person the cambium answer line, never to answer for them', () => {
+  const md = labelGuide()
+  assert.match(md, /## Answering a `q:human` ask in a session/)
+  assert.match(md, /hand them the one line to run themselves/)
+  assert.match(md, /! cambium answer <owner\/repo>#<n> "<their answer>"/)
+  assert.match(md, /Never record the answer yourself: a comment you post through graft is the App's/)
+  assert.match(md, /Never write a `cambium:answer` marker/)
+})
+
 test('the pointer joins an existing Agent skills block, else ends the file, once', () => {
   const fresh = withPointer('# Repo\n\nRules.')
   assert.match(fresh ?? '', /Rules\.\n\n## Agent skills\n\n### Triage labels\n\n.*q:intake/)

@@ -98,11 +98,20 @@ const HEAD = /** @type {const} */ ({
   approve: 'Approve',
 })
 
+/** The sample reply the session line shows, by kind. */
+const SAMPLE = Object.freeze({
+  decide: '<your choice>',
+  verify: 'checked: <what you saw>',
+  chore: 'done',
+  approve: 'yes',
+})
+
 /**
- * The ask as markdown for the state comment: the question, the options, the recommendation, and how to answer.
- * @param {AskT} ask @returns {string[]} lines
+ * The ask as markdown for the state comment: the question, the options, the recommendation, and how to answer:
+ * one comment, or, given the issue's `ref` (`owner/repo#n`), the `cambium answer` line to run in a session (cli.mjs).
+ * @param {AskT} ask @param {string} [ref] @returns {string[]} lines
  */
-export function renderAsk(ask) {
+export function renderAsk(ask, ref) {
   const one = (/** @type {string} */ s) => s.replace(/\n+/g, ' ')
   return [
     `**${HEAD[ask.kind]}:** ${one(ask.question)}`,
@@ -118,6 +127,6 @@ export function renderAsk(ask) {
         : ask.kind === 'approve'
           ? 'Answer with one comment: yes, or what to change'
           : 'Comment when it is done, with anything the work needs'
-    }; cambium triages the issue again on your reply.${ask.interactive ? ' A live session with the code would help here.' : ''}_`,
+    }${ref ? `, or in a session: \`! cambium answer ${ref} "${SAMPLE[ask.kind]}"\`` : ''}; cambium triages the issue again on your reply.${ask.interactive ? ' A live session with the code would help here.' : ''}_`,
   ]
 }

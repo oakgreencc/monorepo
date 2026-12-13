@@ -16,6 +16,7 @@ The issue is `<owner/repo#n>`, from the command argument or the session brief. I
 - **At most 5 numbered questions per round**, each with a recommendation worded so that "yes" accepts it ("Yes: build parts 2 and 3 now, because …"). Number them so the person can answer `2: later`. "yes" alone accepts every recommendation in the round. Fewer, sharper questions beat five weak ones; ask the question whose answer unlocks the most first.
 - **Completeness before commit.** Before you show the draft for confirmation, check it against [Completeness](#completeness). cambium refuses a `yes` on an incomplete decision anyway; do not make the person hit that.
 - **The checkpoint is the truth.** Read state only from `cambium decide show`; never from memory of earlier in the chat. A session can stop anywhere and resume later, here or elsewhere.
+- **The person answers, not you.** If the issue is not a decide ask (no `ask:decide` + `ask:session`, so `show` refuses it) but the person answers its question here anyway, hand them the one line to run themselves: `! cambium answer <owner/repo#n> "<their answer>"`. Never post their answer as a comment of yours (cambium does not count the App's comments as a reply), and never write a `cambium:answer` marker yourself.
 - **Stop means stop.** If the person says stop, abandon, or not now, pass their words as the reply; cambium ends the decision without an answer.
 
 ## The loop

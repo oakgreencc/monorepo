@@ -184,9 +184,9 @@ export const withHistory = (marker, entry) => ({
  * it is written as a JSON escape. Always emits v2.
  *
  * @param {Marker} input
- * @param {{ maxAttempts?: number }} [opts]
+ * @param {{ maxAttempts?: number, ref?: string }} [opts] `ref`: the issue's `owner/repo#n`, for the ask's session line
  */
-export function renderMarker(input, { maxAttempts } = {}) {
+export function renderMarker(input, { maxAttempts, ref } = {}) {
   const marker = withDefaults(/** @type {Partial<Marker>} */ (migrateStage(input)))
   const json = JSON.stringify(marker).replace(/--/g, '-\\u002d')
   const of = maxAttempts ? `/${maxAttempts}` : ''
@@ -206,7 +206,8 @@ export function renderMarker(input, { maxAttempts } = {}) {
         ? ` · re-triage once ${marker.blockedBy.map((n) => `#${n}`).join(', ')} close`
         : ''),
   ]
-  if (marker.ask && marker.node === 'to-human' && marker.status !== 'done') lines.push('', ...renderAsk(marker.ask))
+  if (marker.ask && marker.node === 'to-human' && marker.status !== 'done')
+    lines.push('', ...renderAsk(marker.ask, ref))
   if (marker.lastFailure)
     lines.push(
       '',

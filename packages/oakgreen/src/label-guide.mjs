@@ -24,6 +24,16 @@ Written by \`oakgreen setup\`. cambium runs this repo's issues as a queue of lab
 - Priority, at most one: ${priorities}.
 - Topic labels the repo already has (area, type, platform) are fine. Create no new process labels.
 
+## Answering a \`q:human\` ask in a session
+
+When the person answers a \`q:human\` ask in a session with you, hand them the one line to run themselves, with their answer in it:
+
+\`\`\`
+! cambium answer <owner/repo>#<n> "<their answer>"
+\`\`\`
+
+It records the reply as theirs, and cambium triages the issue again on the next tick. Never record the answer yourself: a comment you post through graft is the App's, which cambium does not count as a reply. Never write a \`cambium:answer\` marker either; only the person's own \`cambium answer\` does. An \`ask:decide\` + \`ask:session\` issue goes through \`/oakgreen:decide\` instead.
+
 ## Queue labels (cambium's; never add or remove them by hand)
 
 | Label | Meaning |
