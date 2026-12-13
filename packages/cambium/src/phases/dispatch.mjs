@@ -6,6 +6,21 @@
 import { z } from 'zod'
 import { askError, LenientAsk } from '../ask.mjs'
 
+/**
+ * A defer's wake condition: the GitHub Actions run it waits on. `workflow` is the workflow file name or id, as the
+ * REST API takes it; `sha` (abbreviated or full) the commit whose run it waits on.
+ */
+export const WakeOn = z.object({
+  workflow: z.string().trim().min(1),
+  branch: z.string().trim().min(1),
+  sha: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{7,40}$/i)
+    .transform((s) => s.toLowerCase())
+    .optional(),
+})
+
 /** The verdict a triage worker ends with, as the last JSON block of its final message. */
 export const TriageResult = z
   .object({
@@ -18,6 +33,9 @@ export const TriageResult = z
       .positive()
       .transform((h) => Math.min(h, 168))
       .optional(),
+    // For defer: wake as soon as a matching GitHub Actions run completes (dispatch-engine.mjs `runsWoke`).
+    // An invalid one is dropped, not fatal: deferUntil still wakes it.
+    wakeOn: WakeOn.optional().catch(undefined),
     reason: z.string().trim().min(1),
     // An empty title is dropped, not fatal: the issue's own title stands.
     title: z
@@ -197,7 +215,7 @@ Verdicts:
   If the issue waits on another open issue that is itself a human chore or check, it is blocked by that issue, not needs-human: do not ask again what that issue already asks.
 - duplicate: the same work as another issue, open or closed. \`duplicateOf\` is that issue's number (never #${issue.number}); \`reason\` says why they are the same.
 - obsolete: the work no longer applies, and you verified it: the code path is gone, the bug is already fixed on ${baseBranch}, or its verification already passed. cambium closes it as not planned. \`reason\` gives the evidence (commit, file, run).
-- defer: the verdict hangs on something a machine can check later but not yet: a CI or CD run that has not happened, a release, a PR still merging, a deploy, an upstream fix. cambium triages it again after \`recheckHours\` (default ${deferHours}). \`reason\` says exactly what to check next time and what each answer means (e.g. "next main cd run green → obsolete; red → actionable"). Not for waiting on another issue: that is blocked.
+- defer: the verdict hangs on something a machine can check later but not yet: a CI or CD run that has not happened, a release, a PR still merging, a deploy, an upstream fix. cambium triages it again after \`recheckHours\` (default ${deferHours}). \`reason\` says exactly what to check next time and what each answer means (e.g. "next main cd run green → obsolete; red → actionable"). Not for waiting on another issue: that is blocked. Whenever the defer waits on a GitHub Actions run (CI or CD), also give \`wakeOn\`: \`workflow\` (its file name, e.g. "cd.yml"), \`branch\`, and \`sha\` when it waits on that commit's run. cambium then triages it again as soon as a matching run completes (one for \`sha\`, or any run of that workflow on that branch finished after the defer), green or red, so \`reason\` says what each conclusion means; \`recheckHours\` stays the fallback.
 - blocked: it cannot start until other issues in ${repo} are done (including an open issue waiting on a person for a chore or check). \`blockedBy\` lists their numbers (never #${issue.number}); cambium records each as a GitHub "blocked by" link on this issue and triages it again as soon as the last of them closes, not on a timer. \`reason\` says what each blocker must deliver.
 ${up ? `- upstream: the bug or change is in the agent tooling that runs this repo (cambium, graft and the rest of the oakgreen stack, which live in ${up}), not in ${repo}'s own code; a fix there is the only fix. cambium files it in ${up} and closes #${issue.number} with a link. \`title\` is the title for ${up}; \`reason\` says what is wrong in the tool and the evidence.\n` : ''}
 How to look:
@@ -210,9 +228,9 @@ How to look:
 
 End your final message with exactly one fenced JSON block, and nothing after it:
 \`\`\`json
-{ "verdict": "actionable" | "needs-human" | "duplicate" | "obsolete" | "defer" | "blocked"${up ? ' | "upstream"' : ''}, "duplicateOf": 123, "blockedBy": [124], "recheckHours": 6, "reason": "…", "title": "…", "acceptance": ["…"], "ask": { "kind": "decide" | "verify" | "chore" | "approve", "question": "…", "options": [{ "label": "…", "detail": "…" }], "recommendation": "…", "interactive": false, "lens": "product" | "technical" } }
+{ "verdict": "actionable" | "needs-human" | "duplicate" | "obsolete" | "defer" | "blocked"${up ? ' | "upstream"' : ''}, "duplicateOf": 123, "blockedBy": [124], "recheckHours": 6, "wakeOn": { "workflow": "cd.yml", "branch": "main", "sha": "…" }, "reason": "…", "title": "…", "acceptance": ["…"], "ask": { "kind": "decide" | "verify" | "chore" | "approve", "question": "…", "options": [{ "label": "…", "detail": "…" }], "recommendation": "…", "interactive": false, "lens": "product" | "technical" } }
 \`\`\`
-\`duplicateOf\` only for duplicate; \`blockedBy\` only for blocked; \`recheckHours\` only for defer, and optional; \`title\` and \`acceptance\` only for actionable (and \`title\` for upstream), and optional; \`ask\` only for needs-human (\`options\` only for decide, \`recommendation\` optional, \`lens\` only for an interactive decide). A missing or malformed block is retried with the error, then sent to a human once the attempts are spent.
+\`duplicateOf\` only for duplicate; \`blockedBy\` only for blocked; \`recheckHours\` and \`wakeOn\` only for defer, and optional (\`sha\` within it too); \`title\` and \`acceptance\` only for actionable (and \`title\` for upstream), and optional; \`ask\` only for needs-human (\`options\` only for decide, \`recommendation\` optional, \`lens\` only for an interactive decide). A missing or malformed block is retried with the error, then sent to a human once the attempts are spent.
 ${retried ? `\nThe previous triage attempt failed with this; do not repeat it:\n${retried}\n` : ''}${deferred ? `\nThis is re-triage ${deferred.count + 1}: an earlier triage deferred it to check this:\n${deferred.reason}\nCheck it now. If it still cannot be checked, defer again.\n` : ''}${blocked ? `\nAn earlier triage found it blocked by ${blocked.by.map((n) => `#${n}`).join(', ')}, now closed:\n${blocked.reason}\nJudge it again now that they are done.\n` : ''}${replied ? repliedNote(replied) : ''}${others ? `\nOther issues in cambium's queues right now:\n${others}\n` : ''}
 --- Issue #${issue.number}: ${issue.title} (${issue.url})
 ${issue.body}

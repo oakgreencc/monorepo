@@ -186,6 +186,10 @@ export function waitOf(i, now) {
     blockers: w.blockers,
     when: w.kind === 'deferred' ? due(w.until, now) : null,
     until: w.until,
+    on:
+      w.kind === 'deferred' && w.on
+        ? w.on.workflow + ' on ' + w.on.branch + (w.on.sha ? ' @ ' + w.on.sha.slice(0, 9) : '')
+        : null,
     reason: w.reason ? (w.reason.length > 200 ? w.reason.slice(0, 200) + '…' : w.reason) : null,
     reasonFull: w.reason || null,
   }

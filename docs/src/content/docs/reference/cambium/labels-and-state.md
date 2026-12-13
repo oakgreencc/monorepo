@@ -26,7 +26,7 @@ GitHub holds cambium's state. Only cambium moves these labels; workers have `gra
 | `ask:chore`                                   | With `q:human`: offline work, such as a store listing or paperwork.                             |
 | `ask:approve`                                 | With `q:human`: a yes or no on something already written.                                       |
 | `ask:session`                                 | With an `ask:*` kind: a live session with the code would help answer it.                        |
-| `wait:deferred`                               | Parked by a `defer` verdict until `deferUntil`.                                                 |
+| `wait:deferred`                               | Parked by a `defer` verdict until `deferUntil`, a human reply, its blockers closing, or its `wakeOn` run completing. |
 | `wait:blocked`                                | Parked until its GitHub "blocked by" issues close.                                              |
 | `red-base`                                    | A repair issue cambium opened for a red base branch.                                            |
 | `watch`                                       | An issue cambium opened for a failing [watched workflow](/reference/cambium/configuration/#watched-workflows). |
@@ -65,6 +65,7 @@ Each issue cambium touches gets one comment it owns and edits in place. The firs
 | `mergeRefusal`              | Last merge refusal and the head it applied to.                       |
 | `triage`                    | Title and acceptance checks from an `actionable` verdict.            |
 | `deferUntil`, `deferReason` | Set at `deferred`.                                                   |
+| `wakeOn`                    | At `deferred`, optional: the GitHub Actions run it waits on, `{ workflow, branch, sha? }`. A completed run for `sha`, or one that finished after `enteredAt`, wakes it before `deferUntil`. Cleared on leaving `deferred`. |
 | `blockedBy`                 | Open blocking issues, set at `blocked`.                              |
 | `reply`                     | Human replies quoted to the next triage, until it lands a verdict.   |
 | `ask`                       | At `to-human`: what the person is asked (`kind`, `question`, `options`, `recommendation`, `interactive`, `lens`). |

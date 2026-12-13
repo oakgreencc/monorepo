@@ -21,7 +21,8 @@ export const QUEUES_VERSION = 1
  * }} Item
  *   `closedAt`: on a closed Promote issue, when it closed (its merge). `decide`: on an `ask:decide` issue, or one with a `cambium:decide` marker; absent on any other.
  * @typedef {{ kind: 'deferred' | 'blocked', reason: string | null, until: string | null,
- *   blockers: { number: number, title: string, url: string }[] }} Wait
+ *   blockers: { number: number, title: string, url: string }[],
+ *   on?: { workflow: string, branch: string, sha: string | null } }} Wait
  * @typedef {{ status: 'none' | 'leased' | 'paused' | 'done', node: string | null, round: number,
  *   holder: string | null, outcome: 'answered' | 'abandoned' | null, answerUrl: string | null,
  *   lens: 'product' | 'technical' | null, at: string | null, error: string | null }} DecideSummary
@@ -127,6 +128,9 @@ function itemOf(repo, i, col) {
     kind,
     reason: typeof marker?.deferReason === 'string' ? marker.deferReason : null,
     until: kind === 'deferred' && typeof marker?.deferUntil === 'string' ? marker.deferUntil : null,
+    ...(kind === 'deferred' && marker?.wakeOn?.workflow
+      ? { on: { workflow: marker.wakeOn.workflow, branch: marker.wakeOn.branch, sha: marker.wakeOn.sha ?? null } }
+      : {}),
     blockers: i.blockedBy
       .filter((b) => b.state === 'OPEN')
       .map((b) => ({

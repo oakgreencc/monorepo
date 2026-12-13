@@ -15,7 +15,7 @@ import { iso, key, markerOf, MIN, setLabels, setMarker } from '../issue-state.mj
 import { Ask, withAskLabels } from '../ask.mjs'
 import { move, Q, WAIT, WHY } from '../labels.mjs'
 import { newMarker, withHistory } from '../marker.mjs'
-import { readTriage, TriageResult, triageComment, triagePrompt } from '../phases/dispatch.mjs'
+import { readTriage, TriageResult, triageComment, triagePrompt, WakeOn } from '../phases/dispatch.mjs'
 import { humanReplies, quoted, replyContextOf } from '../human-reply.mjs'
 import { traceWorker } from '../tracing.mjs'
 import { fingerprintOf } from '../triage-inputs.mjs'
@@ -174,6 +174,7 @@ const startTriage = declare(
           at: iso(ctx.tick.now),
         },
         deferUntil: null,
+        wakeOn: null,
         host: config.host,
         start: iso(ctx.tick.now),
         input: { attempt: m0.attempt },
@@ -543,7 +544,12 @@ const moveUpstream = declare(
   },
 )
 
-const DeferIn = z.object({ reason: z.string(), recheckHours: z.number().optional(), log: z.string() })
+const DeferIn = z.object({
+  reason: z.string(),
+  recheckHours: z.number().optional(),
+  wakeOn: WakeOn.optional(),
+  log: z.string(),
+})
 const deferred = declare(
   defineNode({
     name: 'deferred',
@@ -555,7 +561,9 @@ const deferred = declare(
     /**
      * Defer: the verdict hangs on something a machine can check later (a CD run, a release, a merge). The issue stays
      * in `q:intake`, resting here until `deferUntil`; Schedule skips it until then, then triage runs again with this
-     * reason in its prompt. A defer is not a failed attempt; `phases.dispatch.maxDefers` bounds them.
+     * reason in its prompt. With `wakeOn` (the GitHub Actions run it waits on), Schedule triages it as soon as a
+     * matching run completes, before `deferUntil` (dispatch-engine.mjs `runsWoke`). A defer is not a failed attempt;
+     * `phases.dispatch.maxDefers` bounds them.
      * @param {z.infer<typeof DeferIn>} d @param {DispatchCtx} ctx
      */
     run: async (d, ctx) => {
@@ -585,6 +593,7 @@ const deferred = declare(
           defers,
           deferUntil: until,
           deferReason: d.reason,
+          wakeOn: d.wakeOn ?? null,
           blockedBy: null,
           host: null,
           start: null,
@@ -660,6 +669,7 @@ const blockedNode = declare(
           }),
           deferUntil: null,
           deferReason: b.reason,
+          wakeOn: null,
           blockedBy: open,
           host: null,
           start: null,
@@ -746,7 +756,7 @@ export const dispatch = defineGraph({
     ['triaging', 'to-task', actionable, (o) => ({ ...pick(o.result, ['reason', 'title', 'acceptance']), log: o.log })],
     ['triaging', 'move-upstream', upstream, (o) => ({ ...pick(o.result, ['reason', 'title']), log: o.log })],
     ['triaging', 'close-duplicate', duplicate, (o) => ({ ...pick(o.result, ['duplicateOf', 'reason']), log: o.log })],
-    ['triaging', 'deferred', defer, (o) => ({ ...pick(o.result, ['reason', 'recheckHours']), log: o.log })],
+    ['triaging', 'deferred', defer, (o) => ({ ...pick(o.result, ['reason', 'recheckHours', 'wakeOn']), log: o.log })],
     ['triaging', 'blocked', blocked, (o) => ({ blockedBy: o.result.blockedBy, reason: o.result.reason, log: o.log })],
     ['triaging', 'close-obsolete', obsolete, (o) => ({ reason: o.result.reason, log: o.log })],
     [

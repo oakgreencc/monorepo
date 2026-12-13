@@ -155,12 +155,13 @@ The worker's final message ends with a JSON block (the last fenced block of the 
 | `needs-human` | `q:human` + `why:triage`. With an `ask`: its [`ask:*` labels](/reference/cambium/labels-and-state/#labels) too, and the ask rendered in the state comment. An invalid `ask` is dropped (the reason says why); the issue still lands in `q:human`. |
 | `duplicate`   | Closed as `duplicate` with `Duplicate of #n (<link>). <reason>`.                                                              |
 | `obsolete`    | Closed as `not_planned` with `Obsolete: <reason>`.                                                                            |
-| `defer`       | Stays in `q:intake` at `deferred` with `wait:deferred`, until `deferUntil` (`recheckHours`, else `deferHours`). After `maxDefers`: `q:human` + `why:triage`. |
+| `defer`       | Stays in `q:intake` at `deferred` with `wait:deferred`, until `deferUntil` (`recheckHours`, else `deferHours`), or until its `wakeOn` run completes. After `maxDefers`: `q:human` + `why:triage`. |
 | `blocked`     | Adds missing GitHub "blocked by" links; stays in `q:intake` at `blocked` with `wait:blocked` until every blocker closes. None open: treated as `defer`. |
 | `upstream`    | Offered only when `rescue.causeRepo` is set and is not this repo. Files the issue in `causeRepo` (`q:intake`, `title`, a link back, the reason, the original body), then closes this one as `not_planned` with a link. No `causeRepo`: `q:human` + `why:triage`. |
 | invalid/none  | Retried (`retry-triage`, attempt + 1), the error quoted in the next prompt. Also a worker killed at `wallClockMinutes`. After `maxAttempts`: `q:human` + `why:triage` with the last error. |
 
 - A deferred issue whose blockers all closed (one after deferral) is triaged at the next tick.
+- A defer can carry `wakeOn`: `{ "workflow": "cd.yml", "branch": "develop", "sha": "d274baa7c" }` (`sha` optional). It is stored in the marker and cleared when the issue leaves `deferred`. The issue is triaged at the next tick after a matching completed GitHub Actions run, green or red. A run matches when it is for `sha` (even one that finished before the defer), or when it finished after the defer started. A run in progress never matches. Workflow runs are read only for deferred issues with `wakeOn`. An invalid `wakeOn` is dropped.
 - A blocked wait does not count toward `maxDefers`.
 - A human reply wakes a parked issue, and a `q:human` issue with any `why:*` except `why:approve`, back to `start-triage` at attempt 1. The newest 5 replies (2000 characters each) are quoted to triage.
 - A human reply: a comment after the issue entered its state, whose author is not the bot login (`graft.botLogin`, or the project's `cambium.botLogin`), not the state comment's author, and not a `Bot` account. A comment with a state marker never counts.
