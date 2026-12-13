@@ -248,6 +248,7 @@ async function unpark(deps, ctx, slug, issue, reason) {
     status: 'waiting',
     enteredAt: at,
     deferUntil: null,
+    wakeOn: null,
     input: null,
     host: null,
     start: null,

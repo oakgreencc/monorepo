@@ -18,9 +18,10 @@ export { COLUMNS, columnOf }
  *   `ask:decide` item or one with a `cambium:decide` marker; GitHub's answer never carries it.
  *   `decideCommand`: added by the server (server.mjs `decideCommandOf`) to a `q:human` decision item.
  * @typedef {{ kind: 'deferred' | 'blocked', reason: string | null, until: string | null,
- *   blockers: { number: number, title: string, url: string }[] }} Wait
+ *   blockers: { number: number, title: string, url: string }[],
+ *   on?: { workflow: string, branch: string, sha: string | null } }} Wait
  *   Why a `waiting` issue is parked: cambium's defer reason and recheck time (`until`, deferred only) from its state
- *   comment, and its open `blockedBy` issues.
+ *   comment, its open `blockedBy` issues, and `on`: the GitHub Actions run a defer waits on (its `wakeOn`), if any.
  * @typedef {{ passed: number, failed: number, pending: number }} CheckCounts
  *   Checks on the PR's head commit, check runs and commit statuses together; skipped and neutral count as passed.
  * @typedef {{ repo: string, number: number, title: string, url: string, branch: string, draft: boolean,

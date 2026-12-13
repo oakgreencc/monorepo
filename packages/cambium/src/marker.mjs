@@ -41,6 +41,7 @@
  *   defers?: number,
  *   deferUntil?: string | null,
  *   deferReason?: string | null,
+ *   wakeOn?: { workflow: string, branch: string, sha?: string } | null,
  *   blockedBy?: number[] | null,
  *   reply?: { since: string, question: string | null } | null,
  *   ask?: import('./ask.mjs').AskT | null,
@@ -52,7 +53,8 @@
  *   `mergeRefusal`: the last `graft pr merge` cambium was refused (PR graph `merge`), and on which head.
  *   `reworks`: how many times the PR graph sent this issue's PR back to a worker.
  *   `defers`, `deferUntil`, `deferReason`: the dispatch graph's `deferred` node: how many times triage deferred, until
- *   when, and what the next triage should check. At the `blocked` node `deferReason` is why and `blockedBy` the open
+ *   when, and what the next triage should check. `wakeOn`: at `deferred`, the GitHub Actions run it waits on (workflow,
+ *   branch, optional commit); a matching completed run wakes it before `deferUntil` (dispatch-engine.mjs `runsWoke`). At the `blocked` node `deferReason` is why and `blockedBy` the open
  *   GitHub `blockedBy` issues it waits on (no `deferUntil`).
  *   `reply`: while triage is pending or running, what a human reply answers (human-reply.mjs): human comments after
  *   `since` are quoted in the triage prompt as the answer to `question`. Cleared when triage lands a verdict.
@@ -197,6 +199,9 @@ export function renderMarker(input, { maxAttempts } = {}) {
       (marker.start ? ` · started ${marker.start}` : '') +
       (marker.cost?.total?.usd ? ` · cost $${marker.cost.total.usd.toFixed(2)}` : '') +
       (marker.node === 'deferred' && marker.deferUntil ? ` · re-triage after ${marker.deferUntil}` : '') +
+      (marker.node === 'deferred' && marker.wakeOn
+        ? ` · or once \`${marker.wakeOn.workflow}\` on \`${marker.wakeOn.branch}\`${marker.wakeOn.sha ? ` for ${marker.wakeOn.sha.slice(0, 9)}` : ''} completes`
+        : '') +
       (marker.node === 'blocked' && marker.blockedBy?.length
         ? ` · re-triage once ${marker.blockedBy.map((n) => `#${n}`).join(', ')} close`
         : ''),

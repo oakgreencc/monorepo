@@ -7,7 +7,7 @@
  * - Schedule: first wakes: a `q:human` issue (not `why:approve`) without a lease or a live decision that has a human reply since it
  *   entered its state (human-reply.mjs) goes back to `q:intake` at `start-triage`, attempt 1, history kept (outcome
  *   `human-reply`); a parked intake issue (`deferred` / `blocked`) with one is triaged now, whatever its blockers or
- *   `deferUntil`. Then parks: a `q:intake` issue without a lease that has an open GitHub `blockedBy` issue goes to the
+ *   `deferUntil`. A deferred issue whose `wakeOn` run has completed (see {@link runsWoke}) is due now. Then parks: a `q:intake` issue without a lease that has an open GitHub `blockedBy` issue goes to the
  *   `blocked` node (`wait:blocked`) if it is not there yet, and every other one gets the `wait:*` label its marker
  *   calls for (`wait:deferred` while its `deferUntil` is ahead, none once due or unblocked). Then `q:intake` issues
  *   without a lease, by priority then age, up to `phases.dispatch.cap` counted from live triage workers, skipping
@@ -79,10 +79,10 @@ async function sweep(deps, ctx) {
 
 /**
  * The `q:intake` issues to triage this tick: no `running`, no tracked worker, by priority then age, up to the free
- * slots counted from live triage workers.
- * @param {Deps} deps @param {Ctx} ctx
+ * slots counted from live triage workers. `woken`: the deferred issues a completed run woke ({@link runsWoke}).
+ * @param {Deps} deps @param {Ctx} ctx @param {Set<string>} [woken]
  */
-export function intakeCandidates(deps, ctx) {
+export function intakeCandidates(deps, ctx, woken = new Set()) {
   const { config, store } = deps
   const free = config.phases.dispatch.cap - store.workers().filter((w) => w.phase === PHASE).length
   if (free <= 0) return []
@@ -95,7 +95,8 @@ export function intakeCandidates(deps, ctx) {
         issue.labels.includes(Q.intake) &&
         !issue.labels.includes(RUNNING) &&
         !store.worker(slug, issue.number) &&
-        (replied(deps, slug, issue) || (!deferredPast(issue, ctx.now) && !openBlockers(issue).length))
+        (replied(deps, slug, issue) ||
+          (!deferredPast(issue, ctx.now, woken.has(key(slug, issue.number))) && !openBlockers(issue).length))
       )
         candidates.push({ slug, issue, snap })
   const order = byPriorityThenAge(config.priorityLabels)
@@ -106,15 +107,62 @@ export function intakeCandidates(deps, ctx) {
 /**
  * Resting at `deferred` with its recheck time still ahead: triage waits for it. Unless it was unblocked meanwhile:
  * every GitHub "blocked by" issue is closed and one closed after the defer, so it is triaged again at once rather
- * than at `deferUntil`. A blocker closed before the defer did not cause it, so it wakes nothing.
- * @param {import('./github.mjs').Issue} issue @param {number} now
+ * than at `deferUntil`. A blocker closed before the defer did not cause it, so it wakes nothing. Nor when `woken`:
+ * the run it waits on has completed ({@link runsWoke}).
+ * @param {import('./github.mjs').Issue} issue @param {number} now @param {boolean} [woken]
  */
-const deferredPast = (issue, now) => {
+const deferredPast = (issue, now, woken = false) =>
+  !woken && deferredAhead(issue, now) && !unblockedSince(issue.blockedBy ?? [], issue.stateComment?.marker?.enteredAt)
+
+/** At `deferred` with `deferUntil` still ahead. @param {import('./github.mjs').Issue} issue @param {number} now */
+const deferredAhead = (issue, now) => {
   const m = issue.stateComment?.marker
-  if (!(m?.graph === dispatch.name && m.node === 'deferred' && !!m.deferUntil && Date.parse(m.deferUntil) > now))
-    return false
-  return !unblockedSince(issue.blockedBy ?? [], m.enteredAt)
+  return m?.graph === dispatch.name && m.node === 'deferred' && !!m.deferUntil && Date.parse(m.deferUntil) > now
 }
+
+/**
+ * The resting deferred issues (keys) a completed GitHub Actions run woke: each at `deferred` with `deferUntil` ahead
+ * and a `wakeOn` ({ workflow, branch, sha? }) that one of the workflow's completed runs on that branch matches
+ * ({@link runWakes}). Only those issues cost a `workflowRuns` call, one per repo, workflow and branch per tick; a
+ * failed read is logged and wakes nothing (`deferUntil` stays the fallback).
+ * @param {Deps} deps @param {Ctx} ctx @returns {Promise<Set<string>>}
+ */
+async function runsWoke(deps, ctx) {
+  /** @type {Set<string>} */
+  const woken = new Set()
+  /** @type {Map<string, Promise<import('./watch.mjs').WorkflowRun[]>>} */
+  const reads = new Map()
+  for (const { slug, issue } of restingIntake(deps, ctx)) {
+    const m = issue.stateComment?.marker
+    const on = m?.wakeOn
+    if (!on || !deferredAhead(issue, ctx.now)) continue
+    const k = `${slug} ${on.workflow}@${on.branch}`
+    if (!reads.has(k)) reads.set(k, deps.github.workflowRuns(slug, on.workflow, on.branch))
+    try {
+      const runs = await /** @type {Promise<import('./watch.mjs').WorkflowRun[]>} */ (reads.get(k))
+      if (runs.some((r) => runWakes(r, on, m.enteredAt))) woken.add(key(slug, issue.number))
+    } catch (err) {
+      const why = /** @type {Error} */ (err)?.message ?? String(err)
+      deps.log('warn', `could not read ${on.workflow} runs on ${on.branch}: ${why}`, {
+        repo: slug,
+        issue: issue.number,
+      })
+    }
+  }
+  return woken
+}
+
+/**
+ * A completed run wakes a defer when it is for the commit it waits on (whenever it finished: the run may have
+ * completed before the defer), or, for any other commit or with no `sha`, when it finished after the defer started.
+ * @param {import('./watch.mjs').WorkflowRun} run @param {{ sha?: string }} on @param {string | null} since
+ */
+export const runWakes = (run, on, since) =>
+  (!!on.sha &&
+    String(run.sha ?? '')
+      .toLowerCase()
+      .startsWith(on.sha.toLowerCase())) ||
+  (!!since && Date.parse(run.at) > Date.parse(since))
 
 /**
  * The `q:intake` issues at rest (no `running`, no tracked worker), whatever the cap: these are parked or unparked.
@@ -138,16 +186,16 @@ function restingIntake(deps, ctx) {
 /**
  * The `wait:*` label a resting `q:intake` issue should carry, open blockers aside: `wait:deferred` while its
  * `deferUntil` is ahead, else none (it awaits triage).
- * @param {import('./github.mjs').Issue} issue @param {number} now
+ * @param {import('./github.mjs').Issue} issue @param {number} now @param {boolean} [woken]
  */
-const waitLabelOf = (issue, now) => (deferredPast(issue, now) ? WAIT.deferred : null)
+const waitLabelOf = (issue, now, woken = false) => (deferredPast(issue, now, woken) ? WAIT.deferred : null)
 
 /**
  * Park and unpark: an issue with an open `blockedBy` goes to the `blocked` node unless it rests there already with
  * `wait:blocked`; any other gets the `wait:*` label {@link waitLabelOf} says, and loses the rest.
- * @param {Deps} deps @param {Ctx} ctx
+ * @param {Deps} deps @param {Ctx} ctx @param {Set<string>} [woken]
  */
-async function park(deps, ctx) {
+async function park(deps, ctx, woken = new Set()) {
   await each(
     deps,
     restingIntake(deps, ctx),
@@ -167,7 +215,7 @@ async function park(deps, ctx) {
         await driveDispatch(deps, ctx, subject, { node: 'blocked', input: { blockedBy: open, reason } })
         return
       }
-      const want = waitLabelOf(issue, ctx.now)
+      const want = waitLabelOf(issue, ctx.now, woken.has(key(c.slug, issue.number)))
       const has = issue.labels.filter((l) => l.startsWith('wait:'))
       await setLabels(deps, c.slug, issue, {
         add: want && !has.includes(want) ? [want] : [],
@@ -254,10 +302,11 @@ async function wake(deps, ctx) {
 async function schedule(deps, ctx) {
   if (deps.config.phases.dispatch.cap <= 0) return
   await wake(deps, ctx)
-  await park(deps, ctx)
+  const woken = await runsWoke(deps, ctx)
+  await park(deps, ctx, woken)
   await each(
     deps,
-    intakeCandidates(deps, ctx),
+    intakeCandidates(deps, ctx, woken),
     async (c) => {
       const subject = { slug: c.slug, number: c.issue.number, snap: c.snap, issue: c.issue }
       await driveDispatch(deps, ctx, subject, { node: dispatch.entry.node, input: {} })

@@ -400,6 +400,99 @@ test('defer → a blocker closing after the defer wakes it before deferUntil; on
   assert.equal(h.spawner.started.length, 3)
 })
 
+/** A completed run of `sha`, finished at `at` (ms). @param {string} sha @param {number} at */
+const run = (sha, at, conclusion = 'success') => ({
+  id: at,
+  url: `u/${sha}`,
+  sha,
+  conclusion,
+  at: new Date(at).toISOString(),
+})
+
+/** Defer #7 with `wakeOn`, 6 hours out. @param {ReturnType<typeof harness>} h @param {any} wakeOn */
+async function deferOnRun(h, wakeOn) {
+  const reason = 'Wait for the develop CD run.'
+  await triage(h, logWith(verdictMessage({ verdict: 'defer', reason, recheckHours: 6, wakeOn })))
+  assert.equal(h.gh.marker(7)?.node, 'deferred')
+  assert.deepEqual(h.gh.issue(7).labels.sort(), ['q:intake', 'wait:deferred'])
+}
+
+test('wakeOn: a deferred issue is triaged the tick after a matching run completes, before deferUntil', async () => {
+  // A run for the awaited sha wakes it even when it completed before the defer (sektorapp/monorepo#5390).
+  let h = intake()
+  await deferOnRun(h, { workflow: 'cd.yml', branch: 'develop', sha: 'D274BAA7C' })
+  h.gh.runs.set('cd.yml@develop', [run('d274baa7c0ffee', T0 - 30 * MIN)])
+  assert.deepEqual(h.gh.marker(7)?.wakeOn, { workflow: 'cd.yml', branch: 'develop', sha: 'd274baa7c' })
+  assert.match(h.gh.issue(7).comment?.body ?? '', /or once `cd\.yml` on `develop` for d274baa7c completes/)
+  h.clock.advance(1 * MIN)
+  await tick(h.deps)
+  assert.equal(h.spawner.started.length, 2)
+  assert.equal(h.gh.marker(7)?.node, 'triaging')
+  assert.equal(h.gh.marker(7)?.wakeOn, null, 'leaving deferred clears it')
+  assert.ok(!h.gh.issue(7).labels.includes('wait:deferred'))
+
+  // No sha: any run of that workflow on that branch completed after the defer wakes it, green or red.
+  h = intake()
+  await deferOnRun(h, { workflow: 'cd.yml', branch: 'develop' })
+  h.clock.advance(5 * MIN)
+  await tick(h.deps)
+  assert.equal(h.spawner.started.length, 1, 'no run yet')
+  h.gh.runs.set('cd.yml@develop', [run('abc1234', h.clock.now(), 'failure')])
+  h.clock.advance(1 * MIN)
+  await tick(h.deps)
+  assert.equal(h.spawner.started.length, 2)
+})
+
+test('wakeOn: a run in progress, or an older commit run that completed before the defer, wakes nothing', async () => {
+  const h = intake()
+  // Older commit, completed before the defer started; the awaited commit's run is not completed (workflowRuns
+  // lists completed runs only), so it is not there.
+  h.gh.runs.set('cd.yml@develop', [run('0123456789', T0 - 60 * MIN)])
+  await deferOnRun(h, { workflow: 'cd.yml', branch: 'develop', sha: 'd274baa7c' })
+  for (let i = 0; i < 3; i++) {
+    h.clock.advance(10 * MIN)
+    await tick(h.deps)
+  }
+  assert.equal(h.spawner.started.length, 1)
+  assert.equal(h.gh.marker(7)?.node, 'deferred')
+  assert.ok(h.gh.issue(7).labels.includes('wait:deferred'))
+  assert.ok(h.gh.calls.some((c) => c.op === 'workflowRuns' && c.args[1] === 'cd.yml' && c.args[2] === 'develop'))
+  // A failed read wakes nothing either; deferUntil stays the fallback.
+  h.gh.faults.runsError = new Error('boom')
+  h.clock.advance(10 * MIN)
+  await tick(h.deps)
+  assert.equal(h.spawner.started.length, 1)
+  h.gh.faults.runsError = null
+  h.clock.advance(6 * 60 * MIN)
+  await tick(h.deps)
+  assert.equal(h.spawner.started.length, 2)
+})
+
+test('a defer with no wakeOn never reads workflow runs and waits for deferUntil', async () => {
+  const h = intake()
+  h.gh.runs.set('cd.yml@develop', [run('d274baa7c', T0 + 10 * MIN)])
+  await triage(h, logWith(verdictMessage({ verdict: 'defer', reason: 'Wait for CD.', recheckHours: 1 })))
+  assert.equal(h.gh.marker(7)?.wakeOn, null)
+  h.clock.advance(20 * MIN)
+  await tick(h.deps)
+  assert.equal(h.spawner.started.length, 1)
+  h.clock.advance(41 * MIN)
+  await tick(h.deps)
+  assert.equal(h.spawner.started.length, 2)
+  assert.ok(!h.gh.calls.some((c) => c.op === 'workflowRuns'))
+})
+
+test('triage: an invalid wakeOn is dropped, not fatal', () => {
+  const out = readTriage(
+    logWith(
+      verdictMessage({ verdict: 'defer', reason: 'CD.', wakeOn: { workflow: 'cd.yml', branch: 'main', sha: 'xyz' } }),
+    ),
+    7,
+  )
+  assert.ok(out.ok)
+  assert.equal(out.ok && out.result.wakeOn, undefined)
+})
+
 test('defer without recheckHours uses phases.dispatch.deferHours; past maxDefers it goes to a human', async () => {
   const h = intake({ config: { phases: { dispatch: { cap: 1, deferHours: 1, maxDefers: 2 }, task: { cap: 0 } } } })
   const reason = 'Wait for the release.'

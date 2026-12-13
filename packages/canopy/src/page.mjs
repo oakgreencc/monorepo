@@ -740,6 +740,7 @@ function waitItem(i, multi, now) {
       w.blocked
         ? h('span', {}, 'by', w.blockers.length ? w.blockers.map((b) => [' ', link(b.url, h('span', { title: b.title }, '#' + b.number))]) : h('span', { class: 'faint' }, ' (blockers closed; triage next tick)'))
         : w.when ? h('span', { title: w.until }, w.when) : null,
+      w.on ? h('span', { title: 'Triaged again as soon as this run completes' }, 'on ' + w.on) : null,
       multi ? h('span', {}, i.repo) : null,
       prio(i.priority),
       costChip(i.cost),

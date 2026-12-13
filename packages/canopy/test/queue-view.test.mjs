@@ -123,6 +123,13 @@ test('waitOf: a deferred issue says when it is due; a blocked one lists its bloc
   assert.deepEqual(waitOf({}, T0).kind, 'deferred', 'no wait says deferred')
 })
 
+test('waitOf: a deferred issue waiting on a run names the workflow, branch and commit', () => {
+  const on = { workflow: 'cd.yml', branch: 'develop', sha: 'd274baa7c0ffee' }
+  const w = waitOf({ wait: { kind: 'deferred', reason: 'cd', until: null, blockers: [], on } }, T0)
+  assert.equal(w.on, 'cd.yml on develop @ d274baa7c')
+  assert.equal(waitOf({ wait: { kind: 'deferred', reason: 'x', until: null, blockers: [] } }, T0).on, null)
+})
+
 test('queueFigures: every issue in the loop by stage, and the last day by node', () => {
   const s = viewState()
   const m = queueFigures(s, activeWork(s), 1, T0)
