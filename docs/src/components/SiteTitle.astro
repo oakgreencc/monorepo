@@ -24,7 +24,6 @@ const product = 'forest'
 		flex: none;
 		width: 1.75rem;
 		height: 1.75rem;
-		transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
 	}
 	.word {
 		overflow: hidden;
@@ -33,13 +32,5 @@ const product = 'forest'
 		letter-spacing: 0.28em;
 		text-transform: uppercase;
 		color: var(--sl-color-white);
-	}
-	.site-title:hover .mark {
-		transform: rotate(-30deg);
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.mark {
-			transition: none;
-		}
 	}
 </style>

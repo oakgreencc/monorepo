@@ -156,27 +156,6 @@ const { title = data.title, tagline, actions = [] } = data.hero || {}
 		color: var(--og-gold);
 	}
 
-	@media (prefers-reduced-motion: no-preference) {
-		.turn {
-			animation: og-spin 40s linear infinite;
-		}
-		.orbit-inner {
-			animation: og-spin 90s linear infinite reverse;
-		}
-		.orbit-outer {
-			animation: og-spin 75s linear infinite;
-		}
-		.teapot {
-			animation: og-spin 9s linear infinite;
-		}
-	}
-
-	@keyframes og-spin {
-		to {
-			rotate: 360deg;
-		}
-	}
-
 	@media (min-width: 50rem) {
 		.hero {
 			grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
