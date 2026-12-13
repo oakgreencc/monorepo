@@ -16,6 +16,8 @@ import { openStore } from './store.mjs'
 import { REPO_GRAPHS, runIssue } from './graph-engine.mjs'
 import { advanceDecision, describePosition, load as loadDecision } from './decide-session.mjs'
 import { graftGitHub } from './github.mjs'
+import { renderAnswerMarker, replyContextOf } from './human-reply.mjs'
+import { WHY } from './labels.mjs'
 import { heartbeatFresh } from './snapshot-file.mjs'
 import { withTelemetryEnv } from '@oakgreencc/graft/forest'
 import { createTelemetry } from './tracing.mjs'
@@ -47,6 +49,9 @@ export const HELP = `cambium ${VERSION} — the scheduler daemon
   cambium decide advance <owner/repo#n> --output <file|-> [--as <login>] [--lens <product|technical>]
                                         check the session's output for the current node against its schema,
                                         follow the edge, write the cambium:decide marker, print the next node
+  cambium answer <owner/repo#n> [--as <login>] (<text> | --body <text> | --body-file <file|->)
+                                        record a person's reply to a q:human ask from a session: posts it with a
+                                        cambium:answer marker, so the next tick sends the issue back to triage
   cambium gc [--dry-run] [--repo <owner/name>]
                                         remove worktrees GitHub holds all of; archive (to ~/.oakgreen/cambium/gc) then
                                         remove stale ones; skip live workers and live Claude Code sessions
@@ -175,6 +180,8 @@ export async function main(argv, io) {
       return gc(config, rest, io, depsFor)
     case 'decide':
       return decideCmd(config, rest, io)
+    case 'answer':
+      return answerCmd(config, rest, io)
     case 'install':
       return install(cfgPath, config, io, has(rest, '--dry-run'))
   }
@@ -219,12 +226,12 @@ async function decideCmd(config, argv, io) {
     'usage: cambium decide show <owner/repo#n> [--json]\n       cambium decide advance <owner/repo#n> --output <file|-> [--as <login>]'
   const m = /^(?:([\w.-]+\/[\w.-]+))?#?(\d+)$/.exec(ref ?? '')
   if ((sub !== 'show' && sub !== 'advance') || !m) return fail(io, usage)
-  const slug = m[1] ?? (config.repos.length === 1 ? config.repos[0].slug : undefined)
-  if (!slug) return fail(io, `name the repo: <owner/repo>#${m[2]}`)
-  const number = Number(m[2])
+  const at = issueRef(config, ref)
+  if (!at.ok) return fail(io, at.error)
+  const { slug, number } = at
   const name = `${slug}#${number}`
   const github = io.deps ? io.deps(config).github : graftGitHub({ config })
-  const holder = flag(argv, '--as') ?? io.env.GITHUB_USER ?? io.env.USER ?? 'someone'
+  const holder = login(argv, io)
   const d = { github, slug, number, holder, home: config.paths.home, now: io.now, lens: flag(argv, '--lens') }
   if (sub === 'show') {
     const loaded = await loadDecision(d)
@@ -250,6 +257,77 @@ async function decideCmd(config, argv, io) {
   }
   if (r.path.length) io.out(`ran ${r.path.join(' → ')}`)
   io.out(describePosition(name, { node: r.marker.node, input: r.marker.input }, r.marker))
+  return 0
+}
+
+/**
+ * `<owner/repo#n>`, or a bare `<n>` / `#<n>` of the only configured repo. The repo need not be in the config.
+ * @param {import('./config.mjs').Config} config @param {string | undefined} ref
+ * @returns {{ ok: true, slug: string, number: number } | { ok: false, error: string }}
+ */
+function issueRef(config, ref) {
+  const m = /^(?:([\w.-]+\/[\w.-]+))?#?(\d+)$/.exec(ref ?? '')
+  if (!m) return { ok: false, error: `not an issue: ${ref ?? '(none)'} (want <owner/repo>#<n>)` }
+  const slug = m[1] ?? (config.repos.length === 1 ? config.repos[0].slug : undefined)
+  if (!slug) return { ok: false, error: `name the repo: <owner/repo>#${m[2]}` }
+  return { ok: true, slug, number: Number(m[2]) }
+}
+
+/** The person a session acts for: `--as`, else $GITHUB_USER, else $USER. @param {string[]} argv @param {IO} io */
+const login = (argv, io) => flag(argv, '--as') ?? io.env.GITHUB_USER ?? io.env.USER ?? 'someone'
+
+/** The flags `answer` takes a value for; every other argument after the ref is the reply's text. */
+const ANSWER_FLAGS = new Set(['--as', '--body', '--body-file', '--config'])
+
+/**
+ * `answer <owner/repo#n> [--as <login>] (<text> | --body <text> | --body-file <file|->)`: a person answers a
+ * `q:human` ask from a session. The reply is posted through graft (so as the App) with an answer marker naming
+ * the person, which `humanReplies` counts whoever posts it; the next tick's `wake` (or `replied`, for a parked
+ * issue) sends the issue back to triage with the reply quoted. The person runs it themselves (`! cambium answer …`
+ * in Claude Code), so the answer is visibly theirs. Refused when the issue waits on no reply, and on `why:approve`,
+ * which `wake` never wakes.
+ * @param {import('./config.mjs').Config} config @param {string[]} argv @param {IO} io
+ */
+async function answerCmd(config, argv, io) {
+  const usage = 'usage: cambium answer <owner/repo#n> [--as <login>] (<text> | --body <text> | --body-file <file|->)'
+  const [ref, ...rest] = argv
+  if (!ref || ref.startsWith('-')) return fail(io, usage)
+  const at = issueRef(config, ref)
+  if (!at.ok) return fail(io, at.error)
+  const { slug, number } = at
+  const name = `${slug}#${number}`
+  const words = rest.filter((a, i) => !a.startsWith('--') && !ANSWER_FLAGS.has(rest[i - 1] ?? ''))
+  const file = flag(rest, '--body-file')
+  let text
+  try {
+    text =
+      flag(rest, '--body') ??
+      (file === '-' ? await (io.stdin ?? readStdin)() : file ? readFileSync(file, 'utf8') : words.join(' '))
+  } catch (err) {
+    return fail(io, `${file}: ${/** @type {Error} */ (err).message}`)
+  }
+  text = text.trim()
+  if (!text) return fail(io, `say what the answer is\n${usage}`)
+  const answerer = login(rest, io)
+  const github = io.deps ? io.deps(config).github : graftGitHub({ config })
+  const issue = (await github.readIssues(slug, [number])).get(number)
+  if (!issue) return fail(io, `${name}: no such issue`)
+  if (issue.labels.includes(WHY.approve))
+    return fail(io, `${name} is why:approve: cambium does not wake it on a reply; approve or change the PR on GitHub`)
+  const m = issue.stateComment?.marker
+  if (issue.state !== 'OPEN' || !replyContextOf(m))
+    return fail(
+      io,
+      `${name} is not waiting on a reply (${m ? `at ${m.graph} · ${m.node}, ${m.status}` : 'no cambium state'}); nothing to answer`,
+    )
+  const marker = renderAnswerMarker({
+    graph: /** @type {import('./marker.mjs').Marker} */ (m).graph,
+    decideAt: null,
+    answerer,
+  })
+  const body = `${marker}\n${text}\n\n_— @${answerer}, answered in a session (\`cambium answer\`)_`
+  await github.comment(slug, number, body)
+  io.out(`${name}: answer from @${answerer} posted; the next tick sends it back to triage`)
   return 0
 }
 

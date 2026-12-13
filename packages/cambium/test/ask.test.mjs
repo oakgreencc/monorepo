@@ -76,6 +76,18 @@ test('the state comment renders the ask at to-human: question, options, recommen
   const chore = renderAsk({ kind: 'chore', question: 'Upload the\nscreenshots.', interactive: true }).join('\n')
   assert.match(chore, /^\*\*Offline chore:\*\* Upload the screenshots\.\n\n_Comment when it is done/)
   assert.match(chore, /A live session with the code would help here\._$/)
+  // With the issue's ref, the footer names the session line a person runs (`cambium answer`, cli.mjs).
+  const withRef = renderMarker(newMarker({ graph: 'dispatch', phase: 'dispatch', node: 'to-human', ask: decide }), {
+    ref: 'o/r#7',
+  })
+  assert.ok(
+    withRef.includes(
+      '_Answer with one comment naming your choice, or in a session: `! cambium answer o/r#7 "<your choice>"`; cambium triages the issue again on your reply._',
+    ),
+    withRef,
+  )
+  const approve = renderAsk({ kind: 'approve', question: 'Ship?', interactive: false }, 'o/r#8').join('\n')
+  assert.match(approve, /yes, or what to change, or in a session: `! cambium answer o\/r#8 "yes"`;/)
   // Not at to-human (it moved on), or done: no ask.
   assert.doesNotMatch(renderMarker(newMarker({ node: 'start-worker', ask: decide })), /Decide:/)
 })

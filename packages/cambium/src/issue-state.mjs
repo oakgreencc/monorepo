@@ -36,7 +36,7 @@ export async function setMarker(deps, slug, issue, marker) {
     slug,
     issue.number,
     issue.stateComment?.id ?? null,
-    renderMarker(marker, { maxAttempts }),
+    renderMarker(marker, { maxAttempts, ref: `${slug}#${issue.number}` }),
   )
   issue.stateComment = { id, marker }
 }

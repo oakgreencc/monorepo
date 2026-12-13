@@ -24,6 +24,18 @@ sidebar:
 
    canopy writes through graft, as the App. An answer or **Mark done** carries an answer marker naming you, so cambium counts it as your reply. **Requeue** swaps `q:human` and its `why:*` for `q:task`. **Close** closes the issue as not planned.
 
+## Answer from a terminal or a session
+
+The ask in cambium's state comment ends with the line to run, for example:
+
+```sh
+cambium answer owner/repo#42 "yes"
+```
+
+In Claude Code, type it as `! cambium answer owner/repo#42 "yes"`. Pass `--as <login>` when `$GITHUB_USER` is not your GitHub login. cambium triages the issue again on the next tick, with your reply quoted. An agent hands you this line rather than posting your answer itself: a comment the agent posts counts as cambium's, not yours.
+
+It does not work on `why:approve`: approve or merge the PR instead.
+
 ## Work it in an interactive session
 
 For a `why:budget` item, cambium writes a session brief: the issue, what each attempt tried and why it failed, the last failure, its PRs, and the repository's verify and publish commands. canopy shows it in the reading pane under **Interactive session**.
