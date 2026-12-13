@@ -236,7 +236,7 @@ unstick → file-causes → report → end
 | `wait-outside-intake` | A `wait:*` label without `q:intake`.                                                             |
 | `closed-labelled`     | Closed issue still carrying cambium labels (`q:promote` aside).                                  |
 | `merged-open`         | Agent PR merged, issue open in no queue.                                                         |
-| `stranded`            | Open in no queue, no open agent PR; its PR closed unmerged.                                      |
+| `stranded`            | Open in no queue, no open agent PR; its PR closed unmerged, or its marker still waits at a node (e.g. `to-human` after `q:human` was removed by hand; needs `intake.adopt`). |
 | `stale-task`          | In `q:task` without a lease for `rescue.staleHours` while a slot was free and the base not red.  |
 | `stale-intake`        | Same in `q:intake`, triage slot free, not parked.                                                |
 | `pr-stale`            | Open agent PR not updated for `rescue.staleHours`, its issue open in no queue.                   |

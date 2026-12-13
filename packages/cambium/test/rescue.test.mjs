@@ -196,6 +196,40 @@ test('findStuck: stranded by a closed PR, open after its PR merged', () => {
   assert.equal(s[1].pr, 60)
 })
 
+test('findStuck: in no queue while the marker waits at a node: stranded; not without a marker, closed, or with an open PR', () => {
+  const marker = newMarker({ graph: 'dispatch', node: 'to-human', status: 'waiting', enteredAt: old })
+  const waiting = { id: 1, marker }
+  const s = stuck(
+    [
+      issue({ number: 1, labels: ['feature'], stateComment: waiting }),
+      issue({ number: 2, labels: ['feature'] }),
+      issue({ number: 3, state: 'CLOSED', labels: ['feature'], stateComment: waiting }),
+      issue({ number: 4, labels: ['running'], stateComment: waiting }),
+      issue({ number: 5, stateComment: waiting }),
+      issue({
+        number: 6,
+        stateComment: { id: 1, marker: { ...marker, enteredAt: new Date(T0 - 5 * MIN).toISOString() } },
+      }),
+    ],
+    [pull({ number: 62, branch: 'agent/5-x', closes: [5], updatedAt: new Date(T0 - HOUR).toISOString() })],
+  )
+  assert.deepEqual(codes(s), [
+    [1, ['stranded']],
+    [4, ['running-unqueued']],
+  ])
+  assert.equal(s[0].pr, null)
+  assert.match(s[0].symptoms[0].detail, /marker waits at dispatch · to-human; requeue it to q:intake/)
+})
+
+/** The decision comment on sektorapp#4347, posted while its marker waited at to-human. */
+const DECISION = {
+  id: 90,
+  author: 'sektor-agents',
+  bot: true,
+  createdAt: new Date(T0 - HOUR).toISOString(),
+  body: 'Decision (James, 2026-11-19): (c) tap-then-confirm for both',
+}
+
 test('findStuck: waiting past staleHours only with a free slot, a green base, not parked', () => {
   const deferred = newMarker({
     graph: 'dispatch',
@@ -410,6 +444,43 @@ test('an issue stranded by a closed PR is requeued', async () => {
   await tick(h.deps)
   assert.deepEqual(h.gh.issue(8).labels, ['q:task'])
   assert.match(comments(h, 8)[0], /Requeued to `q:task` at attempt 1/)
+})
+
+test('#4347: q:human stripped after a decision while the marker waits at to-human: requeued to q:intake', async () => {
+  const h = rig({
+    issues: [
+      {
+        number: 12,
+        labels: ['feature'],
+        comment: comment({ graph: 'dispatch', node: 'to-human', status: 'waiting', enteredAt: old }),
+        comments: [DECISION],
+      },
+      { number: 13, labels: [] },
+    ],
+  })
+  await tick(h.deps)
+  assert.deepEqual(
+    h.spawner.started.map((s) => s.issue),
+    [12],
+    'an issue in no queue without a marker is not flagged',
+  )
+  const s = h.spawner.started[0]
+  assert.match(
+    s.prompt,
+    /`stranded`: open in no queue with no open agent PR while its marker waits at dispatch · to-human/,
+  )
+  const w = /** @type {import('../src/store.mjs').Worker} */ (h.deps.store.worker(SLUG, 12))
+  h.spawner.logs.set(
+    w.stdout,
+    logWith({
+      stuck: true,
+      how: 'q:human and why:triage were removed when the decision was posted.',
+      actions: [{ do: 'requeue', queue: 'intake', reason: 'r' }],
+    }),
+  )
+  h.procs.live.delete(w.pid)
+  await tick(h.deps)
+  assert.deepEqual(h.gh.issue(12).labels, ['feature', 'q:intake'])
 })
 
 test('a tracked PR whose checks never ran: closed, and the issue requeued', async () => {

@@ -61,6 +61,9 @@ export async function sweepView(deps, slug, snap) {
   const closed = (await deps.github.closedPulls(slug)).filter((p) => p.branch.startsWith('agent/'))
   const named = closed.flatMap((p) => (p.closes.length ? p.closes : [branchIssue(p.branch)].filter((n) => n !== null)))
   const view = await withIssues(deps, slug, snap, /** @type {number[]} */ (named))
+  // An issue in no queue that carries cambium's marker (adoption's read, snapshot.mjs `unqueued`): its labels were
+  // stripped mid-graph, and nothing else would see it (#253).
+  for (const i of snap.unqueued ?? []) if (i.stateComment && !view.issues.has(i.number)) view.issues.set(i.number, i)
   // Only an open issue left in no queue is stranded; a closed one is no concern of the rescue.
   for (const n of named)
     if (!snap.issues.has(/** @type {number} */ (n))) {
