@@ -6,8 +6,8 @@
  *
  * An item is stuck when its labels break the queue rules (more than one `q:*`, `running` without a queue, `why:*` or
  * `ask:*` outside `q:human`, `wait:*` outside `q:intake`, cambium labels left on a closed issue), when its agent PR closed
- * or merged and left it open in no queue, or when it has waited in a queue, or its PR has sat untouched, far longer
- * than cambium ever takes to move it.
+ * or merged and left it open in no queue, when its queue labels were stripped while its marker waits at a node, or
+ * when it has waited in a queue, or its PR has sat untouched, far longer than cambium ever takes to move it.
  */
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -115,12 +115,12 @@ export function findStuck(snap, o) {
           { code: 'merged-open', detail: `its PR #${done.number} merged, but the issue is open in no queue` },
           done.number,
         )
-      else if (gone || m?.pr)
+      else if (gone || m?.pr || m?.status === 'waiting')
         add(
           n,
           {
             code: 'stranded',
-            detail: `open in no queue with no open agent PR${gone ? `: its PR #${gone.number} closed unmerged` : m?.pr ? ` (its marker names PR #${m.pr})` : ''}`,
+            detail: `open in no queue with no open agent PR${gone ? `: its PR #${gone.number} closed unmerged` : m?.pr ? ` (its marker names PR #${m.pr})` : ` while its marker waits at ${m?.graph} · ${m?.node}; requeue it to ${Q.intake}, so triage reads any reply since`}`,
           },
           gone?.number ?? m?.pr ?? null,
         )

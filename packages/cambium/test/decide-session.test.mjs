@@ -200,6 +200,12 @@ test('decide advance: a scripted session goes open → commit, resuming mid-way 
   assert.equal(m?.outcome, 'answered')
   assert.match(r.text, /Outcome: answered · https:\/\/github\.com\/o\/r\/issues\/42#issuecomment-\d+/)
 
+  // commit moves no queue labels: the issue stays in q:human until the answer wakes it (human-reply.mjs).
+  assert.deepEqual(
+    fresh.gh.calls.filter((/** @type {any} */ c) => c.op === 'label'),
+    [],
+  )
+  assert.deepEqual(fresh.gh.issue(N).labels, fixture().labels)
   const filed = fresh.gh.calls.filter((/** @type {any} */ c) => c.op === 'createIssue')
   assert.deepEqual(
     filed.map((/** @type {any} */ c) => [c.args[1].title, c.args[1].labels]),
