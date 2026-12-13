@@ -78,6 +78,7 @@ none: "0px"
 track: "3px"
 field: "8px"
 panel: "12px"
+control: "6px"
 pill: "999px"
 spacing:
 s1: "4px"
@@ -90,22 +91,22 @@ components:
 action-primary:
 backgroundColor: "{colors.shell-teal}"
 textColor: "{colors.panel-white}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 action-outline:
 backgroundColor: "{colors.panel-white}"
 textColor: "{colors.shell-teal}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 action-quiet:
 backgroundColor: "{colors.panel-white}"
 textColor: "{colors.muted-ink}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 action-danger:
 backgroundColor: "{colors.panel-white}"
 textColor: "{colors.err-red}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 board-row:
 backgroundColor: "{colors.panel-white}"
@@ -270,7 +271,7 @@ Square where data lives, round where hands go. Board rows, census cells, flow ro
 
 ### Actions (buttons)
 
-Firm, pill-shaped, one weight (600, 12.5px), 4px 13px padding, 1px border.
+Firm, 6px corners, one weight (600, 12.5px), 4px 13px padding, 1px border.
 
 - **Primary** (`.act.pri`): teal fill, `--on-brand` text; hover darkens 15% toward black. One per row (the row's next action) and the first action in the pane.
 - **Outline** (`.act`): panel fill, teal border and text; hover a 10% teal wash.
@@ -304,7 +305,7 @@ A ruled table of buttons, one row per stage (`.flowr`, at least 46px): stage nam
 
 ### Chips and filters
 
-Filter disclosures are pill outlines (12px muted text, rule border) with a CSS chevron; active ones take the selection wash and a 60% teal border. Removable chips are selection-wash pills with a CSS-drawn ×. Why pills are 12px/600 amber text on a 14% amber wash.
+Filter disclosures are outlined buttons (6px corners) (12px muted text, rule border) with a CSS chevron; active ones take the selection wash and a 60% teal border. Removable chips are selection-wash pills with a CSS-drawn ×. Why pills are 12px/600 amber text on a 14% amber wash.
 
 ### Act block and inputs
 
@@ -319,7 +320,7 @@ Full-width rows under the census, 12.5px, tinted 9% amber or 10% red over the pa
 ### Do:
 
 - **Do** put an item's urgency in its square 7px acuity edge cell and nowhere else.
-- **Do** give every board row exactly one filled primary action; secondary actions are outline or quiet pills.
+- **Do** give every board row exactly one filled primary action; secondary actions are outline or quiet buttons.
 - **Do** keep tabular figures on; right-align clocks and counts.
 - **Do** separate surfaces with 1px `--line` rules and tone, and show state with a teal wash (6-7% hover, `--accent-low` selected).
 - **Do** give every census number one definition (its `title`) and a path to its source.

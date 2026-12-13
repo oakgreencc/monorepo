@@ -78,6 +78,7 @@ none: "0px"
 track: "3px"
 field: "8px"
 panel: "12px"
+control: "6px"
 pill: "999px"
 spacing:
 s1: "4px"
@@ -90,22 +91,22 @@ components:
 action-primary:
 backgroundColor: "{colors.shell-teal}"
 textColor: "{colors.panel-white}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 action-outline:
 backgroundColor: "{colors.panel-white}"
 textColor: "{colors.shell-teal}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 action-quiet:
 backgroundColor: "{colors.panel-white}"
 textColor: "{colors.muted-ink}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 action-danger:
 backgroundColor: "{colors.panel-white}"
 textColor: "{colors.err-red}"
-rounded: "{rounded.pill}"
+rounded: "{rounded.control}"
 padding: "4px 13px"
 board-row:
 backgroundColor: "{colors.panel-white}"
@@ -177,7 +178,7 @@ Don't:
 Do:
 
 - Do put an item's urgency in its square 7px acuity edge cell and nowhere else.
-- Do give every board row exactly one filled primary action; secondary actions are outline or quiet pills.
+- Do give every board row exactly one filled primary action; secondary actions are outline or quiet buttons.
 - Do keep tabular figures on; right-align clocks and counts.
 - Do separate surfaces with 1px `--line` rules and tone, and show state with a teal wash (6-7% hover, `--accent-low` selected).
 - Do give every census number one definition (its `title`) and a path to its source.
