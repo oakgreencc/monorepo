@@ -148,7 +148,7 @@ main{padding:var(--s4) var(--s4) var(--s5);display:grid;gap:var(--s4);max-width:
 .dd-btn.on{color:var(--strong);border-color:color-mix(in srgb,var(--brand) 60%,var(--line));background:var(--accent-low)}
 .dd-btn b{font-weight:600;color:var(--strong);max-width:12ch;overflow:hidden;text-overflow:ellipsis}.dd-btn .q{color:var(--faint)}
 .menu{position:absolute;z-index:3;top:calc(100% + 4px);left:0;min-width:220px;max-width:min(320px,calc(100vw - 32px));max-height:min(340px,60vh);overflow:auto;padding:5px;
-background:var(--raised);border:1px solid var(--line);border-radius:.75rem;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+background:var(--raised);border:1px solid var(--line);border-radius:8px;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
 .dd-sort .menu{left:auto;right:0;min-width:150px}
 .opt{appearance:none;width:100%;display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 10px 4px 8px;border:0;border-radius:6px;background:none;font:inherit;font-size:12.5px;color:var(--text);text-align:left;cursor:pointer}
 .opt:hover{background:color-mix(in srgb,var(--brand) 12%,transparent);color:var(--strong)}.opt:focus-visible{outline-offset:-2px}
@@ -166,7 +166,7 @@ color:var(--strong);font-weight:500;border:1px solid color-mix(in srgb,var(--bra
 .ib-count{margin-left:auto;color:var(--muted);white-space:nowrap}
 .ib-side{min-width:0}
 .ib-list{padding:0}
-.ib-list .row:last-child{border-radius:0 0 .75rem .75rem}
+.ib-list .row:last-child{border-radius:0 0 8px 8px}
 .ib-list ul{list-style:none;margin:0;padding:0}
 .ib-group{display:flex;justify-content:space-between;gap:var(--s2);padding:6px var(--s3) 5px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--bg) 55%,var(--panel));font-size:12px;font-weight:500;color:var(--label)}
 .ib-group .n{font-weight:400;color:var(--faint)}
@@ -202,7 +202,7 @@ button.btn{background:none;border-color:var(--line);color:var(--strong)}button.b
 .part .banner{margin-bottom:var(--s2)}
 .cmt{padding:var(--s3) 0;border-top:1px solid var(--line)}.cmt:first-of-type{border-top:0;padding-top:0}
 .cmt-head{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;font-size:12px;margin-bottom:var(--s1)}.cmt-head b{font-size:13px;font-weight:500;color:var(--strong)}
-.status{padding:var(--s3) var(--s4);border-radius:.75rem;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 40%,var(--panel))}
+.status{padding:var(--s3) var(--s4);border-radius:8px;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 40%,var(--panel))}
 /* cambium's status comment: its "Last failure" is prose in a code fence, and its history table carries long reasons.
    Both fill the pane and wrap instead of scrolling sideways. */
 .status .md{max-width:none}.status .md pre{max-height:40vh}.status .md pre code{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -229,21 +229,21 @@ section.calm>.wm{position:absolute;top:-7rem;right:-4rem;width:17rem;height:17re
 .lane-label{font-weight:400;color:var(--faint);margin-left:6px}
 .linkish{appearance:none;background:none;border:0;padding:0;font:inherit;color:var(--link);cursor:pointer;text-underline-offset:.2em}.linkish:hover{text-decoration:underline}
 .linkish:focus-visible{border-radius:2px}
-section{background:var(--panel);border:1px solid var(--line);border-radius:.75rem;padding:14px var(--s4) var(--s4);min-width:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px var(--s4) var(--s4);min-width:0}
 section.attn{border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}section.attn>h2 .n{color:var(--warn)}
 h2{font-size:14px;letter-spacing:-.005em;line-height:1.3;color:var(--strong);margin:0 0 10px;font-weight:500;text-wrap:balance}
 h2 .n{color:var(--faint);font-weight:400;margin-left:6px}
 .muted{color:var(--muted)}.faint{color:var(--faint)}.ok{color:var(--ok)}.warn{color:var(--warn)}.err{color:var(--err)}
-.pill{display:inline-block;padding:0 8px;border-radius:999rem;background:var(--chip);font-size:12px}
+.pill{display:inline-block;padding:0 6px;border-radius:4px;background:var(--chip);font-size:12px}
 .pill.ok{background:color-mix(in srgb,var(--ok) 16%,transparent)}.pill.warn{background:color-mix(in srgb,var(--warn) 18%,transparent)}
 .pill.err{background:color-mix(in srgb,var(--err) 16%,transparent)}.pill .faint{color:var(--muted)}
 .session .cmd{display:flex;align-items:flex-start;gap:var(--s2)}.session code{flex:1;padding:5px 10px;border:1px solid var(--line);border-radius:.625rem;background:var(--bg);overflow-wrap:anywhere;user-select:all}
-.banner{padding:10px var(--s4);border-radius:.75rem;border:1px solid var(--line);background:var(--panel)}
+.banner{padding:10px var(--s4);border-radius:8px;border:1px solid var(--line);background:var(--panel)}
 .banner.err{border-color:color-mix(in srgb,var(--err) 45%,var(--line))}.banner.warn{border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
 .watch{list-style:none;margin:0;padding:0}.watch li+li{margin-top:2px}
 .detail{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--s4);align-items:start}
 .stats{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid var(--line)}.stat b{font-size:18px;font-weight:400;color:var(--strong);margin-right:5px}
-.steps{display:flex;flex-wrap:wrap;gap:var(--s1)}.steps+.err{margin-top:var(--s1)}
+.steps{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}.steps .pill.ok{background:none;padding:0;color:var(--text)}.steps+.err{margin-top:var(--s1)}
 /* Queue tab: work in hand over the queues it came from. One column template for both rows, so Triage sits over Intake,
    Running over Task and Pull requests over Promote. The queues sit on the page, the active row is lifted onto a panel. */
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.3fr);gap:var(--s4) var(--s5)}
@@ -373,7 +373,7 @@ td.br{white-space:nowrap}.grid,.active{grid-template-columns:minmax(0,1fr)}.acti
 main:has(.gx){max-width:none}
 .gx{display:grid;grid-template-columns:264px minmax(0,1fr);gap:var(--s4);align-items:start}
 .gx.undocked{grid-template-columns:minmax(0,1fr)}.gx.undocked>.gx-drawer{display:none}
-.gx-drawer{background:var(--panel);border:1px solid var(--line);border-radius:.75rem;position:sticky;top:calc(var(--top-h,90px) + var(--s4));max-height:calc(100vh - var(--top-h,90px) - var(--s4) * 2);overflow:auto;padding:var(--s3) 0 var(--s3);scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
+.gx-drawer{background:var(--panel);border:1px solid var(--line);border-radius:8px;position:sticky;top:calc(var(--top-h,90px) + var(--s4));max-height:calc(100vh - var(--top-h,90px) - var(--s4) * 2);overflow:auto;padding:var(--s3) 0 var(--s3);scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
 .gx-dh{display:flex;align-items:center;gap:var(--s2);padding:0 var(--s4) var(--s2)}.gx-dh h2{margin:0}.gx-dh .icon-btn{margin-left:auto;display:none}
 .gx-list{list-style:none;margin:0;padding:0}
 .gx-item{appearance:none;width:100%;display:grid;gap:3px;padding:10px var(--s4);border:0;border-top:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background-color .15s ease-out}
@@ -427,7 +427,7 @@ main:has(.gx){max-width:none}
 .gx-svg .g-node,.gx-svg .g-edge,.gx-svg .g-lbl,.gx-svg .g-end{transition:opacity .15s ease-out}
 .gx-svg.focus .g-node:not(.hot),.gx-svg.focus .g-lbl:not(.hot),.gx-svg.focus .g-end:not(.hot){opacity:.3}
 .gx-svg.focus .g-edge:not(.hot){opacity:.18}.gx-svg.focus .g-edge.hot{stroke:var(--accent)}
-.gx-tip{position:absolute;z-index:2;width:min(340px,calc(100% - 24px));padding:var(--s3) var(--s4) var(--s4);background:var(--raised);border:1px solid color-mix(in srgb,var(--label) 35%,var(--line));border-radius:.75rem;
+.gx-tip{position:absolute;z-index:2;width:min(340px,calc(100% - 24px));padding:var(--s3) var(--s4) var(--s4);background:var(--raised);border:1px solid color-mix(in srgb,var(--label) 35%,var(--line));border-radius:8px;
 font-size:12.5px;pointer-events:none;opacity:0;transition:opacity .12s ease-out}
 .gx-tip.shown{opacity:1}.gx-tip.pinned{pointer-events:auto}
 .gx-tip[hidden]{display:block;visibility:hidden}
@@ -451,7 +451,7 @@ font-size:12.5px;pointer-events:none;opacity:0;transition:opacity .12s ease-out}
 .gx-play .what{flex-basis:100%}
 .gx-scrim{display:none}
 @media (max-width:900px){.gx,.gx.undocked{grid-template-columns:minmax(0,1fr)}
-.gx-drawer,.gx.undocked>.gx-drawer{display:block;position:fixed;z-index:5;top:0;bottom:0;left:0;width:min(320px,86vw);max-height:none;border-radius:0 .75rem .75rem 0;border-left:0;
+.gx-drawer,.gx.undocked>.gx-drawer{display:block;position:fixed;z-index:5;top:0;bottom:0;left:0;width:min(320px,86vw);max-height:none;border-radius:0 8px 8px 0;border-left:0;
 background:var(--raised);transform:translateX(-104%);visibility:hidden;transition:transform .2s ease-out,visibility 0s linear .2s}
 .gx.drawer-open .gx-drawer{transform:none;visibility:visible;transition:transform .2s ease-out}
 .gx-dh .icon-btn{display:inline-flex}
@@ -509,7 +509,7 @@ body{font-size:13.5px;display:grid;grid-template-columns:76px minmax(0,1fr);heig
 #rail{background:var(--shell);color:var(--shell-ink);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0 12px;height:100vh;position:relative;z-index:3}
 #rail .mark{width:28px;height:28px;margin-bottom:16px;color:var(--shell-ink)}
 body[data-health=warn] #rail .mark{color:#f6c063}body[data-health=err] #rail .mark{color:#ff9a8f}body.down #rail .mark{color:var(--shell-faint)}
-.nav{appearance:none;border:0;background:none;width:62px;padding:8px 0 7px;border-radius:12px;display:grid;justify-items:center;gap:1px;font:inherit;font-size:11px;color:var(--shell-faint);cursor:pointer;transition:background-color .15s ease-out,color .15s ease-out}
+.nav{appearance:none;border:0;background:none;width:62px;padding:8px 0 7px;border-radius:6px;display:grid;justify-items:center;gap:1px;font:inherit;font-size:11px;color:var(--shell-faint);cursor:pointer;transition:background-color .15s ease-out,color .15s ease-out}
 .nav b{font-size:18px;font-weight:600;line-height:1.2;color:var(--shell-ink);font-variant-numeric:tabular-nums}
 .nav:hover{background:rgba(255,255,255,.08);color:var(--shell-ink)}
 .nav[aria-current=page]{background:rgba(255,255,255,.16);color:#fff}
@@ -558,10 +558,11 @@ body[data-health=warn] #rail .mark{color:#f6c063}body[data-health=err] #rail .ma
 .tl.closed .tl-body,.tl.closed .axis{display:none}.tl.closed{padding-bottom:7px}.tl.closed .tl-h{margin:0}
 #main{overflow:auto;min-height:0;padding:var(--s4) 20px var(--s5);display:grid;align-content:start;grid-auto-rows:max-content;gap:var(--s4);max-width:none}
 #main.board-view{padding:0;overflow:hidden;display:block}
-section{border-radius:12px}
-/* Debug: the drill-downs, one pill each. */
-.subnav{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.subnav .tab{border:1px solid var(--line);background:var(--panel)}.subnav .tab[aria-selected=true]{background:var(--strong);color:var(--bg);border-color:var(--strong)}
+section{border-radius:8px}
+/* Debug: the drill-downs, underlined tabs on one rule. */
+.subnav{display:flex;flex-wrap:wrap;gap:0 var(--s1);align-items:center;border-bottom:1px solid var(--line)}
+.subnav .tab{border-radius:0;padding:6px 10px;margin-bottom:-1px;border-bottom:2px solid transparent;transition:color .15s ease-out,border-color .15s ease-out}
+.subnav .tab:hover{background:none;border-bottom-color:var(--bar)}.subnav .tab[aria-selected=true]{background:none;color:var(--strong);font-weight:500;border-bottom-color:var(--brand)}
 .subnav .tab .count{background:var(--chip)}
 /* Board: the inbox as rows of acuity edge, item, waiting clock and its one next action, beside the selected item. */
 /* Both columns fill #main and scroll on their own: #main is overflow:hidden, so anything taller than it would be
