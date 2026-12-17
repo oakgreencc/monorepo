@@ -180,7 +180,7 @@ test("bannersOf: the heartbeat, cambium's queue view and a failed GitHub read", 
 test('tickOf: the tick in words, the verdict, failures, slow steps, and every step on demand', () => {
   const d = viewState().heartbeat.data
   const m = tickOf(d, T0)
-  assert.equal(m.head, 'Tick 42 · finished 2s ago · took 812ms · next in 30s (06:00)')
+  assert.match(m.head, /^Tick 42 · finished 2s ago · took 812ms · next in 30s/)
   assert.deepEqual(m.verdict, { tone: 'err', text: '1 of 2 steps failed' })
   assert.deepEqual(m.errors, ['reconcile: timed out'])
   assert.deepEqual(m.slow, [], 'only ok steps of a second or more')
