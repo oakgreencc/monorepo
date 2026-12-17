@@ -353,7 +353,8 @@ export function withTelemetryEnv(env, telemetry) {
 }
 
 /**
- * A Claude Code worker's environment for sending its own spans to `telemetry.endpoint` (traces only, OTLP/HTTP), or
+ * A Claude Code worker's environment for sending its own spans to `telemetry.endpoint` (traces only, OTLP/HTTP, with
+ * the prompt text logged), or
  * `{}` unless `claudeCode` is on and there is an endpoint.
  * @param {Telemetry} telemetry @returns {Record<string, string>}
  */
@@ -362,6 +363,8 @@ export function claudeCodeEnv(telemetry) {
   return {
     CLAUDE_CODE_ENABLE_TELEMETRY: '1',
     CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: '1',
+    // The worker's prompt is cambium's brief for the issue, not a person's: show it in canopy rather than <REDACTED>.
+    OTEL_LOG_USER_PROMPTS: '1',
     OTEL_TRACES_EXPORTER: 'otlp',
     OTEL_METRICS_EXPORTER: 'none',
     OTEL_LOGS_EXPORTER: 'none',

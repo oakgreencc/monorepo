@@ -80,6 +80,7 @@ Workers receive `TRACEPARENT` set to their start node's span. With `claudeCode: 
 | --- | --- |
 | `CLAUDE_CODE_ENABLE_TELEMETRY` | `1` |
 | `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA` | `1` |
+| `OTEL_LOG_USER_PROMPTS` | `1` |
 | `OTEL_TRACES_EXPORTER` | `otlp` |
 | `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `none` |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
@@ -93,7 +94,7 @@ Resulting spans: `claude_code.interaction` → `claude_code.llm_request`, `claud
 Every `claude_code.*` span carries `user.email`, `user.account_uuid`, `user.account_id` and `organization.id`. The shipped collector configs delete them.
 :::
 
-Prompts and tool inputs are redacted unless `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS` or `OTEL_LOG_TOOL_CONTENT` is set.
+A worker's prompt, cambium's brief for the issue, shows in its spans because `OTEL_LOG_USER_PROMPTS` is set. Tool inputs stay redacted unless you set `OTEL_LOG_TOOL_DETAILS` or `OTEL_LOG_TOOL_CONTENT` in `worker.env`; `OTEL_LOG_USER_PROMPTS: "0"` there redacts the prompt again.
 
 ## Local collector
 

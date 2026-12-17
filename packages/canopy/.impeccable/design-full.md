@@ -176,7 +176,7 @@ A cool grey-green clinical ground, one teal for shell and action, and two strict
 
 ### Primary
 
-- **Shell Teal** (#1f6f68; dark #3fa79b as `--brand`, #123f3b as `--shell`): the rail's ground, the filled primary action, focus outlines, checkbox fills, the selected timeline window. In light mode `--brand`, `--accent`, `--label` and `--shell` all resolve to it.
+- **Shell Teal** (#1f6f68; dark #3fa79b as `--brand`, #123f3b as `--shell`): the rail's ground, the filled primary action, focus outlines, checkbox fills, the selected tab's underline. In light mode `--brand`, `--accent`, `--label` and `--shell` all resolve to it.
 - **Link Teal** (#1b6660; dark #7fd0c5): inline links and `.linkish` buttons.
 - **Shell Ink / Shell Faint** (#e6f2f0 / #b4d4cf; dark faint #94bab4): text on the rail; the active rail item lifts to white on a 16% white wash.
 
@@ -191,14 +191,14 @@ A cool grey-green clinical ground, one teal for shell and action, and two strict
 ### Loop health and state
 
 - **OK Green** (#2f7d4c; dark #5cb37a): verdict "working", merged marks, sent confirmations.
-- **Warn Amber** (#a2590a; dark #f0a23a): verdict "waiting on you", amber clocks, why pills, the "Asked you" timeline mark, the hot "Needs you" flow row.
+- **Warn Amber** (#a2590a; dark #f0a23a): verdict "waiting on you", amber clocks, why pills, the hot "Needs you" flow row.
 - **Err Red** (#c2352b; dark #ef6a5f): down/failing verdicts, the "needs you" figure, red clocks, error marks, the Close action.
 - **Rail Lamps** (#8fdba6 / #f6c063 / #ff8a7f): the same three states, lightened to read on the teal rail (Status lamp, the ring mark, an attention count).
 
 ### Neutral
 
 - **Clinical Ground** (#f4f6f5; dark #0f1714): page ground, group bands, answer fields, code blocks.
-- **Panel White** (#ffffff; dark #141f1b): the board list, census, timeline and panels.
+- **Panel White** (#ffffff; dark #141f1b): the board list, census and panels.
 - **Rule Line** (#dde3e0; dark #24332e): every 1px divider; rows, cells and panels are separated by it.
 - **Board Ink** (#1b2925; dark #d7e2de): body text.
 - **Strong Ink** (#0f1a17; dark #eef4f1): titles and figures.
@@ -206,7 +206,7 @@ A cool grey-green clinical ground, one teal for shell and action, and two strict
 - **Faint Ink** (#5a6a65; dark #8b9b96): sub-captions, zero values, axis labels.
 - **Chip Wash** (#e8eeeb; dark #1c2a26): counts and neutral pills.
 - **Selection Wash** (#e0eeec; dark #16332f): selected row, active chips and filters.
-- **Track Grey** (#c9d3cf; dark #2c3c37): timeline tracks (at 30%), bar tracks, scrollbars.
+- **Track Grey** (#c9d3cf; dark #2c3c37): bar tracks, scrollbars.
 
 ### Named Rules
 
@@ -214,7 +214,7 @@ A cool grey-green clinical ground, one teal for shell and action, and two strict
 
 **The Two Scales Rule.** Loop health uses `--ok`, `--warn`, `--err`; item urgency uses `--ac-*`. The two sets are distinct values and stay distinct in use.
 
-**The One Teal Rule.** Teal is the shell, the action, and the loop's own activity (timeline worker spans, Status sparks and day bars). Multi-series data in the Debug views uses the `--flow-*` ramp and `--fam-*` span families, never a second brand hue.
+**The One Teal Rule.** Teal is the shell, the action, and the loop's own activity (Status sparks and day bars). Multi-series data in the Debug views uses the `--flow-*` ramp and `--fam-*` span families, never a second brand hue.
 
 ## Typography
 
@@ -249,7 +249,7 @@ There is no display size: the largest type on any view is a figure. The verdict 
 
 A fixed shell: a 76px teal rail on the left, then a stack of census, truth banners, timeline, and the open view filling the rest of a 100vh grid; only the view scrolls. Inbox is a two-pane board: the list at `minmax(380px, 46%)` with a right rule, the selected item's pane beside it (22px 28px 32px padding). Status is a single scrolling column with no heading of its own: a full-width ruled "Where work is" table, then ruled sections (Merged per day, CI, Backlog age, Spend) in a two-column grid with a 40px column gap. Debug keeps its drill-downs under a pill subnav.
 
-Spacing runs on 4/8/12/16/24 (`--s1`…`--s5`) with a 20px gutter for the census, banners, timeline and main padding. Rows are at least 56px with 8px/12px internal padding; census cells 11px 14px.
+Spacing runs on 4/8/12/16/24 (`--s1`…`--s5`) with a 20px gutter for the census, banners and main padding. Rows are at least 56px with 8px/12px internal padding; census cells 11px 14px.
 
 Responsive: at 1280px the census drops its optional cells to four; at 1100px the flow table drops its definition column; at 900px the board becomes list-or-pane (a Back button returns) and the Status grid goes to one column; at 760px the rail moves to a 58px bottom bar, the census becomes two columns under a full-width verdict, the timeline hides, a row's action drops under its text, and flow rows keep only stage and count; at 480px main padding tightens to 12px.
 
@@ -286,10 +286,6 @@ Grid `7px | 1fr | auto | auto`: acuity edge cell, the item (title clamped to one
 ### Census (signature)
 
 A verdict cell (19px/600 sentence tinted ok/warn/err, a muted 12.5px reason) then seven buttons, each a key (11.5px muted), a figure (24px/600), and a sub (11.5px faint). Zero values drop to faint/400; a figure needing the human is err red; an amber figure is warn. Each cell carries its definition as a `title` and navigates to its source.
-
-### Timeline
-
-Six 19px lanes (96px label column) on 13px tracks of 30% track-grey; ticks, spans and 3px markers in health colours. Unrecorded time is a 135° hatch. Drag sets a window drawn as a 2px teal outline with a 9% teal fill.
 
 ### Rail
 
