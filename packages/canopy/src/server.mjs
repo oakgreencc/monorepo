@@ -39,6 +39,7 @@ export const COST_DAYS_SHOWN = 7
  *   history?: import('./history.mjs').HistoryStore,
  *   writer?: import('./actions.mjs').GraftWriter,
  *   login?: () => Promise<string | null>,
+ *   services?: () => Promise<import('./services.mjs').Services>,
  *   token?: string,
  * }} AppOptions
  *   `queues`, `issues`: cambium's queue view (snapshot.mjs `cambiumQueues`), canopy's only source for both.
@@ -136,11 +137,13 @@ export async function buildState({
   intakePath,
   readIntake = defaultReadIntake,
   history,
+  services,
 }) {
-  const [heartbeat, traceFile, intake] = await Promise.all([
+  const [heartbeat, traceFile, intake, svc] = await Promise.all([
     readHeartbeat(statePath),
     traces?.read(),
     intakePath ? readIntake(intakePath, { now: now() }) : null,
+    services ? services() : null,
   ])
   const slugs = reposFor(repos, heartbeat)
   const read = slugs.length
@@ -176,6 +179,7 @@ export async function buildState({
     github: { ...github, columns: { ...github.columns, human } },
     traces: traceFile ? traceIndex(traceFile, now()) : null,
     intake: intake && { ...intake, activity: activityOf(traceFile, now()) },
+    services: svc,
     cost: { days: costByDay(heartbeat.data, now(), COST_DAYS_SHOWN), flagUsd: heartbeat.data?.costFlagUsd ?? null },
   }
   const full = { ...state, census: census(state, now()) }

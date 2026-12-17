@@ -41,13 +41,13 @@ canopy exits 2 and names `oakgreen config migrate` when `forest.json` still list
 
 ## Views
 
-A rail holds three views. The census line and the 24-hour timeline sit over all of them. The view is kept in the URL hash.
+A rail holds three views. The census line sits over all of them. The view is kept in the URL hash.
 
 | View   | Hash                                                     | Shows                                                                                                                                         |
 | ------ | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Inbox  | `#inbox`, `#inbox/<owner>/<name>/<n>`                    | `q:human` items, stranded issues and session candidates, grouped, most urgent first, beside a reading pane with [actions](#actions).          |
 | Status | `#status` (`#queue` too)                                 | The verdict; intake, needs you, ready, working, in review, awaiting release; merges per day; CI; backlog age; spend per day; the queue lanes. |
-| Debug  | `#health`, `#live`, `#graphs`, `#traces`, `#intake`      | Health (last tick, repositories, workers, events), Live, Graphs, Traces and Intake, one pill each.                                            |
+| Debug  | `#health`, `#live`, `#events`, `#graphs`, `#traces`, `#intake` | Health (last tick, oakgreen services, repositories), Live (workers, watches), Events (cambium's event log), Graphs, Traces and Intake. |
 
 ### Census
 
@@ -63,10 +63,6 @@ One line over every view, from `/api/state`'s `census`. Hover a number for its d
 | In review        | Open `agent/*` pull requests.                                                                    |
 | Awaiting release | `q:promote`: merged, not yet released.                                                           |
 | CI               | cambium's watched workflows: passing of total, or the number failing.                            |
-
-### Timeline
-
-canopy's own record (`/api/history`), one lane each: ticks (failed ones red), workers, merges, new asks for you, GitHub read failures and error or warning events. Lanes canopy samples itself are hatched before it started recording. Drag across the timeline to set a window; the Inbox then lists only items that became asks inside it.
 
 ### Inbox groups
 
@@ -128,15 +124,30 @@ Read from mycelium's [status file](/reference/mycelium/#status-file), every proj
 
 ### Repositories
 
-From the heartbeat's [`repos[]`](/reference/cambium/heartbeat/#top-level). One row per repository on the Health tab.
+From the heartbeat's [`repos[]`](/reference/cambium/heartbeat/#top-level). One row per repository on the Health tab. Watched workflows are on the Live tab, under [Watches](#watches).
 
 | Column            | Shows                                                                                                                                                     |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | last read         | `read`, `read failed` (error on hover) or `paused`.                                                                                                       |
 | GraphQL budget    | Points left after the last read and when the budget resets. `spent` with the reset time while paused for budget. `not reported` for a heartbeat without `rateLimit`. |
-| watched workflows | Each workflow and branch: `passing`, `failing` or `unknown`. The name links to the newest completed run; `#<n>` links to the open `watch` issue.                |
 
 A paused repository is one whose reads cambium stopped, either until the budget resets or for a while after GitHub server errors in a row. It gets a neutral banner, not a failure banner, saying which and when reads resume, and turns the health dot amber. A failing workflow gets a red banner linking to the run and the `watch` issue, and turns the health dot red. Heartbeats without `watch` or `rateLimit` show no workflows and an unreported budget.
+
+### Services
+
+The Health tab lists the oakgreen services on this machine, as `oakgreen services --json` reports them, re-read at most every 15 seconds. Without the `oakgreen` CLI on canopy's `PATH` the section says why instead.
+
+| State         | Meaning                                                  |
+| ------------- | -------------------------------------------------------- |
+| running       | Loaded in launchd with a live process.                   |
+| scheduled     | A periodic job (autoupdate), loaded.                     |
+| not running   | Loaded, but no process; a non-zero last exit is shown.   |
+| stopped       | Installed but not loaded.                                |
+| not installed | No launchd plist. Optional services read `not set up`.   |
+
+### Watches
+
+The Live tab lists what cambium watches between ticks, one row each: every [watched workflow](/reference/cambium/configuration/#watched-workflows) (`passing`, `failing` or `unknown`; the name links to the newest completed run, `#<n>` to the open `watch` issue) and every PR that is merge-stalled (armed, green and blocked).
 
 ### Cost
 

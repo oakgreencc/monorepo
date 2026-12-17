@@ -1,5 +1,5 @@
 // @ts-check
-/** The Graphs and Live tabs' model: who is in the loop and where, the drawer, the replay, a node's card. */
+/** The Graphs tab's model: who is in the loop and where, the drawer, the replay, a node's card. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -7,9 +7,6 @@ import {
   drawerItems,
   edgeId,
   hereNow,
-  liveFlagTip,
-  liveNodeLabel,
-  liveWhen,
   loopIssues,
   nodeTip,
   onlyEnds,
@@ -208,19 +205,4 @@ test('nodeTip: a node’s card, and the entry’s', () => {
   const many = Array.from({ length: 8 }, (_, i) => ({ key: `${R}#${i + 1}`, at: T0 }))
   const crowd = nodeTip(TASK, GF, FLOW, 'to-human', many, issues, T0)
   assert.deepEqual([crowd.here.length, crowd.hereN, crowd.more], [6, 8, '2 more'])
-})
-
-test('liveWhen, liveNodeLabel and liveFlagTip: the Live tab’s words', () => {
-  assert.equal(liveWhen({ hourN: 3, lastAt: T0 }, T0), '3 moves in the last hour')
-  assert.equal(liveWhen({ hourN: 0, lastAt: T0 - 2 * 3_600_000 }, T0), 'last move 2h ago')
-  assert.equal(liveWhen({ hourN: 0, lastAt: null }, T0), 'no moves traced')
-  const rest = [1, 2, 3, 4].map((n) => ({ key: `${R}#${n}` }))
-  assert.equal(
-    liveNodeLabel('worker-running', [{ key: `${R}#12` }], rest, T0 - MIN, T0),
-    'worker-running · 1 issue being worked here now: #12 · 4 resting here (last step), newest #1, #2, #3 · last move 60s ago',
-  )
-  assert.equal(liveNodeLabel('x', [], [], undefined, T0), 'x')
-  const w = { key: `${R}#12`, attempt: 2, startedAt: iso(T0 - 5 * MIN) }
-  assert.equal(liveFlagTip(w, { title: 'Fix it' }, T0), `${R}#12: Fix it · attempt 2 · started 5m ago`)
-  assert.equal(liveFlagTip({ ...w, attempt: null, startedAt: null }, { title: 'x', orphan: true }, T0), `${R}#12`)
 })

@@ -159,7 +159,7 @@ Rules:
 
 - The Acuity-Only Rule. Red, orange, yellow, green and grey from the acuity scale mark one thing: how urgent an item is, on its leading edge.
 - The Two Scales Rule. Loop health uses `--ok`, `--warn`, `--err`; item urgency uses `--ac-*`.
-- The One Teal Rule. Teal is the shell, the action, and the loop's own activity (timeline worker spans, Status sparks and day bars).
+- The One Teal Rule. Teal is the shell, the action, and the loop's own activity (Status sparks and day bars).
 - The Tabular Everywhere Rule. `font-variant-numeric: tabular-nums` is set on `body`.
 - The Mono-for-Machines Rule. Mono is for what a machine reads back: commands, ids, branch, graph and node names.
 - The System Faces Rule. System stacks only.

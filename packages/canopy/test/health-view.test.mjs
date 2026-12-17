@@ -8,7 +8,10 @@ import {
   headerOf,
   healthOf,
   repoRows,
-  summaryOf,
+  serviceRows,
+  slotsOf,
+  tickOf,
+  watchRows,
   tabsOf,
   workerRows,
 } from '../src/health-view.mjs'
@@ -174,42 +177,99 @@ test("bannersOf: the heartbeat, cambium's queue view and a failed GitHub read", 
   })
 })
 
-test('summaryOf: each step, failed steps’ errors, and the counts with the task slots in use', () => {
-  const m = summaryOf(viewState().heartbeat.data)
+test('tickOf: the tick in words, the verdict, failures, slow steps, and every step on demand', () => {
+  const d = viewState().heartbeat.data
+  const m = tickOf(d, T0)
+  assert.equal(m.head, 'Tick 42 · finished 2s ago · took 812ms · next in 30s (06:00)')
+  assert.deepEqual(m.verdict, { tone: 'err', text: '1 of 2 steps failed' })
+  assert.deepEqual(m.errors, ['reconcile: timed out'])
+  assert.deepEqual(m.slow, [], 'only ok steps of a second or more')
   assert.deepEqual(m.steps, [
-    { name: 'read', tone: 'ok', title: '', took: '640ms' },
+    { name: 'read', tone: '', title: '', took: '640ms' },
     { name: 'reconcile', tone: 'err', title: 'timed out', took: '20s' },
   ])
-  assert.deepEqual(m.errors, ['reconcile: timed out'])
-  assert.deepEqual(m.stats.at(-1), { label: 'workers', v: 2, extra: '(1 of 2 task slots in use, dispatch cap 1)' })
-  assert.deepEqual(m.stats[0], { label: 'intake', v: 1, extra: null })
+  const ok = tickOf(
+    {
+      ...d,
+      steps: [
+        { name: 'read', ok: true, ms: 6000 },
+        { name: 'gc', ok: true, ms: 3 },
+      ],
+    },
+    T0,
+  )
+  assert.deepEqual([ok.verdict, ok.slow], [{ tone: 'ok', text: 'all 2 steps ok' }, ['read 6s']])
+  assert.match(tickOf({ ...d, tick: { ...d.tick, nextAt: iso(T0 - 60_000) } }, T0).head, /next overdue since 60s ago$/)
+  assert.equal(slotsOf(d), '1 of 2 task slots in use, dispatch cap 1')
 })
 
-test('repoRows: each repo’s read, GraphQL budget and watched workflows', () => {
+test('repoRows: each repo’s read and GraphQL budget', () => {
   const [mono, paused, failed] = repoRows(viewState().heartbeat.data, T0)
   assert.deepEqual(mono.read, { tone: 'ok', word: 'read', title: null })
   assert.equal(mono.budget.text, '4,321 left')
   assert.match(String(mono.budget.reset), /^ · resets in 20m/)
   assert.equal(mono.budget.title, 'Each read costs 3')
-  assert.deepEqual(mono.watch[0], {
-    tone: 'err',
-    word: 'red',
-    title: 'newest run: failure',
-    name: 'ci @ main',
-    url: 'https://github.com/x/runs/1',
-    issue: { url: 'https://github.com/oakgreencc/monorepo/issues/77', text: '#77' },
-    checked: ' · checked 60s ago',
-    error: null,
-  })
-  assert.deepEqual(
-    [mono.watch[1].tone, mono.watch[1].word, mono.watch[1].title, mono.watch[1].error],
-    ['', 'unknown', 'no completed run read yet', 'not found'],
-    'an unknown state reads as unknown',
-  )
+  assert.equal('watch' in mono, false, 'watched workflows moved to Live')
   assert.deepEqual(paused.read, { tone: 'warn', word: 'paused', title: 'GraphQL budget spent' })
   assert.match(paused.budget.text, /^spent · resets in 12m/)
   assert.deepEqual(failed.read, { tone: 'err', word: 'read failed', title: '' })
   assert.deepEqual(failed.budget, { text: 'not reported', reset: null, title: null, faint: true })
+})
+
+test('watchRows: every watched workflow and merge-stalled PR, one row each', () => {
+  const d = viewState().heartbeat.data
+  const [red, unknown] = watchRows(d, T0)
+  assert.deepEqual(red, {
+    repo: 'oakgreencc/monorepo',
+    kind: 'workflow',
+    name: 'ci @ main',
+    url: 'https://github.com/x/runs/1',
+    tone: 'err',
+    word: 'failing',
+    title: 'newest run: failure',
+    issue: { url: 'https://github.com/oakgreencc/monorepo/issues/77', text: '#77' },
+    detail: 'checked 60s ago',
+    error: null,
+  })
+  assert.deepEqual([unknown.tone, unknown.word, unknown.error], ['', 'unknown', 'not found'])
+  const stalled = {
+    ...d,
+    repos: [
+      { slug: 'o/r', watch: [], stalls: [{ number: 5, url: 'u', title: 'Fix', minutes: 90, reason: 'blocked' }] },
+    ],
+  }
+  assert.deepEqual(
+    watchRows(stalled, T0).map((w) => [w.kind, w.name, w.word, w.detail]),
+    [['merge stall', '#5 Fix', 'stalled', 'armed, green and blocked for 1h 30m']],
+  )
+})
+
+test('serviceRows: each oakgreen service’s state in a word; null until read', () => {
+  const svc = (o) => ({ name: 'x', what: 'w', installed: true, loaded: true, pid: 9, lastExit: 0, ...o })
+  const rows = serviceRows({
+    status: 'ok',
+    list: [
+      svc({ name: 'cambium' }),
+      svc({ name: 'mycelium', pid: null, lastExit: 1 }),
+      svc({ name: 'otelcol', installed: false, loaded: false, pid: null }),
+      svc({ name: 'autoupdate', interval: 3600, optional: true, installed: false, loaded: false, pid: null }),
+      svc({ name: 'proxy', loaded: false, pid: null }),
+      svc({ name: 'tick', interval: 3600, pid: null }),
+    ],
+  })
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.tone, r.word, r.detail]),
+    [
+      ['cambium', 'ok', 'running', 'pid 9'],
+      ['mycelium', 'err', 'not running', 'last exit 1'],
+      ['otelcol', '', 'not installed', ''],
+      ['autoupdate', '', 'not set up', 'every 60m'],
+      ['proxy', 'err', 'stopped', ''],
+      ['tick', 'ok', 'scheduled', 'every 60m'],
+    ],
+  )
+  assert.equal(serviceRows({ status: 'error', message: 'no oakgreen' }), null)
+  assert.equal(serviceRows(null), null)
 })
 
 test('workerRows and eventRows: wall clock against the cap, logs under ~, newest event first', () => {

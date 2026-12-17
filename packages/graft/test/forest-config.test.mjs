@@ -245,6 +245,7 @@ test('withTelemetryEnv: OTEL_* from the section where the environment has none; 
   assert.deepEqual(withTelemetryEnv({ A: '1' }, NO_TELEMETRY), { A: '1' })
 
   assert.equal(claudeCodeEnv(t).CLAUDE_CODE_ENABLE_TELEMETRY, '1')
+  assert.equal(claudeCodeEnv(t).OTEL_LOG_USER_PROMPTS, '1')
   assert.equal(claudeCodeEnv(t).OTEL_EXPORTER_OTLP_ENDPOINT, 'http://c:4318')
   assert.deepEqual(claudeCodeEnv({ ...t, claudeCode: false }), {})
   assert.deepEqual(claudeCodeEnv({ ...t, endpoint: null }), {})

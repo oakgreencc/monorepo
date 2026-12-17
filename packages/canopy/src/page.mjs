@@ -4,7 +4,6 @@ import { facetsOf, groupOf, inboxGroups, inboxItems, inboxStats, priorityRank, v
 import { autoApproved, flameFrames, flameTree } from './flame.mjs'
 import { markdown } from './markdown.mjs'
 import { layoutGraph } from './graph-layout.mjs'
-import { liveModel } from './live.mjs'
 import * as format from './format.mjs'
 import * as healthView from './health-view.mjs'
 import * as queueView from './queue-view.mjs'
@@ -36,7 +35,6 @@ export const INLINED = [
     flameTree,
     flameFrames,
     layoutGraph,
-    liveModel,
   ].map(String),
   ...VIEWS.flatMap((m) =>
     Object.entries(m).map(([k, v]) => (typeof v === 'function' ? String(v) : 'const ' + k + ' = ' + JSON.stringify(v))),
@@ -240,10 +238,9 @@ h2 .n{color:var(--faint);font-weight:400;margin-left:6px}
 .session .cmd{display:flex;align-items:flex-start;gap:var(--s2)}.session code{flex:1;padding:5px 10px;border:1px solid var(--line);border-radius:.625rem;background:var(--bg);overflow-wrap:anywhere;user-select:all}
 .banner{padding:10px var(--s4);border-radius:8px;border:1px solid var(--line);background:var(--panel)}
 .banner.err{border-color:color-mix(in srgb,var(--err) 45%,var(--line))}.banner.warn{border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
-.watch{list-style:none;margin:0;padding:0}.watch li+li{margin-top:2px}
-.detail{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--s4);align-items:start}
-.stats{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid var(--line)}.stat b{font-size:18px;font-weight:400;color:var(--strong);margin-right:5px}
-.steps{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}.steps .pill.ok{background:none;padding:0;color:var(--text)}.steps+.err{margin-top:var(--s1)}
+.steps{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin-top:var(--s2)}.steps .err{color:var(--err)}
+.tick-head{margin:0;display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);align-items:baseline}.tick-head>span:first-child{font-weight:600}
+.tick-slow{margin:var(--s1) 0 0}.tick-steps{margin-top:var(--s2);font-size:12px}.tick-steps summary{cursor:pointer;color:var(--muted)}
 /* Queue tab: work in hand over the queues it came from. One column template for both rows, so Triage sits over Intake,
    Running over Task and Pull requests over Promote. The queues sit on the page, the active row is lifted onto a panel. */
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.3fr);gap:var(--s4) var(--s5)}
@@ -286,7 +283,7 @@ td,th{padding:4px 10px 4px 0;border-top:1px solid var(--line);vertical-align:top
 .events,.scroll{scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
 .events:focus-visible,.scroll:focus-visible{border-radius:2px}
 body.down #top,body.down main>:not(#down){opacity:.5;transition:opacity .3s ease-out}
-.events{max-height:320px;overflow:auto}.events div{display:grid;grid-template-columns:62px 40px minmax(0,1fr);gap:8px;padding:2px 0}
+.events{overflow:auto}.events div{display:grid;grid-template-columns:62px 40px minmax(0,1fr);gap:8px;padding:2px 0}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint);margin-right:5px}
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.err{background:var(--err)}
 a.row-link{color:var(--strong)}a.row-link:hover{text-decoration:none;color:var(--link)}tr.run td{transition:background-color .15s ease-out}tr.run:hover td{background:color-mix(in srgb,var(--brand) 7%,transparent)}
@@ -359,7 +356,7 @@ table.stack-sm tr.src-err{display:block}table.stack-sm tr.src-err td{display:blo
 .ib-pane{position:static;max-height:none;padding:var(--s3) var(--s4) var(--s4)}.back{display:inline-block}
 .dd{position:static}.menu{left:var(--s3);right:var(--s3);max-width:none}.dd-sort .menu{left:auto}}
 @media (max-width:640px){.stage-cells{grid-template-columns:repeat(3,minmax(0,1fr))}.fig-total{flex-basis:100%}.fig{flex-basis:140px}.fig:has(.hist),.fig-flow,.fig-day,.fig-cost{flex-basis:100%}}
-@media (max-width:1100px){.active{grid-template-columns:repeat(2,minmax(0,1fr))}.active>.col{grid-column:auto}.active.has-triage>.l-prs{grid-column:1/-1}.detail{grid-template-columns:1fr}}
+@media (max-width:1100px){.active{grid-template-columns:repeat(2,minmax(0,1fr))}.active>.col{grid-column:auto}.active.has-triage>.l-prs{grid-column:1/-1}}
 /* Narrow: the status header wraps to three lines, so it scrolls away and only the tabs (which carry the health dot) stay put. */
 @media (max-width:760px){#top{display:contents}header{border-top:2px solid var(--health);transition:border-color .4s ease-out}
 .tabs{position:sticky;top:0;z-index:1}body.down header,body.down .tabs{opacity:.5;transition:opacity .3s ease-out}
@@ -459,50 +456,6 @@ background:var(--raised);transform:translateX(-104%);visibility:hidden;transitio
 .gx.drawer-open .gx-scrim{opacity:1;pointer-events:auto}
 .gx-legend{margin-left:0;flex-basis:100%}}
 @media (max-width:480px){.gx-head,.gx-play{padding-left:var(--s3);padding-right:var(--s3)}.gx-canvas{padding:var(--s3)}}
-/* Live tab: every graph holding work, drawn whole, packed by its natural width so small graphs share a row. The one
-   saturated thing in a panel is the node a worker is on now (Brand Green, a breathing ring, its issue numbers);
-   resting issues are quiet counts, and edges warm toward the flow hue with the last half hour's moves. */
-main:has(.lv){max-width:none}
-.lv{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
-.lv-band{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s5);padding:2px var(--s1)}
-.lv-now{margin:0;display:flex;flex-wrap:wrap;gap:2px var(--s4);color:var(--muted)}
-.lv-now b{font-size:17px;font-weight:300;color:var(--strong);margin-right:4px;letter-spacing:-.01em}
-.lv-legend .lg-live{fill:var(--accent-low);stroke:var(--brand);stroke-width:1.5}
-.lv-legend .lg-rest{fill:var(--chip);stroke:color-mix(in oklch,var(--text) 30%,var(--line))}
-.lv-legend .lg-warm{stroke:var(--flow-3);stroke-width:2.5;stroke-linecap:round;opacity:.75}
-.lv-notes{flex-basis:100%;display:grid;gap:4px;font-size:12px;color:var(--muted)}.lv-notes p{margin:0}
-.lv-grid{display:flex;flex-wrap:wrap;gap:var(--s4);align-items:stretch}
-.lv-grid>.calm{flex:1 1 100%}
-.lv-graph{flex:1 1 auto;max-width:100%;min-width:0;padding:0;display:flex;flex-direction:column;transition:border-color .4s ease-out}
-.lv-graph.on{border-color:color-mix(in srgb,var(--brand) 40%,var(--line))}
-.lv-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px var(--s3);padding:var(--s3) var(--s4) 0}
-.lv-title{margin:0;font:600 14px/1.3 var(--mono);color:var(--strong)}
-.lv-graph.on .lv-title{color:var(--label)}
-.lv-figs{display:flex;flex-wrap:wrap;gap:2px var(--s3);font-size:12px;color:var(--muted)}
-.lv-figs b{font-weight:600;color:var(--strong);margin-right:3px}
-.lv-on{display:inline-flex;align-items:baseline}.lv-on b{color:var(--label)}
-.lv-beat{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand);margin-right:6px;align-self:center}
-@media (prefers-reduced-motion:no-preference){.lv-beat{animation:sheen 2.4s ease-in-out infinite}}
-.lv-open{margin-left:auto;font-size:12px}
-.lv-about{margin:2px 0 0;padding:0 var(--s4);font-size:12px;color:var(--faint);max-width:90ch;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
-.lv-canvas{flex:1;display:flex;align-items:center;padding:26px var(--s4) var(--s3);overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--bar) transparent}
-.lv-canvas .gx-svg{max-width:100%;height:auto;margin:0 auto}
-.lv .g-node.still .nm{fill:var(--muted)}
-.lv .g-node.warm .body{stroke:color-mix(in oklch,var(--flow-3) calc(var(--heat) * 100%),color-mix(in oklch,var(--text) 22%,var(--line)));stroke-width:calc(1px + var(--heat) * 1px)}
-.lv .g-node.live .body{fill:var(--accent-low);stroke:var(--brand);stroke-width:2}
-.lv .g-node.live .g-ring{stroke:var(--brand);stroke-width:1.5;opacity:.6}
-@media (prefers-reduced-motion:no-preference){.lv .g-node.live .g-ring{animation:lv-breathe 2.6s cubic-bezier(.16,1,.3,1) infinite}}
-@keyframes lv-breathe{0%{opacity:.75;transform:scale(1)}75%,100%{opacity:0;transform:scale(1.12,1.3)}}
-.lv .g-edge.warm{stroke:color-mix(in oklch,var(--flow-3) calc(20% + var(--heat) * 80%),color-mix(in oklch,var(--muted) 62%,var(--panel)))}
-.lv .g-badge circle{fill:var(--chip);stroke:color-mix(in oklch,var(--text) 32%,var(--line));stroke-width:1}
-.lv .g-badge text{fill:var(--strong)}
-.lv .g-badge.human circle{fill:color-mix(in srgb,var(--warn) 22%,var(--panel));stroke:var(--warn)}
-.lv-flag rect{fill:var(--brand);transition:fill .15s ease-out}.lv-flag text{font:600 10.5px var(--mono);fill:var(--on-brand);pointer-events:none}
-.lv-flag.more rect{fill:var(--accent-low)}.lv-flag.more text{fill:var(--label)}
-a.lv-flag{cursor:pointer;outline:none}a.lv-flag:hover rect{fill:var(--label)}a.lv-flag:focus-visible rect{stroke:var(--strong);stroke-width:2}
-.lv-quiet{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--s3);padding:var(--s2) var(--s1) 0;border-top:1px solid var(--line);font-size:12px}
-.lv-quiet[hidden]{display:none}
-@media (max-width:480px){.lv-head{padding:var(--s3) var(--s3) 0}.lv-about{padding:0 var(--s3)}.lv-canvas{padding:26px var(--s3) var(--s3)}}
 @media (prefers-reduced-motion:reduce){.gx-drawer,.gx.drawer-open .gx-drawer,.gx-scrim,.gx-tip,.mark,.tab,.row,.btn,.dd-btn,.icon-btn{transition:none}}
 /* ---- Shell: a teal rail for the three jobs, then the census and the timeline over whichever view is open. ---- */
 body{font-size:13.5px;display:grid;grid-template-columns:76px minmax(0,1fr);height:100vh;overflow:hidden}
@@ -538,24 +491,6 @@ body[data-health=warn] #rail .mark{color:#f6c063}body[data-health=err] #rail .ma
 .truth>div{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;padding:7px 20px;font-size:12.5px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--warn) 9%,var(--panel));color:var(--text)}
 .truth>div.err{background:color-mix(in srgb,var(--err) 10%,var(--panel))}.truth>div.info{background:var(--panel);color:var(--muted)}
 .truth b{font-weight:600}
-/* Timeline: canopy's own record of the last 24 hours, one lane per kind of event; drag across it to set a window. */
-.tl{background:var(--panel);border-bottom:1px solid var(--line);padding:8px 20px 6px}
-.tl-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;font-size:12.5px;color:var(--muted);margin-bottom:5px}
-.tl-h b{color:var(--strong);font-weight:600}.tl-h .tl-sp{margin-left:auto}
-.tl-h .n{color:var(--strong);font-weight:600}.tl-h .n.err{color:var(--err)}
-.tl-body{position:relative;user-select:none;touch-action:none}
-.lane{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;height:19px;font-size:11.5px;color:var(--muted)}
-.track{position:relative;height:13px;background:color-mix(in srgb,var(--bar) 30%,transparent);border-radius:3px;overflow:hidden}
-.track i{position:absolute;top:2px;height:9px;border-radius:2px;min-width:2px}
-.track .tick{top:3px;height:7px;width:1px;min-width:1px;background:color-mix(in srgb,var(--brand) 35%,transparent);border-radius:0}.track .tick.bad{background:var(--err);width:2px;top:1px;height:11px}
-.track .span{background:var(--brand)}.track .span.live{background:var(--flow-2)}
-.track .mk{width:3px;min-width:3px}.track .mk.merged{background:var(--ok)}.track .mk.asked{background:var(--warn)}.track .mk.error{background:var(--err)}.track .mk.warn{background:var(--warn);opacity:.7}
-.track .gh{background:color-mix(in srgb,var(--err) 40%,transparent)}
-.track .unrec{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--bar) 60%,transparent) 0 2px,transparent 2px 6px)}
-.axis{position:relative;margin-left:96px;height:15px;font-size:10.5px;color:var(--faint)}.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-.tl-win{position:absolute;top:-3px;bottom:-3px;border:2px solid var(--brand);border-radius:4px;background:color-mix(in srgb,var(--brand) 9%,transparent);pointer-events:none}
-.tl-hit{position:absolute;left:96px;right:0;top:0;bottom:0;cursor:crosshair}
-.tl.closed .tl-body,.tl.closed .axis{display:none}.tl.closed{padding-bottom:7px}.tl.closed .tl-h{margin:0}
 #main{overflow:auto;min-height:0;padding:var(--s4) 20px var(--s5);display:grid;align-content:start;grid-auto-rows:max-content;gap:var(--s4);max-width:none}
 #main.board-view{padding:0;overflow:hidden;display:block}
 section{border-radius:8px}
@@ -646,7 +581,7 @@ body{display:block;height:auto;overflow:auto;padding-bottom:64px}
 #rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:58px;flex-direction:row;justify-content:space-around;padding:0 8px}#rail .mark,#rail .foot{display:none}
 .nav{width:auto;flex:1;grid-auto-flow:column;justify-content:center;gap:6px;align-items:center;font-size:12px}.nav b{font-size:15px}.nav .lamp{margin:0}
 #app{height:auto;display:block}.census{grid-template-columns:repeat(2,minmax(0,1fr))}.verdict{grid-column:1/-1;border-bottom:1px solid var(--line)}.cell{border-top:1px solid var(--line)}.census .cell:nth-child(even){border-left:0}
-.tl{display:none}#main{overflow:visible;padding:var(--s3)}#main.board-view{height:auto;overflow:visible}.ib{height:auto}.ib-side{display:block}.ib-pane{height:auto;padding:var(--s4)}
+#main{overflow:visible;padding:var(--s3)}#main.board-view{height:auto;overflow:visible}.ib{height:auto}.ib-side{display:block}.ib-pane{height:auto;padding:var(--s4)}
 .row{grid-template-columns:7px minmax(0,1fr) auto}.row-act{grid-column:2/-1;padding:0 12px 10px 13px}.flow6{grid-template-columns:repeat(2,minmax(0,1fr))}.stage:nth-child(odd){border-left:0}.stage:nth-child(n+3){border-top:1px solid var(--line)}}
 @media (prefers-reduced-motion:reduce){.nav,.cell,.act,.stage{transition:none}}
 `
@@ -689,34 +624,59 @@ function header(s, now) {
 const banners = (s, now) => bannersOf(s, now).map((b) =>
   h('div', { class: 'banner' + (b.tone ? ' ' + b.tone : ''), 'data-queues': b.queues ? '' : null }, b.lead ? h('b', {}, b.lead) : null, b.parts.map(part)))
 
-function summary(d) {
-  const m = summaryOf(d)
-  const stats = h('div', { class: 'stats' }, m.stats.map((x) =>
-    h('span', { class: 'stat' }, h('b', {}, x.v), h('span', { class: 'muted' }, x.label), x.extra ? h('span', { class: 'faint' }, ' ' + x.extra) : null)))
-  const steps = h('div', { class: 'steps' }, m.steps.length ? m.steps.map((st) =>
-    h('span', { class: 'pill ' + st.tone, title: st.title }, st.name, ' ', h('span', { class: 'faint' }, st.took))) : h('span', { class: 'empty' }, 'no steps recorded for this tick'))
-  const errs = m.errors.map((e) => h('div', { class: 'err mono' }, e))
-  return section('Last tick', null, steps, errs, stats,
-    h('p', { class: 'st-note' }, "cambium's own counts: its intake includes parked (wait:*) issues, which the census counts as Parked."))
+// The last tick in words: when, how long, the verdict, the slow steps and any failure; every step on demand.
+function lastTick(d, now) {
+  const m = tickOf(d, now)
+  const slots = slotsOf(d)
+  return section('Last tick', null,
+    h('p', { class: 'tick-head' }, h('span', { class: m.verdict.tone }, m.verdict.text), h('span', { class: 'muted' }, m.head)),
+    m.errors.map((e) => h('div', { class: 'err mono' }, e)),
+    m.slow.length ? h('p', { class: 'muted tick-slow' }, 'Slowest: ' + m.slow.join(', ')) : null,
+    slots ? h('p', { class: 'muted tick-slow' }, slots) : null,
+    m.steps.length ? h('details', { class: 'tick-steps' }, h('summary', {}, 'All ' + m.steps.length + ' steps'),
+      h('div', { class: 'steps' }, m.steps.map((st) => h('span', { class: st.tone || null, title: st.title }, st.name, ' ', h('span', { class: 'faint' }, st.took))))) : null)
 }
 
-// Each repo cambium reads: whether its last read worked, the GraphQL budget left, and its watched workflows.
+// The oakgreen services on this machine, as oakgreen services sees them.
+function services(s) {
+  const sv = s.services
+  const rows = serviceRows(sv)
+  if (!rows) return section('Services', null, h('div', { class: 'empty' }, sv && sv.message ? sv.message : 'canopy has not read the services yet'))
+  return section('Services', rows.filter((r) => r.word === 'running' || r.word === 'scheduled').length + ' of ' + rows.length + ' up',
+    h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Services table' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['service', 'state', '', 'what it does'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, rows.map((r) => h('tr', {},
+        h('td', { class: 'mono' }, r.name),
+        h('td', {}, h('span', { class: 'pill ' + r.tone }, r.word)),
+        h('td', { class: r.exitTone || 'faint' }, r.detail),
+        h('td', { class: 'muted' }, r.what)))))))
+}
+
+// Each repo cambium reads: whether its last read worked and the GraphQL budget left.
 function repos(d, now) {
   const rows = repoRows(d, now).map((r) => {
     const b = r.budget
-    const watch = r.watch.length ? h('ul', { class: 'watch' }, r.watch.map((w) =>
-      h('li', {}, h('span', { class: 'pill ' + w.tone, title: w.title }, { green: 'passing', red: 'failing' }[w.word] || w.word), ' ',
-        w.url ? link(w.url, w.name) : h('span', {}, w.name),
-        w.issue ? [' · ', link(w.issue.url, w.issue.text)] : null,
-        w.checked ? h('span', { class: 'faint' }, w.checked) : null,
-        w.error ? h('span', { class: 'warn', title: w.error }, ' · ' + w.error) : null))) : h('span', { class: 'faint' }, 'none')
     return h('tr', {}, h('td', {}, link(r.url, r.slug)), h('td', {}, h('span', { class: 'pill ' + r.read.tone, title: r.read.title }, r.read.word)),
-      h('td', {}, h('span', { class: b.faint ? 'faint' : null, title: b.title }, b.text, b.reset ? h('span', { class: 'faint' }, b.reset) : null)), h('td', {}, watch))
+      h('td', {}, h('span', { class: b.faint ? 'faint' : null, title: b.title }, b.text, b.reset ? h('span', { class: 'faint' }, b.reset) : null)))
   })
   if (!rows.length) return section('Repositories', 0, h('div', { class: 'empty' }, 'cambium lists no repositories'))
   return section('Repositories', rows.length, h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Repositories table' }, h('table', {},
-    h('thead', {}, h('tr', {}, ['repo', 'last read', 'GraphQL budget', 'watched workflows'].map((t) => h('th', {}, t)))),
+    h('thead', {}, h('tr', {}, ['repo', 'last read', 'GraphQL budget'].map((t) => h('th', {}, t)))),
     h('tbody', {}, rows))))
+}
+
+// What cambium watches between ticks: CI workflows and merge-stalled PRs.
+function watches(d, now) {
+  const rows = watchRows(d, now)
+  if (!rows.length) return section('Watches', 0, h('div', { class: 'empty' }, 'cambium watches no workflows and no PR is stalled'))
+  return section('Watches', rows.length, h('div', { class: 'scroll', tabindex: 0, 'aria-label': 'Watches table' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['state', 'what', 'repo', 'kind', ''].map((t) => h('th', {}, t)))),
+    h('tbody', {}, rows.map((w) => h('tr', {},
+      h('td', {}, h('span', { class: 'pill ' + w.tone, title: w.title }, w.word)),
+      h('td', {}, w.url ? link(w.url, w.name) : w.name, w.issue ? [' · ', link(w.issue.url, w.issue.text)] : null),
+      h('td', { class: 'muted' }, w.repo),
+      h('td', { class: 'muted' }, w.kind),
+      h('td', { class: w.error ? 'warn' : 'faint', title: w.error || null }, w.error || w.detail)))))))
 }
 
 function item(i, multi, now) {
@@ -861,7 +821,6 @@ function inboxSplit(gh, multi, now) {
   // Grouped by what answering takes (inbox.mjs inboxGroups); the sort holds within each group.
   let viewed = viewOf(all, { sort: ibSort === 'board' ? 'newest' : ibSort, tags: ibTags })
   if (ibSort === 'board') viewed = boardOrder(viewed)
-  if (tlWin && tlAsked) viewed = viewed.filter((it) => tlAsked.has(it.key))
   const groups = inboxGroups(viewed)
   const shown = groups.flatMap((g) => g.items)
   ibShown = shown
@@ -922,10 +881,6 @@ function inboxSplit(gh, multi, now) {
       d.data && [ago(d.data.createdAt, now), d.data.status && ago(d.data.status.updatedAt, now), d.data.comments.map((c) => ago(c.createdAt, now))]]])
   const old = $('ib-pane')
   const pane = sel || gone ? (old && old.dataset.sig === sig ? null : issuePane(sel, gone, d, multi, now, sig)) : h('section', { class: 'ib-pane calm', id: 'ib-pane' }, ring('wm'), h('p', { class: 'muted' }, 'Pick an item to read it here.'))
-  if (tlWin && tlAsked) side.querySelector('.ib-tools')?.after(h('div', { class: 'ib-active' },
-    h('button', { type: 'button', class: 'chip', 'data-tlclear': '', 'data-fk': 'tlclear', 'aria-label': 'Stop filtering by the timeline window' },
-      'Asked you ' + tlWinText(), h('span', { class: 'x', 'aria-hidden': 'true' })),
-    h('span', { class: 'ib-count' }, shown.length + ' of ' + all.length)))
   return { ib: h('div', { class: 'ib' + (ibOpen ? ' open' : ''), id: 'ib' }, side, pane), side, pane }
 }
 
@@ -1326,7 +1281,7 @@ function workers(d, ageMs) {
 
 function events(d) {
   const list = eventRows(d)
-  return section('Recent events', d.events.length, list.length ? h('div', { class: 'events mono', tabindex: 0, 'aria-label': 'Recent events' }, list.map((e) =>
+  return section('Events', d.events.length, list.length ? h('div', { class: 'events mono', tabindex: 0, 'aria-label': 'Events, newest first' }, list.map((e) =>
     h('div', {}, h('span', { class: 'faint', title: e.at }, e.time),
       h('span', { class: e.tone }, e.level),
       h('span', {}, e.where ? h('span', { class: 'faint' }, e.where) : null, e.msg)))) : h('div', { class: 'empty' }, 'no events recorded yet'))
@@ -1941,240 +1896,6 @@ new ResizeObserver(() => {
   })
 }).observe($('main'))
 
-// Live tab. Every graph holding or moving work, drawn whole at once (liveModel says what is where). A node a worker
-// is on now is lit and carries the issue numbers; issues resting at a node are a count; edges warm with the last
-// half hour's moves and cool as it passes; moves traced between polls run along them as they land. The drawings
-// are kept across polls, so the lit node's breath never restarts. A node opens in the Graphs tab, its card pinned.
-const LV_RECENT_MS = 30 * 60000
-const LV_MIN = 0.62 // never drawn smaller than this: past it the names stop being readable, so the panel pans
-const LV_FLAGS = 3
-const lvViews = new Map()
-let lvRaf = 0
-const isoOf = (ms) => new Date(ms).toISOString()
-const issueHref = (key) => {
-  const id = traceIdx[key]
-  if (id) return { href: '#traces/' + id }
-  const [repo, n] = key.split('#')
-  return { href: 'https://github.com/' + repo + '/issues/' + n, target: '_blank', rel: 'noopener' }
-}
-
-function lvLayout(g) {
-  const main = $('main'), avail = Math.max(240, (main ? main.clientWidth : innerWidth) - 32 - 34)
-  const lr = layoutGraph(g, { dir: 'LR' })
-  if (lr.width <= avail) return lr
-  const td = layoutGraph(g, { dir: 'TD' })
-  return Math.min(1, avail / td.width) > Math.min(1, avail / lr.width) * 1.15 ? td : lr
-}
-
-function lvHead(g, lg, now) {
-  const when = liveWhen(lg, now)
-  return h('div', { class: 'lv-top' }, h('div', { class: 'lv-head' },
-    h('h2', { class: 'lv-title', id: 'lv-t-' + g.name }, g.name),
-    h('span', { class: 'lv-figs' },
-      lg.liveN ? h('span', { class: 'lv-on' }, h('i', { class: 'lv-beat', 'aria-hidden': 'true' }), h('b', {}, lg.liveN), ' being worked') : null,
-      lg.restingN ? h('span', {}, h('b', {}, lg.restingN), ' resting') : null,
-      h('span', { class: 'faint', title: lg.lastAt ? 'Last move ' + isoOf(lg.lastAt) : null }, when)),
-    h('a', { class: 'lv-open', href: '#graphs/' + encodeURIComponent(g.name), 'data-fk': 'lv-open:' + g.name, title: 'Open ' + g.name + ' in the Graphs tab: what each node does, and the day replayed' }, 'Details')),
-    g.about ? h('p', { class: 'lv-about', title: g.about }, g.about) : null)
-}
-
-function lvFlags(x, live) {
-  const shown = live.slice(0, live.length > LV_FLAGS ? LV_FLAGS - 1 : LV_FLAGS)
-  const more = live.length - shown.length
-  const W = (t) => Math.round(t.length * 6.4 + 12)
-  const items = shown.map((w) => ['#' + w.key.split('#')[1], w]).concat(more ? [['+' + more, null]] : [])
-  const total = items.reduce((n, [t]) => n + W(t), 0) + (items.length - 1) * 4
-  const n = x.n
-  let x0 = n.cx - total / 2
-  const y = n.y - 21
-  const g = sv('g', { class: 'lv-flags' })
-  for (const [t, w] of items) {
-    const kids = [sv('rect', { x: x0, y, width: W(t), height: 16, rx: 8 }), sv('text', { x: x0 + W(t) / 2, y: y + 11.5, 'text-anchor': 'middle' }, t)]
-    if (w) {
-      const tip = liveFlagTip(w, gxIssues.get(w.key), Date.now())
-      g.append(sv('a', { class: 'lv-flag', ...issueHref(w.key), 'aria-label': tip + (traceIdx[w.key] ? '. Open its trace' : '. Open on GitHub'), 'data-fk': 'lv-flag:' + w.key }, sv('title', {}, tip), kids))
-    } else g.append(sv('g', { class: 'lv-flag more' }, sv('title', {}, more + ' more: ' + live.slice(shown.length).map((w) => w.key).join(', ')), kids))
-    x0 += W(t) + 4
-  }
-  return g
-}
-
-// Who is where and what moved, patched into a kept drawing on every poll.
-function lvOverlay(v, lg, now) {
-  for (const [id, p] of v.paths) {
-    const t = lg.edges[id], heat = t ? Math.max(0, 1 - (now - t) / LV_RECENT_MS) : 0
-    p.classList.toggle('warm', heat > 0)
-    p.style.setProperty('--heat', heat.toFixed(3))
-    p.style.setProperty('--sw', (1.25 + 1.75 * heat).toFixed(2))
-  }
-  v.flagsG.replaceChildren()
-  for (const [id, x] of v.nodes) {
-    if (x.n.kind === 'start') continue
-    const live = lg.live[id] || [], rest = lg.resting[id] || [], t = lg.nodes[id]
-    const heat = t ? Math.max(0, 1 - (now - t) / LV_RECENT_MS) : 0
-    x.el.classList.toggle('live', live.length > 0)
-    x.el.classList.toggle('warm', heat > 0 && !live.length)
-    x.el.classList.toggle('still', !live.length && !rest.length && !heat)
-    x.el.style.setProperty('--heat', heat.toFixed(3))
-    const old = x.el.querySelector('.g-badge')
-    if (rest.length) {
-      const r = rest.length > 99 ? 12 : rest.length > 9 ? 10.5 : 9, cx = x.n.x + x.n.w - 4, cy = x.n.y + 4, human = x.n.meta && x.n.meta.startsWith('q:human')
-      const badge = sv('g', { class: 'g-badge' + (human ? ' human' : ''), 'aria-hidden': 'true' }, sv('circle', { cx, cy, r }), sv('text', { x: cx, y: cy + 3.6, 'text-anchor': 'middle' }, rest.length))
-      if (old) old.replaceWith(badge)
-      else x.el.append(badge)
-    } else if (old) old.remove()
-    if (live.length) v.flagsG.append(lvFlags(x, live))
-    const label = liveNodeLabel(x.n.name, live, rest, t, now)
-    x.el.setAttribute('aria-label', label + '. Open in the Graphs tab')
-    let title = x.el.querySelector(':scope > title')
-    if (!title) { title = sv('title', {}); x.el.prepend(title) }
-    title.textContent = label + '\\nClick for details in the Graphs tab'
-  }
-}
-
-function lvPulse(v, id, err) {
-  const p = v.paths.get(id)
-  const to = id.slice(id.indexOf('>') + 1)
-  const blip = () => {
-    const x = to && v.nodes.get(to)
-    if (!x || !x.ring.animate) return
-    const c = err ? 'var(--err)' : 'var(--flow-3)'
-    x.ring.animate([{ opacity: 0.9, transform: 'scale(1)', stroke: c }, { opacity: 0, transform: reducedMotion.matches ? 'scale(1)' : 'scale(1.18)', stroke: c }],
-      { duration: 700, easing: 'cubic-bezier(.16,1,.3,1)' })
-  }
-  if (!p) return blip()
-  if (reducedMotion.matches || v.pulses.length >= GX_MAX_PULSES) { gxFlash(p); return blip() }
-  const len = p.getTotalLength(), p0 = p.getPointAtLength(0)
-  const cls = err ? ' err' : ' live'
-  const tail = sv('path', { d: p.getAttribute('d'), class: 'g-pulse' + cls, 'stroke-dasharray': GX_TAIL + ' ' + (len + GX_TAIL * 2), 'stroke-dashoffset': GX_TAIL })
-  const head = sv('circle', { r: 4, class: 'g-head' + cls, cx: p0.x.toFixed(1), cy: p0.y.toFixed(1) })
-  v.pulsesG.append(tail, head)
-  v.pulses.push({ p, len, tail, head, to, err, blip, start: performance.now(), dur: Math.max(420, Math.min(1800, len / GX_SPEED)) })
-  if (!lvRaf) lvRaf = requestAnimationFrame(lvFrame)
-}
-function lvFrame(ts) {
-  lvRaf = 0
-  let any = false
-  for (const v of lvViews.values()) {
-    if (!v.svg.isConnected) { for (const u of v.pulses) { u.tail.remove(); u.head.remove() } v.pulses = []; continue }
-    v.pulses = v.pulses.filter((u) => {
-      const t = Math.min(1, (ts - u.start) / u.dur), at = easeInOut(t) * u.len
-      u.tail.setAttribute('stroke-dashoffset', (GX_TAIL - at).toFixed(1))
-      const pt = u.p.getPointAtLength(at)
-      u.head.setAttribute('cx', pt.x.toFixed(1))
-      u.head.setAttribute('cy', pt.y.toFixed(1))
-      if (t < 1) return true
-      u.tail.remove()
-      u.head.remove()
-      u.blip()
-      if (u.to && onlyEnds(v.g, u.to)) lvPulse(v, edgeId(u.to, null), u.err)
-      return false
-    })
-    if (v.pulses.length) any = true
-  }
-  if (any) lvRaf = requestAnimationFrame(lvFrame)
-}
-// Moves traced since the last poll run now, as they land.
-function lvIngest(v, gf) {
-  const moves = (gf && gf.moves) || [], latest = moves.length ? moves[moves.length - 1].at : 0
-  if (v.seen == null) { v.seen = latest; return }
-  if (!document.hidden) for (const m of moves) if (m.at > v.seen) lvPulse(v, edgeId(m.from, m.to), m.error)
-  v.seen = Math.max(v.seen, latest)
-}
-
-function lvPanel(g, lg, flow, now) {
-  const sig = JSON.stringify(g)
-  let v = lvViews.get(g.name)
-  const layout = lvLayout(g)
-  if (!v || v.sig !== sig || layout.dir !== v.layout.dir) {
-    const built = gxBuild(g, layout, 'lv-' + g.name.replace(/[^a-z0-9_-]/gi, '_'))
-    const flagsG = sv('g', { class: 'lv-flag-layer' })
-    built.svg.insertBefore(flagsG, built.pulsesG)
-    built.svg.removeAttribute('id')
-    built.svg.setAttribute('aria-labelledby', 'lv-t-' + g.name)
-    built.svg.removeAttribute('aria-label')
-    built.svg.style.minWidth = Math.round(layout.vb.w * LV_MIN) + 'px'
-    for (const x of built.nodes.values()) x.el.removeAttribute('aria-expanded')
-    const el = h('section', { class: 'lv-graph', 'data-lv': g.name, style: 'flex-basis:' + (layout.vb.w + 34) + 'px', 'aria-labelledby': 'lv-t-' + g.name },
-      lvHead(g, lg, now), h('div', { class: 'lv-canvas' }, built.svg))
-    if (v) for (const u of v.pulses) { u.tail.remove(); u.head.remove() }
-    v = { g, sig, layout, ...built, flagsG, el, pulses: [], seen: v ? v.seen : null }
-    lvViews.set(g.name, v)
-  } else {
-    v.el.querySelector(':scope > .lv-top').replaceWith(lvHead(g, lg, now))
-  }
-  v.el.classList.toggle('on', lg.liveN > 0)
-  lvOverlay(v, lg, now)
-  lvIngest(v, flow && flow.graphs[g.name])
-  return v.el
-}
-
-function lvBand(m, flow, d) {
-  const n = m.graphs.length
-  const now = h('p', { class: 'lv-now' },
-    h('span', {}, h('b', {}, m.liveN), m.liveN === 1 ? ' issue being worked' : ' issues being worked'),
-    h('span', {}, h('b', {}, m.restingN), ' resting'),
-    h('span', {}, 'across ', h('b', {}, n), n === 1 ? ' graph' : ' graphs'),
-    flow ? h('span', {}, h('b', {}, m.hourN), m.hourN === 1 ? ' move in the last hour' : ' moves in the last hour') : null)
-  const legend = h('div', { class: 'gx-legend lv-legend', 'aria-hidden': 'true' },
-    h('span', {}, sv('svg', { width: 18, height: 14, viewBox: '0 0 18 14' }, sv('path', { d: 'M3 2.5h12a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z', class: 'lg-live' })), 'worker on it now'),
-    h('span', {}, sv('svg', { width: 16, height: 14, viewBox: '0 0 16 14' }, sv('circle', { cx: 8, cy: 7, r: 6, class: 'lg-rest' })), 'resting here'),
-    h('span', {}, sv('svg', { width: 22, height: 14, viewBox: '0 0 22 14' }, sv('path', { d: 'M1 7h20', class: 'lg-warm' })), 'moved in the last 30 min'),
-    h('span', {}, sv('svg', { width: 22, height: 14, viewBox: '0 0 22 14' }, sv('path', { d: 'M1 7h14', class: 'lg-pulse' }), sv('circle', { cx: 17, cy: 7, r: 3.2, class: 'lg-head' })), 'a move as it lands'))
-  const notes = []
-  if (d.engine === 'legacy') notes.push(h('p', {}, h('b', {}, 'cambium runs the legacy engine: '), 'these graphs describe its code, but no issue moves through them. Set ', h('code', {}, '"engine": "graph"'), " in cambium's config to run them."))
-  if (!flow) notes.push(h('p', {}, (last && last.traces && last.traces.message ? last.traces.message + '. ' : 'Tracing is off. ') + 'Only issues a worker is on are placed; where the rest wait, and how work moves, come from the traces.'))
-  if (m.unplaced.length) notes.push(h('p', {}, 'A worker is on ', m.unplaced.map((k, i) => [i ? ', ' : '', h('a', issueHref(k), k)]), ' but no graph could place it: its phase names no graph and it has no traced step yet.'))
-  return h('div', { class: 'lv-band' }, now, legend, notes.length ? h('div', { class: 'lv-notes' }, notes) : null)
-}
-
-function liveTab(s, now) {
-  const d = s.heartbeat.data
-  if (!d) return [calmBox('The live map appears once cambium writes a readable heartbeat.', 'See the message above.')]
-  if (!d.graphs) return [calmBox("This cambium doesn't publish its graphs.", 'Newer versions of @oakgreencc/cambium list every graph in the heartbeat; upgrade it and restart the daemon.')]
-  const flow = traceFlow(s)
-  gxIssues = loopIssues(s.github)
-  const m = liveModel(d.graphs, flow, d.workers || [], new Set(gxIssues.keys()), now, { recentMs: LV_RECENT_MS })
-  const panels = m.graphs.map((lg) => lvPanel(d.graphs.find((g) => g.name === lg.name), lg, flow, now))
-  for (const name of [...lvViews.keys()]) if (!m.graphs.some((x) => x.name === name)) lvViews.delete(name)
-  const quiet = m.quiet.length ? h('p', { class: 'lv-quiet' }, h('span', { class: 'muted' }, 'Quiet now'),
-    m.quiet.map((q) => h('a', { href: '#graphs/' + encodeURIComponent(q), class: 'mono', 'data-fk': 'lv-quiet:' + q }, q)),
-    h('span', { class: 'faint' }, flow ? 'nothing resting in them, no move in the last hour' : 'no worker on them')) : h('p', { class: 'lv-quiet', hidden: '' })
-  const el = $('lv') || h('div', { class: 'lv', id: 'lv' }, h('div', { class: 'lv-band' }), h('div', { class: 'lv-grid' }), h('p', { class: 'lv-quiet', hidden: '' }))
-  el.querySelector(':scope > .lv-band').replaceWith(lvBand(m, flow, d))
-  const grid = el.querySelector(':scope > .lv-grid'), cur = [...grid.children]
-  const body = panels.length ? panels : [calmBox('Nothing is moving.', 'No worker is running and no issue in the loop has a traced step. Work shows here the moment cambium picks some up.')]
-  // Reordering moves nodes, which restarts their breath: only when the order really changed.
-  if (cur.length !== body.length || cur.some((c, i) => c !== body[i])) grid.replaceChildren(...body)
-  el.querySelector(':scope > .lv-quiet').replaceWith(quiet)
-  return [el]
-}
-
-function lvJump(graph, node) {
-  gxSel = graph
-  store.set('graphs.sel', graph)
-  gxPin = node && node !== '\\u0000start' ? node : null
-  gxHover = gxPin
-  go('graphs')
-  if (gxPin) requestAnimationFrame(() => {
-    gxShowTip(gxPin)
-    document.querySelector('#gx-svg [data-node="' + CSS.escape(gxPin) + '"]')?.focus({ preventScroll: true })
-  })
-}
-document.addEventListener('keydown', (e) => {
-  if (tab !== 'live' || e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return
-  const n = e.target.closest && e.target.closest('.lv .g-node')
-  if (n) { e.preventDefault(); lvJump(n.closest('[data-lv]').dataset.lv, n.dataset.node) }
-})
-let lvResize = 0
-new ResizeObserver(() => {
-  if (tab !== 'live' || lvResize || !last) return
-  lvResize = requestAnimationFrame(() => {
-    lvResize = 0
-    if ([...lvViews.values()].some((v) => v.svg.isConnected && lvLayout(v.g).dir !== v.layout.dir)) render(last)
-  })
-}).observe($('main'))
-
 // ---- Census: one count of the loop that every part of the page agrees on (census.mjs, computed by the server). ----
 const censusOf = (s, now) => s.census || census(s, now)
 function censusBand(s, now) {
@@ -2203,13 +1924,12 @@ function truthStrip(s, now) {
     c.github.lastError ? ' — ' + String(c.github.lastError).slice(0, 160) : '', '. Counts below may be out of date.'))
   if (c.tracing && !c.tracing.on) out.push(h('div', { class: 'info' }, h('b', {}, 'Tracing is off: '),
     c.tracing.lastSpanAt ? 'cambium has sent no spans since ' + ago(c.tracing.lastSpanAt, now) + '.' : 'cambium has sent no spans.',
-    ' Live, Graphs and Traces only show what was traced. Set OTEL_EXPORTER_OTLP_ENDPOINT for cambium to turn it on.'))
+    ' Graphs and Traces only show what was traced. Set OTEL_EXPORTER_OTLP_ENDPOINT for cambium to turn it on.'))
   return out
 }
 
-// ---- Timeline: canopy's own record of the last day (/api/history), one lane per kind of event. ----
-let hist = null, histAt = 0, tlWin = null, tlAsked = null, tlDrag = null
-let tlClosed = store.get('timeline.closed', false) === true
+// ---- History: canopy's own record of the last day (/api/history), for Status's bars and merges and Debug's badge. ----
+let hist = null, histAt = 0
 const TL_HOURS = 24
 async function loadHistory(force) {
   if (!force && Date.now() - histAt < 30000) return
@@ -2218,66 +1938,11 @@ async function loadHistory(force) {
     const r = await fetch('/api/history?hours=' + TL_HOURS, { cache: 'no-store' })
     if (r.ok) hist = await r.json()
   } catch {}
-  drawTimeline()
   // Status draws its history bars and merges from it: redraw once it lands.
   if (last && tab === 'status') render(last)
 }
 const tlRange = () => { const to = Date.now(); return [to - TL_HOURS * 36e5, to] }
-const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-const tlWinText = () => (tlWin ? hhmm(tlWin[0]) + '–' + hhmm(tlWin[1]) : '')
-function setWindow(win) {
-  tlWin = win
-  tlAsked = null
-  if (win && hist) tlAsked = new Set((hist.asked || []).filter((a) => { const t = Date.parse(a.at); return t >= win[0] && t <= win[1] }).map((a) => a.key))
-  drawTimeline()
-  if (last) render(last)
-}
-function drawTimeline() {
-  const el = $('tl')
-  if (!el) return
-  const [from, to] = tlRange()
-  const m = timelineModel(hist, from, to)
-  const pct = (f) => (f * 100).toFixed(3) + '%'
-  const lane = (L) => {
-    const kids = []
-    if (m.recordedFrom > 0 && L.sampled) kids.push(h('span', { class: 'unrec', style: 'width:' + pct(m.recordedFrom), title: 'Before canopy started recording' }))
-    for (const t of L.ticks || []) kids.push(h('i', { class: 'tick' + (t.ok ? '' : ' bad'), style: 'left:' + pct(t.x) }))
-    for (const sp of L.spans || []) kids.push(h('i', { class: L.id === 'github' ? 'gh' : 'span' + (sp.live ? ' live' : ''), style: 'left:' + pct(sp.x) + ';width:' + pct(sp.w), title: sp.title || (L.id === 'github' ? 'GitHub reads failing' : '') }))
-    for (const k of L.marks || []) kids.push(h('i', { class: 'mk ' + (L.id === 'errors' ? k.level : L.id), style: 'left:' + pct(k.x), title: k.title }))
-    return h('div', { class: 'lane' }, h('span', {}, L.label), h('div', { class: 'track' }, kids))
-  }
-  const n = m.counts, partial = m.recordedFrom > 0, since = hist && hist.recordingSince ? ' since ' + hhmm(Date.parse(hist.recordingSince)) : ''
-  // Counts canopy samples itself only cover the time it has been recording: say so rather than claim a day of zeros.
-  const sampled = (v, what) => h('span', { title: partial ? 'canopy has only recorded' + since + '; earlier ' + what + ' are not known' : '' }, h('span', { class: 'n' }, v), ' ' + what + (partial ? since : ''))
-  const head = h('div', { class: 'tl-h' }, h('b', {}, 'Last ' + TL_HOURS + ' hours'),
-    hist ? [h('span', {}, h('span', { class: 'n' }, n.merged), ' merged'), sampled(n.workers, 'worker runs'),
-      sampled(n.asked, 'new asks for you'), h('span', {}, h('span', { class: 'n' + (n.errors ? ' err' : '') }, n.errors), ' errors'),
-      n.failedTicks ? h('span', {}, h('span', { class: 'n err' }, n.failedTicks), ' failed ticks') : null,
-      null]
-      : h('span', { class: 'faint' }, 'Reading canopy’s history…'),
-    h('span', { class: 'tl-sp' }, tlWin ? [h('span', {}, 'window ' + tlWinText() + ' · '), h('button', { type: 'button', class: 'linkish', 'data-tlclear': '' }, 'clear')] : h('span', { class: 'faint' }, 'drag across to set a window'),
-      ' · ', h('button', { type: 'button', class: 'linkish', 'data-tltoggle': '', 'aria-expanded': String(!tlClosed) }, tlClosed ? 'show' : 'hide')))
-  const win = tlWin ? h('div', { class: 'tl-win', style: 'left:calc(96px + (100% - 96px) * ' + ((tlWin[0] - from) / (to - from)).toFixed(4) + ');width:calc((100% - 96px) * ' + ((tlWin[1] - tlWin[0]) / (to - from)).toFixed(4) + ')' }) : null
-  el.className = 'tl' + (tlClosed ? ' closed' : '')
-  el.replaceChildren(head, h('div', { class: 'tl-body' }, m.lanes.map(lane), win, h('div', { class: 'tl-hit', id: 'tl-hit', role: 'presentation' })),
-    h('div', { class: 'axis', 'aria-hidden': 'true' }, axisTicks(from, to, 3).map((t) => h('span', { style: 'left:' + pct(t.x) }, t.text))))
-}
-const tlAt = (e) => { const r = $('tl-hit').getBoundingClientRect(), [from, to] = tlRange(); return from + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (to - from) }
-$('tl').addEventListener('pointerdown', (e) => { if (e.target.id !== 'tl-hit') return; e.preventDefault(); e.target.setPointerCapture(e.pointerId); tlDrag = tlAt(e) })
-$('tl').addEventListener('pointermove', (e) => { if (tlDrag == null) return; const t = tlAt(e); if (Math.abs(t - tlDrag) > 6e4) { tlWin = [Math.min(t, tlDrag), Math.max(t, tlDrag)]; drawTimeline() } })
-$('tl').addEventListener('pointerup', (e) => {
-  if (tlDrag == null) return
-  const t = tlAt(e), a = tlDrag
-  tlDrag = null
-  // A click without a drag picks the hour around it.
-  setWindow(Math.abs(t - a) > 6e4 ? [Math.min(t, a), Math.max(t, a)] : [t - 18e5, t + 18e5])
-})
-$('tl').addEventListener('click', (e) => {
-  if (e.target.closest('[data-tlclear]')) return setWindow(null)
-  if (e.target.closest('[data-tltoggle]')) { tlClosed = !tlClosed; store.set('timeline.closed', tlClosed); drawTimeline() }
-})
 
-// ---- Status: the loop as a wall display — the verdict, the stages, what shipped, CI, backlog age and spend. ----
 function statusTab(s, now) {
   const c = censusOf(s, now), gh = s.github
   const samples = (hist && hist.samples) || []
@@ -2318,18 +1983,17 @@ function statusTab(s, now) {
     h('div', { class: 'agebar', role: 'img', 'aria-label': age.parts.map((p) => p.label + ' ' + p.n).join(', ') }, age.parts.map((p, i) => p.n ? h('i', { style: 'flex:' + p.n + ';background:' + AC[i], title: p.label + ': ' + p.n }) : null)),
     h('div', { class: 'key' }, age.parts.map((p, i) => h('span', {}, h('i', { style: '--c:' + AC[i] }), p.label, h('b', {}, p.n)))),
     h('p', { class: 'st-note' }, 'By when each open issue was opened: awaiting triage, parked, ready, working and needs you. Merged work is not backlog.'))
-  const d = s.heartbeat.data, rows = d ? repoRows(d, now) : []
-  const watches = rows.flatMap((r) => r.watch.map((w) => ({ r, w })))
-  const WORD = { green: 'passing', red: 'failing', unknown: 'unknown' }
+  const d = s.heartbeat.data
+  const watches = d ? watchRows(d, now).filter((w) => w.kind === 'workflow') : []
   const ci = h('section', { class: 'st-sec' }, h('h2', {}, 'CI', h('span', { class: 'n' }, watches.length ? watches.length + ' watched workflows' : 'none watched')), watches.length
-    ? watches.map(({ r, w }) => h('div', { class: 'ci-row' }, h('span', {}, r.slug + ' · ', w.url ? link(w.url, w.name) : w.name, w.checked ? h('span', { class: 'faint' }, w.checked) : null), h('span', { class: 'pill ' + w.tone, title: w.title }, WORD[w.word] || w.word)))
+    ? watches.map((w) => h('div', { class: 'ci-row' }, h('span', {}, w.repo + ' · ', w.url ? link(w.url, w.name) : w.name, h('span', { class: 'faint' }, ' · ' + w.detail)), h('span', { class: 'pill ' + w.tone, title: w.title }, w.word)))
     : h('p', { class: 'st-note' }, 'cambium watches no workflows; set watch in its config to see CI here.'))
   const spend = h('section', { class: 'st-sec' }, costFig(s.cost))
   return [flow, h('div', { class: 'st-grid' }, merged, ci, backlog, spend), ...queues(s, now).slice(1)]
 }
 
-const TABS = ['inbox', 'status', 'health', 'live', 'graphs', 'traces', 'intake']
-const DEBUG = ['health', 'live', 'graphs', 'traces', 'intake']
+const TABS = ['inbox', 'status', 'health', 'live', 'events', 'graphs', 'traces', 'intake']
+const DEBUG = ['health', 'live', 'events', 'graphs', 'traces', 'intake']
 const viewOfTab = (t) => (t === 'inbox' || t === 'status' ? t : 'debug')
 // #inbox/<owner>/<name>/<n> selects an inbox item; #traces/<id> opens a trace; #graphs/<name> picks a graph.
 // #queue (the old Queue tab) opens Status.
@@ -2409,11 +2073,12 @@ function tabs(s, now) {
 }
 let subnavBadges = null
 function subnav() {
-  const m = subnavBadges, LABEL = { health: 'Health', live: 'Live', graphs: 'Graphs', traces: 'Traces', intake: 'Intake' }
+  const m = subnavBadges, LABEL = { health: 'Health', live: 'Live', events: 'Events', graphs: 'Graphs', traces: 'Traces', intake: 'Intake' }
   const badge = (t) => {
     if (!m) return null
     if (t === 'health') return h('span', { class: 'dot ' + m.health[0], title: m.health[1] })
-    if (t === 'live') return h('span', { class: 'count' }, m.live.n)
+    if (t === 'live') return h('span', { class: 'count', title: m.live.why }, m.live.n)
+    if (t === 'events') return h('span', { class: 'count' + (m.events.attn ? ' attn' : ''), title: m.events.why }, m.events.n)
     // The count is cambium's runs only when cambium is tracing; other services' traces would read as loop activity.
     if (t === 'traces') return last && censusOf(last, Date.now()).tracing && !censusOf(last, Date.now()).tracing.on
       ? h('span', { class: 'count', title: 'cambium is not tracing; ' + m.traces.why + ' from other services' }, 'off')
@@ -2464,12 +2129,7 @@ $('main').addEventListener('click', async (e) => {
   if (tb) { store.set('debug.tab', tb.dataset.tab); return go(tb.dataset.tab, true) }
   const ab = e.target.closest('[data-act]')
   if (ab) { e.stopPropagation(); return runAct(ab.dataset.act, ab.dataset.actKey) }
-  if (e.target.closest('[data-tlclear]')) return setWindow(null)
   if (e.target.closest('.row a')) return
-  if (tab === 'live') {
-    const n = e.target.closest('.lv .g-node')
-    if (n) return lvJump(n.closest('[data-lv]').dataset.lv, n.dataset.node)
-  }
   const gb = e.target.closest('[data-graph],[data-gx-drawer],[data-gx-close],[data-gx-play],#gx-tl,.g-node')
   if (gb) {
     if (gb.dataset.graph) return gxPick(gb.dataset.graph)
@@ -2627,14 +2287,13 @@ function render(s) {
   if (view === 'debug') body.push(subnav())
   if (tab === 'inbox') for (const x of inbox(s, now)) if (x instanceof Node) body.push(x); else body.push((split = x).ib)
   if (tab === 'status') body.push(...statusTab(s, now))
-  if (tab === 'live') body.push(...liveTab(s, now))
   if (tab === 'graphs') body.push(...graphsTab(s))
   if (tab === 'traces') body.push(tracesTab(now))
   if (tab === 'intake') body.push(...intakeTab(s, now))
-  if (tab === 'health') {
-    if (d) body.push(summary(d), repos(d, now), h('div', { class: 'detail' }, workers(d, s.heartbeat.ageMs), events(d)))
-    else body.push(section('Health', null, h('div', { class: 'empty' }, 'Ticks, workers and events appear once cambium writes a readable heartbeat; see the message above.')))
-  }
+  const noHb = (what) => section(what, null, h('div', { class: 'empty' }, 'This appears once cambium writes a readable heartbeat; see the message above.'))
+  if (tab === 'health') body.push(...(d ? [lastTick(d, now), services(s), repos(d, now)] : [services(s), noHb('Last tick')]))
+  if (tab === 'live') body.push(...(d ? [workers(d, s.heartbeat.ageMs), watches(d, now)] : [noHb('Workers')]))
+  if (tab === 'events') body.push(d ? events(d) : noHb('Events'))
   tabs(s, now)
   for (let i = body.length - 1; i >= 0; i--) if (!body[i]) body.splice(i, 1)
   const focused = document.activeElement, href = focused && focused.getAttribute && focused.getAttribute('href')
@@ -2652,9 +2311,9 @@ function render(s) {
     ib.querySelector(':scope > .ib-side').replaceWith(split.side)
     for (const c of [...$('main').children]) if (c !== ib) c.remove()
     ib.before(...body.filter((x) => x !== split.ib))
-  } else if (($('gx') && body.includes($('gx'))) || ($('lv') && body.includes($('lv')))) {
-    // The graph drawing is kept (graphsTab or liveTab patched it): swap what sits around it, leave it in place.
-    const gxEl = body.includes($('gx')) ? $('gx') : $('lv')
+  } else if ($('gx') && body.includes($('gx'))) {
+    // The graph drawing is kept (graphsTab patched it): swap what sits around it, leave it in place.
+    const gxEl = $('gx')
     for (const c of [...$('main').children]) if (c !== gxEl) c.remove()
     gxEl.before(...body.filter((x) => x !== gxEl))
   } else if (tab === 'traces' && traceSel && traceSig() === lastTraceSig && $('main').querySelector('.trace-head') && !$('down')) {
@@ -2731,7 +2390,6 @@ async function poll() {
   pollTimer = setTimeout(poll, pollMs)
 }
 addEventListener('focus', () => pollSoon(0))
-drawTimeline()
 poll()
 `
 
@@ -2757,7 +2415,6 @@ export const PAGE = `<!doctype html>
 <div id="app">
 <div id="top"><div id="census"><div class="census"><div class="verdict"><strong>Reading cambium and GitHub…</strong><span>The first read of each repo's queues can take a few seconds.</span></div></div></div></div>
 <div id="truth" class="truth" aria-live="polite"></div>
-<div id="tl" class="tl" aria-label="The last 24 hours"></div>
 <main id="main" aria-live="off"><section class="calm"><span class="wm" aria-hidden="true">${RING}</span><p><b>Reading cambium and GitHub…</b></p></section></main>
 </div>
 <script>${JS}</script>

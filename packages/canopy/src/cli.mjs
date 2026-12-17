@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util'
 import { resolveSettings } from './config.mjs'
 import { logPath, plist, plistPath } from './launchd.mjs'
 import { graftWriter, resolveLogin } from './actions.mjs'
+import { oakgreenServices } from './services.mjs'
 import { historyStore } from './history.mjs'
 import { buildState, createApp, DEFAULT_DEEPLINK, DEFAULT_HOST, DEFAULT_PORT } from './server.mjs'
 import { cambiumQueues } from './snapshot.mjs'
@@ -174,6 +175,7 @@ export function main(
     deeplink: values.deeplink ?? (typeof serve.deeplink === 'string' ? serve.deeplink : DEFAULT_DEEPLINK),
     history,
     writer: writer ?? graftWriter({ bin }),
+    services: oakgreenServices(),
     login: () => resolveLogin({ configured: settings.login, answerers: settings.answerers, env }),
   }
   const server = createApp(opts)

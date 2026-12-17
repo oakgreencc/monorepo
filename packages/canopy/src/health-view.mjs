@@ -172,53 +172,59 @@ export function bannersOf(s, now) {
 }
 
 /**
- * The last tick: each step with how long it took, the failed steps' errors, and the counts.
- * @param {any} d the heartbeat's data
+ * The last tick in words: which one, when it finished, how long it took, and when the next is due; the slowest steps
+ * (a second or more), each failed step with its error, then every step for whoever wants them all.
+ * @param {any} d the heartbeat's data @param {number} now
  */
-export function summaryOf(d) {
-  const c = d.counts,
-    caps = d.caps
-  const live = d.workers.filter((/** @type {any} */ w) => w.alive && w.phase === 'task').length
+export function tickOf(d, now) {
+  const t = d.tick || {},
+    steps = d.steps || []
+  const failed = steps.filter((/** @type {any} */ st) => !st.ok)
   return {
-    steps: d.steps.map((/** @type {any} */ st) => ({
+    head: [
+      t.n != null ? 'Tick ' + t.n : 'Last tick',
+      t.finishedAt ? 'finished ' + ago(t.finishedAt, now) : 'not finished',
+      t.durationMs != null ? 'took ' + dur(t.durationMs) : null,
+      t.nextAt
+        ? 'next ' + (Date.parse(t.nextAt) > now ? until(t.nextAt, now) : 'overdue since ' + ago(t.nextAt, now))
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    verdict: failed.length
+      ? { tone: 'err', text: failed.length + ' of ' + steps.length + ' steps failed' }
+      : { tone: 'ok', text: steps.length ? 'all ' + steps.length + ' steps ok' : 'no steps reported' },
+    slow: steps
+      .filter((/** @type {any} */ st) => st.ok && st.ms >= 1000)
+      .sort((/** @type {any} */ x, /** @type {any} */ y) => y.ms - x.ms)
+      .slice(0, 3)
+      .map((/** @type {any} */ st) => st.name + ' ' + dur(st.ms)),
+    errors: failed.map((/** @type {any} */ st) => st.name + ': ' + (st.error || 'failed')),
+    steps: steps.map((/** @type {any} */ st) => ({
       name: st.name,
-      tone: st.ok ? 'ok' : 'err',
+      tone: st.ok ? '' : 'err',
       title: st.error || '',
       took: st.ms != null ? dur(st.ms) : '',
     })),
-    errors: d.steps
-      .filter((/** @type {any} */ st) => !st.ok && st.error)
-      .map((/** @type {any} */ st) => st.name + ': ' + st.error),
-    stats: [
-      ['intake', c.intake],
-      ['task', c.task],
-      ['running', c.running],
-      ['human', c.human],
-      ['promote', c.promote],
-      ['review', c.review],
-      [
-        'workers',
-        c.workers,
-        caps.task != null
-          ? '(' +
-            live +
-            ' of ' +
-            caps.task +
-            ' task slots in use' +
-            (caps.dispatch ? ', dispatch cap ' + caps.dispatch : '') +
-            ')'
-          : null,
-      ],
-    ].map(([label, v, extra]) => ({ label, v: v ?? '–', extra: extra || null })),
   }
 }
 
 /**
- * Each repo cambium reads: whether its last read worked, the GraphQL budget left, and its watched workflows.
+ * The task slots in words, for the Workers heading: "1 of 2 task slots in use, dispatch cap 1".
+ * @param {any} d the heartbeat's data
+ */
+export function slotsOf(d) {
+  const caps = d.caps || {}
+  if (caps.task == null) return null
+  const live = d.workers.filter((/** @type {any} */ w) => w.alive && w.phase === 'task').length
+  return live + ' of ' + caps.task + ' task slots in use' + (caps.dispatch ? ', dispatch cap ' + caps.dispatch : '')
+}
+
+/**
+ * Each repo cambium reads: whether its last read worked and the GraphQL budget left.
  * @param {any} d the heartbeat's data @param {number} now
  */
 export function repoRows(d, now) {
-  const WATCH = { green: ['ok', 'green'], red: ['err', 'red'], unknown: ['', 'unknown'] }
   return d.repos.map((/** @type {any} */ r) => {
     const read = r.pausedUntil
       ? { tone: 'warn', word: 'paused', title: r.error || '' }
@@ -237,20 +243,78 @@ export function repoRows(d, now) {
               faint: false,
             }
           : { text: 'not reported', reset: null, title: null, faint: true }
-    const watch = r.watch.map((/** @type {any} */ w) => {
+    return { slug: r.slug, url: 'https://github.com/' + r.slug, read, budget }
+  })
+}
+
+/**
+ * What cambium watches between ticks, one row each: every watched CI workflow (its newest run's state) and every
+ * PR stalled armed, green and blocked.
+ * @param {any} d the heartbeat's data @param {number} now
+ */
+export function watchRows(d, now) {
+  const WATCH = { green: ['ok', 'passing'], red: ['err', 'failing'], unknown: ['', 'unknown'] }
+  return d.repos.flatMap((/** @type {any} */ r) => [
+    ...(r.watch || []).map((/** @type {any} */ w) => {
       const [tone, word] = /** @type {Record<string, string[]>} */ (WATCH)[w.state] || WATCH.unknown
       return {
+        repo: r.slug,
+        kind: 'workflow',
+        name: w.workflow + (w.branch ? ' @ ' + w.branch : ''),
+        url: (w.run && w.run.url) || null,
         tone,
         word,
         title: w.run && w.run.conclusion ? 'newest run: ' + w.run.conclusion : 'no completed run read yet',
-        name: w.workflow + (w.branch ? ' @ ' + w.branch : ''),
-        url: (w.run && w.run.url) || null,
         issue: w.issue ? { url: 'https://github.com/' + r.slug + '/issues/' + w.issue, text: '#' + w.issue } : null,
-        checked: w.checkedAt ? ' · checked ' + ago(w.checkedAt, now) : null,
+        detail: w.checkedAt ? 'checked ' + ago(w.checkedAt, now) : 'not checked yet',
         error: w.error || null,
       }
-    })
-    return { slug: r.slug, url: 'https://github.com/' + r.slug, read, budget, watch }
+    }),
+    ...(r.stalls || []).map((/** @type {any} */ p) => ({
+      repo: r.slug,
+      kind: 'merge stall',
+      name: '#' + p.number + ' ' + p.title,
+      url: p.url,
+      tone: 'warn',
+      word: 'stalled',
+      title: p.reason,
+      issue: null,
+      detail: 'armed, green and blocked for ' + dur(p.minutes * 60000),
+      error: null,
+    })),
+  ])
+}
+
+/**
+ * The oakgreen services on this machine (`oakgreen services --json`), one row each with its state in a word.
+ * @param {any} sv /api/state's `services`: `{ status: 'ok', list }` or `{ status: 'error', message }`
+ */
+export function serviceRows(sv) {
+  if (!sv || sv.status !== 'ok') return null
+  return sv.list.map((/** @type {any} */ x) => {
+    const [tone, word] = !x.installed
+      ? ['', x.optional ? 'not set up' : 'not installed']
+      : !x.loaded
+        ? ['err', 'stopped']
+        : x.interval
+          ? ['ok', 'scheduled']
+          : x.pid != null
+            ? ['ok', 'running']
+            : ['err', 'not running']
+    return {
+      name: x.name,
+      what: x.what || '',
+      tone,
+      word,
+      detail: [
+        x.pid != null ? 'pid ' + x.pid : null,
+        x.interval ? 'every ' + dur(x.interval * 1000) : null,
+        x.lastExit != null && x.lastExit !== 0 ? 'last exit ' + x.lastExit : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      exitTone: x.lastExit != null && x.lastExit !== 0 ? 'warn' : '',
+    }
   })
 }
 
@@ -289,7 +353,7 @@ export function workerRows(d, ageMs) {
  */
 export function eventRows(d) {
   return d.events
-    .slice(-60)
+    .slice()
     .reverse()
     .map((/** @type {any} */ e) => ({
       at: e.at || '',
@@ -311,6 +375,8 @@ export function tabsOf(s) {
   const lvN = s.heartbeat.data
     ? (s.heartbeat.data.workers || []).filter((/** @type {any} */ w) => w.alive !== false).length
     : null
+  const evs = s.heartbeat.data ? s.heartbeat.data.events || [] : null
+  const evErr = evs ? evs.filter((/** @type {any} */ e) => e.level === 'error').length : 0
   const [iN, iAttn, iWhy] = intakeBadge(s)
   return {
     human: needsYou(s.github),
@@ -326,6 +392,16 @@ export function tabsOf(s) {
     live: {
       n: lvN == null ? '–' : lvN,
       why: lvN == null ? 'no heartbeat' : plural(lvN, 'worker', 'workers') + ' running now',
+    },
+    events: {
+      n: evs == null ? '–' : evErr || evs.length,
+      attn: evErr > 0,
+      why:
+        evs == null
+          ? 'no heartbeat'
+          : evErr
+            ? plural(evErr, 'error', 'errors') + ' among the last ' + plural(evs.length, 'event', 'events')
+            : plural(evs.length, 'event', 'events') + ', none an error',
     },
     intake: { n: iN, attn: iAttn, why: iWhy },
   }

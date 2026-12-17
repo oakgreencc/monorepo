@@ -53,6 +53,6 @@ Part of the oakgreen stack, whose packages carry tree names (graft, cambium, myc
 
 1. **Glanceable first.** The tab is seen in peripheral vision; state must read before text does.
 2. **Truth over comfort.** Stale, missing, or failed data is shown plainly with its reason, never smoothed over or hidden behind a last-good value without saying so.
-3. **Three jobs, equal footing.** The rail holds them: **Inbox** (what needs me, each item resolvable in place), **Status** (is work moving: the loop as a wall display) and **Debug** (when something went off the rails: Health, Live, Graphs, Traces, Intake). The census line and the 24-hour timeline sit over all three, so each job stays glanceable from any view. Every number has one definition, shared by the whole page.
+3. **Three jobs, equal footing.** The rail holds them: **Inbox** (what needs me, each item resolvable in place), **Status** (is work moving: the loop as a wall display) and **Debug** (when something went off the rails: Health, Live, Events, Graphs, Traces, Intake). The census line and the 24-hour timeline sit over all three, so each job stays glanceable from any view. Every number has one definition, shared by the whole page.
 4. **Self-contained and local.** Nothing leaves the machine; nothing outside the page is required to render it.
 5. **Speak cambium's language.** Labels and states use the stack's real terms so the page, the CLI, and GitHub agree.

@@ -1,7 +1,6 @@
 // @ts-check
-// The Graphs and Live tabs' model beyond the layout (graph-layout.mjs) and who is where (live.mjs): which issues are
-// still in the loop and where each last stepped, the drawer's list, the replay's schedule, a node's details card, and
-// the Live tab's words. Pure functions of their arguments, format.mjs and queue-view.mjs, because page.mjs inlines
+// The Graphs tab's model beyond the layout (graph-layout.mjs): which issues are still in the loop and where each last
+// stepped, the drawer's list, the replay's schedule and a node's details card. Pure functions of their arguments, format.mjs and queue-view.mjs, because page.mjs inlines
 // their source with `toString()`; tests call them directly.
 import { ago, dur, plural } from './format.mjs'
 import { issueKey, strandedOf } from './queue-view.mjs'
@@ -252,45 +251,4 @@ export function nodeTip(g, gf, flow, id, here, issues, now) {
         })),
     ],
   }
-}
-
-/**
- * A Live panel's head figures: when it last moved, in words.
- * @param {{ hourN: number, lastAt: number | null }} lg a liveModel graph @param {number} now
- */
-export function liveWhen(lg, now) {
-  return lg.hourN
-    ? plural(lg.hourN, 'move', 'moves') + ' in the last hour'
-    : lg.lastAt
-      ? 'last move ' + ago(new Date(lg.lastAt).toISOString(), now)
-      : 'no moves traced'
-}
-
-/**
- * A Live node's label: its name, who is worked on there now, who rests there (the newest three) and its last move.
- * @param {string} name @param {{ key: string }[]} live @param {{ key: string }[]} rest @param {number | undefined} t
- * @param {number} now
- */
-export function liveNodeLabel(name, live, rest, t, now) {
-  const num = (/** @type {{ key: string }} */ w) => '#' + w.key.split('#')[1]
-  const parts = [name]
-  if (live.length)
-    parts.push(plural(live.length, 'issue', 'issues') + ' being worked here now: ' + live.map(num).join(', '))
-  if (rest.length) parts.push(rest.length + ' resting here (last step), newest ' + rest.slice(0, 3).map(num).join(', '))
-  if (t) parts.push('last move ' + ago(new Date(t).toISOString(), now))
-  return parts.join(' · ')
-}
-
-/**
- * A live worker's flag tip: the issue, its title (unless an orphan), the attempt and when it started.
- * @param {{ key: string, attempt: number | null, startedAt: string | null }} w @param {any} i the issue in the loop, or undefined
- * @param {number} now
- */
-export function liveFlagTip(w, i, now) {
-  return (
-    w.key +
-    (i && i.title && !i.orphan ? ': ' + i.title : '') +
-    (w.attempt != null ? ' · attempt ' + w.attempt : '') +
-    (w.startedAt ? ' · started ' + ago(w.startedAt, now) : '')
-  )
 }
