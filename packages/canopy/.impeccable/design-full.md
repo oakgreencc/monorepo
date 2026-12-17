@@ -77,7 +77,7 @@ rounded:
 none: "0px"
 track: "3px"
 field: "8px"
-panel: "12px"
+panel: "8px"
 control: "6px"
 pill: "999px"
 spacing:
@@ -135,7 +135,7 @@ height: "46px"
 rail-nav:
 backgroundColor: "{colors.shell-teal}"
 textColor: "{colors.shell-faint}"
-rounded: "{rounded.panel}"
+rounded: "{rounded.control}"
 width: "62px"
 filter-chip:
 backgroundColor: "{colors.selection-wash}"
@@ -293,7 +293,7 @@ Six 19px lanes (96px label column) on 13px tracks of 30% track-grey; ticks, span
 
 ### Rail
 
-76px teal column: the tree-ring mark (28px, taking the health colour via rail lamps), three 62px nav items, each a figure or lamp over an 11px label: Inbox counts what needs you, Debug counts errors in the last hour (both turn attention amber when non-zero), and Status alone carries a lamp. A footer with tick and age. Hover is an 8% white wash, current page 16% white; focus is a white 2px inset outline.
+76px teal column: the tree-ring mark (28px, taking the health colour via rail lamps), three 62px nav items (6px corners), each a figure or lamp over an 11px label: Inbox counts what needs you, Debug counts errors in the last hour (both turn attention amber when non-zero), and Status alone carries a lamp. A footer with tick and age. Hover is an 8% white wash, current page 16% white; focus is a white 2px inset outline.
 
 ### Where work is (signature, Status)
 
@@ -305,11 +305,11 @@ A ruled table of buttons, one row per stage (`.flowr`, at least 46px): stage nam
 
 ### Chips and filters
 
-Filter disclosures are outlined buttons (6px corners) (12px muted text, rule border) with a CSS chevron; active ones take the selection wash and a 60% teal border. Removable chips are selection-wash pills with a CSS-drawn ×. Why pills are 12px/600 amber text on a 14% amber wash.
+The Debug views switch by underlined tabs on one 1px rule: the chosen one takes a 2px teal underline and 500 weight, no fill. Status pills (passing, read, stopped) are 4px-corner badges; only removable filter chips stay round. Last tick lists its steps as plain text and tints only a slow or failed one. Filter disclosures are outlined buttons (6px corners) (12px muted text, rule border) with a CSS chevron; active ones take the selection wash and a 60% teal border. Removable chips are selection-wash pills with a CSS-drawn ×. Why pills are 12px/600 amber text on a 14% amber wash.
 
 ### Act block and inputs
 
-A 12px-radius panel with a 14px/600 title, a muted line of instruction, a textarea (ground fill, 8px radius, 9px 11px padding; focus is a 2px teal outline replacing the border), then an action row with a keyboard hint right-aligned in faint 12px and `kbd` keys.
+An 8px-radius panel with a 14px/600 title, a muted line of instruction, a textarea (ground fill, 8px radius, 9px 11px padding; focus is a 2px teal outline replacing the border), then an action row with a keyboard hint right-aligned in faint 12px and `kbd` keys.
 
 ### Truth banners
 

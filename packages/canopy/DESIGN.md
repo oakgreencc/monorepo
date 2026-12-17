@@ -77,7 +77,7 @@ rounded:
 none: "0px"
 track: "3px"
 field: "8px"
-panel: "12px"
+panel: "8px"
 control: "6px"
 pill: "999px"
 spacing:
@@ -135,7 +135,7 @@ height: "46px"
 rail-nav:
 backgroundColor: "{colors.shell-teal}"
 textColor: "{colors.shell-faint}"
-rounded: "{rounded.panel}"
+rounded: "{rounded.control}"
 width: "62px"
 filter-chip:
 backgroundColor: "{colors.selection-wash}"
