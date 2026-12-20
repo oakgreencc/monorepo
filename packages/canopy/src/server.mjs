@@ -30,6 +30,7 @@ export const COST_DAYS_SHOWN = 7
  *   readIntake?: (path: string, o: { now: number }) => Promise<import('./intake.mjs').IntakeStatus>,
  *   now?: () => number,
  *   host?: string,
+ *   publicUrl?: string,
  *   notes?: string[],
  *   traces?: import('./traces.mjs').TraceStore,
  *   sessions?: import('./sessions.mjs').SessionLogs,
@@ -236,12 +237,17 @@ const sameToken = (a, b) => {
  * is POST /api/action, which also needs a loopback (or no) Origin, a JSON
  * body and the per-start token from /api/session.
  *
+ * With `publicUrl` (the HTTPS address a proxy such as `tailscale serve` puts
+ * canopy at), its hostname is allowed too, and a request that is neither
+ * loopback nor forwarded as HTTPS (`X-Forwarded-Proto`) is redirected there.
+ *
  * @param {AppOptions} opts
  * @returns {import('node:http').RequestListener}
  */
 export function createHandler(opts) {
   const extra = opts.host?.toLowerCase()
-  const allowed = (/** @type {string} */ h) => isLoopback(h) || h === extra
+  const pub = opts.publicUrl ? new URL(opts.publicUrl) : null
+  const allowed = (/** @type {string} */ h) => isLoopback(h) || h === extra || h === pub?.hostname
   const anyHost = opts.host === '0.0.0.0' || opts.host === '::'
   const token = opts.token ?? randomBytes(24).toString('hex')
   /** @type {Promise<string | null> | null} */
@@ -260,6 +266,12 @@ export function createHandler(opts) {
           "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
       })
       res.end(req.method === 'HEAD' ? undefined : body)
+    }
+    if (pub && !isLoopback(hostnameOf(req.headers.host)) && req.headers['x-forwarded-proto'] !== 'https') {
+      // Joined, not resolved: a `//other.host` request path must stay a path on canopy's own origin.
+      const path = req.url?.startsWith('/') ? req.url : '/'
+      res.writeHead(308, { location: pub.origin + path, 'cache-control': 'no-store' })
+      return res.end()
     }
     if (!anyHost && !allowed(hostnameOf(req.headers.host)))
       return send(403, 'text/plain; charset=utf-8', 'forbidden host\n')
