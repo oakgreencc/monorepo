@@ -41,22 +41,32 @@ const fakeQueues = () => {
  * so no handle outlives the test.
  *
  * @param {import('../src/server.mjs').AppOptions} opts
- * @param {(get: (path: string, init?: { method?: string, host?: string }) => Promise<{ status: number, type: string, body: string }>) => Promise<void>} fn
+ * @param {(get: (path: string, init?: { method?: string, host?: string, headers?: Record<string, string> }) => Promise<{ status: number, type: string, body: string, location?: string }>) => Promise<void>} fn
  */
 async function serve(opts, fn) {
   const server = createApp(opts)
   await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)))
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address())
-  const get = (/** @type {string} */ path, { method = 'GET', host = `127.0.0.1:${port}` } = {}) =>
+  const get = (/** @type {string} */ path, { method = 'GET', host = `127.0.0.1:${port}`, headers = {} } = {}) =>
     new Promise((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, path, method, headers: { host, connection: 'close' } }, (res) => {
-        let body = ''
-        res.setEncoding('utf8')
-        res.on('data', (d) => {
-          body += d
-        })
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type']), body }))
-      })
+      const req = request(
+        { host: '127.0.0.1', port, path, method, headers: { ...headers, host, connection: 'close' } },
+        (res) => {
+          let body = ''
+          res.setEncoding('utf8')
+          res.on('data', (d) => {
+            body += d
+          })
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              type: String(res.headers['content-type']),
+              body,
+              location: res.headers.location,
+            }),
+          )
+        },
+      )
       req.on('error', reject)
       req.end()
     })
@@ -133,6 +143,26 @@ test('read-only, loopback Host only, 404 elsewhere', async () => {
   })
 })
 
+test('publicUrl: its host is allowed over HTTPS; plain HTTP from elsewhere is redirected there; loopback is left alone', async () => {
+  const { queues } = fakeQueues()
+  const publicUrl = 'https://canopy.tail.ts.net'
+  await serve({ statePath: stateFile(heartbeat()), repos: [REPO], queues, publicUrl }, async (get) => {
+    const https = { 'x-forwarded-proto': 'https' }
+    assert.equal((await get('/', { host: 'canopy.tail.ts.net', headers: https })).status, 200)
+    for (const host of ['canopy', 'canopy.tail.ts.net', '100.64.0.1:4317']) {
+      const r = await get('/api/state?x=1', { host })
+      assert.deepEqual([r.status, r.location], [308, 'https://canopy.tail.ts.net/api/state?x=1'], host)
+    }
+    assert.equal(
+      (await get('//evil.example/x', { host: 'canopy' })).location,
+      'https://canopy.tail.ts.net//evil.example/x',
+    )
+    assert.equal((await get('/', { host: 'evil.example', headers: https })).status, 403, 'HTTPS for another host')
+    assert.equal((await get('/')).status, 200, 'loopback, no forwarding header')
+    assert.equal((await get('/', { host: 'canopy.localhost', headers: { 'x-forwarded-proto': 'http' } })).status, 200)
+  })
+})
+
 test('GET /api/issue/<owner>/<name>/<n>: watched repos only, 404 for a missing issue', async () => {
   const { queues } = fakeQueues()
   const issues = {
@@ -204,6 +234,11 @@ test('cli: defaults to 127.0.0.1:4317, honours --port/--host, rejects bad flags'
   assert.equal(main(['--port', 'x'], quiet), 2)
   assert.equal(main(['--bogus'], quiet), 2)
   assert.equal(main(['--repo', 'bad'], quiet), 2)
+  for (const bad of ['http://canopy.ts.net', 'https://canopy.ts.net/sub', 'nope'])
+    assert.equal(main(['--config', '/nonexistent/c.json', '--public-url', bad], quiet), 2, bad)
+  assert.ok(
+    typeof main(['--config', '/nonexistent/c.json', '--public-url', 'https://canopy.ts.net/'], quiet) === 'object',
+  )
   assert.equal(main(['--help'], quiet), 0)
 })
 

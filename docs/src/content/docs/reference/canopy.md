@@ -19,7 +19,7 @@ Package: `@oakgreencc/canopy`. Node ≥ 22. canopy makes no GitHub reads of its 
 
 ## Flags
 
-Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `graft`, `deeplink`). The section may also set `login`, your GitHub login for the replies canopy posts. A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section.
+Each flag but `--repo` may instead be set in the `canopy` section of `~/.oakgreen/forest.json` (`port`, `host`, `state`, `queues`, `traces`, `logs`, `intake`, `graft`, `deeplink`, `publicUrl`). The section may also set `login`, your GitHub login for the replies canopy posts. A flag wins over the environment, which wins over `forest.json`. "cambium's" below means the `cambium` section.
 
 The repositories are the entries of `forest.json`'s `projects` map, with or without a `canopy` subsection. A project whose subsection says `"canopy": { "hidden": true }` is left off the page.
 
@@ -38,6 +38,7 @@ canopy exits 2 and names `oakgreen config migrate` when `forest.json` still list
 | `--repo <owner/name>` | Repeatable. Else every project not hidden, else the heartbeat's repos.                       |
 | `--graft <cmd>`       | `graft`. Used for the inbox actions only.                                                       |
 | `--deeplink <url>`    | None. URL behind each command's **Open** button: `{command}` becomes the URL-encoded command, else it is appended. Unset or `''` hides **Open**. |
+| `--public-url <url>`  | None. The `https://` address a proxy such as `tailscale serve` puts canopy at, with no path. Its host name is accepted as well as loopback, and a request with a non-loopback `Host` that the proxy did not forward as HTTPS (`X-Forwarded-Proto: https`) gets a `308` redirect to the same path there. canopy can then keep its loopback `--host`. |
 
 ## Views
 
@@ -161,7 +162,7 @@ From the heartbeat's [`repos[].cost`](/reference/cambium/heartbeat/#reposcost).
 
 ## HTTP endpoints
 
-Only for a loopback `Host` (or the `--host` given). Every endpoint is `GET`/`HEAD` except `POST /api/action`.
+Only for a loopback `Host` (or the `--host` given, or the `--public-url` host). Every endpoint is `GET`/`HEAD` except `POST /api/action`.
 
 | Endpoint                                           | Returns                                                                                                                                                                                |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -200,7 +201,7 @@ Only for a loopback `Host` (or the `--host` given). Every endpoint is `GET`/`HEA
 
 ## Actions
 
-Each is one `graft` call as the App, for an issue in a watched repository. A request needs a loopback `Origin` (or none; `*.localhost` names such as `canopy.localhost` from `oakgreen proxy` count as loopback), `content-type: application/json` and the `x-canopy-token` header from `/api/session`. Body: `{ repo, number, kind, text?, pr? }`.
+Each is one `graft` call as the App, for an issue in a watched repository. A request needs a loopback `Origin`, the `--public-url` origin, or none (`*.localhost` names such as `canopy.localhost` from `oakgreen proxy` count as loopback), `content-type: application/json` and the `x-canopy-token` header from `/api/session`. Body: `{ repo, number, kind, text?, pr? }`.
 
 | `kind`    | Effect                                                                                                                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |

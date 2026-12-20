@@ -22,7 +22,7 @@ export { isSlug }
  * @returns {{ statePath: string, queuesPath: string, tracesPath: string, logsPath: string, intakePath: string, repos: string[],
  *   configPath: string,
  *   configError: string | null,
- *   serve: { port?: unknown, host?: unknown, cache?: unknown, graft?: unknown, deeplink?: unknown },
+ *   serve: { port?: unknown, host?: unknown, cache?: unknown, graft?: unknown, deeplink?: unknown, publicUrl?: unknown },
  *   briefs: { dir: string, paths: Record<string, string> }, login: string | null, answerers: unknown[],
  *   historyPath: string }}
  *   `login`: the `canopy` section's `login`, the person's GitHub login for their replies (actions.mjs `resolveLogin`).
@@ -33,7 +33,7 @@ export { isSlug }
  *   `logsPath`: cambium's worker logs: `--logs`, then `canopy.logs`, then cambium's `paths.logs`, then
  *   `<paths.home>/logs`.
  *   `briefs`: where cambium writes session briefs (`<home>/briefs`) and each repo's checkout (its project's `path`).
- *   `serve`: the `canopy` section's port, host, graft and deeplink, for the flags to override; `cache` (deprecated,
+ *   `serve`: the `canopy` section's port, host, graft, deeplink and publicUrl, for the flags to override; `cache` (deprecated,
  *   no effect) only so the CLI can warn about it.
  *   Throws on a machine still holding the pre-forest files (run `oakgreen config migrate`).
  */
@@ -83,7 +83,14 @@ export function resolveSettings(
     repos: [...new Set(/** @type {string[]} */ (listed))],
     configPath: loaded.path,
     configError,
-    serve: { port: own.port, host: own.host, cache: own.cache, graft: own.graft, deeplink: own.deeplink },
+    serve: {
+      port: own.port,
+      host: own.host,
+      cache: own.cache,
+      graft: own.graft,
+      deeplink: own.deeplink,
+      publicUrl: own.publicUrl,
+    },
     briefs: { dir: layout.briefs, paths },
     login: str(own.login) ?? null,
     answerers: Array.isArray(cambium.section?.decide?.answerers?.github) ? cambium.section.decide.answerers.github : [],

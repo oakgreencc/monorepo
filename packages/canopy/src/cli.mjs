@@ -19,12 +19,12 @@ export const RECORD_MS = 15_000
 
 export const HELP = `canopy — a local page over cambium's heartbeat and queues
 
-usage: canopy [--port <n>] [--host <addr>] [--state <file>] [--queues <file>] [--traces <file>] [--logs <dir>] [--intake <file>] [--config <file>] [--repo <owner/name>]... [--deeplink <url>]
+usage: canopy [--port <n>] [--host <addr>] [--state <file>] [--queues <file>] [--traces <file>] [--logs <dir>] [--intake <file>] [--config <file>] [--repo <owner/name>]... [--deeplink <url>] [--public-url <https url>]
        canopy install [--dry-run]   write the launchd agent; it takes no flags, settings come from forest.json
                                     (start it: oakgreen start canopy; --dry-run prints it)
 
 Every flag but --repo may instead be set in the "canopy" section of forest.json (port, host, state, queues,
-traces, logs, intake, graft, deeplink); a flag wins. The repos are forest.json's "projects", less any with
+traces, logs, intake, graft, deeplink, publicUrl); a flag wins. The repos are forest.json's "projects", less any with
 "canopy": { "hidden": true }. Defaults come from the "cambium" section and ~/.oakgreen.
 
   --port <n>         listen port (default ${DEFAULT_PORT})
@@ -41,6 +41,8 @@ traces, logs, intake, graft, deeplink); a flag wins. The repos are forest.json's
   --graft <cmd>      graft binary, for the inbox actions (default: graft on PATH)
   --deeplink <url>   URL behind each command's Open button; {command} becomes the URL-encoded command, else it is
                      appended; '' (the default) hides Open
+  --public-url <url> the https:// address a proxy (tailscale serve) puts canopy at: its host is allowed, and a
+                     non-loopback request not forwarded as HTTPS is redirected there (308)
 
 Makes no GitHub reads of its own: the queues and the issues come from cambium's queue view. Writes only through the five inbox actions (answer, done, approve, requeue, close), each one graft
 call, on a loopback POST to /api/action carrying the token from /api/session. Open http://<host>:<port>/ ; the
@@ -98,6 +100,7 @@ export function main(
         cache: { type: 'string' }, // deprecated, no effect: accepted so old launch commands still start
         graft: { type: 'string' },
         deeplink: { type: 'string' },
+        'public-url': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
       strict: true,
@@ -156,6 +159,11 @@ export function main(
       `canopy: ${values.cache !== undefined ? '--cache' : "forest.json's canopy.cache"} is deprecated and has no effect: canopy reads the queues from cambium, not GitHub. Remove it.\n`,
     )
   const host = values.host ?? (typeof serve.host === 'string' ? serve.host : DEFAULT_HOST)
+  const publicUrl = values['public-url'] ?? (typeof serve.publicUrl === 'string' ? serve.publicUrl : undefined)
+  if (publicUrl !== undefined && !isHttpsOrigin(publicUrl)) {
+    err(`canopy: public URL must be https://<host>[:port] with no path, got ${JSON.stringify(publicUrl)}\n`)
+    return 2
+  }
   const bin = values.graft ?? (typeof serve.graft === 'string' ? serve.graft : 'graft')
   const queues = cambiumQueues({ path: settings.queuesPath })
   const notes = settings.configError ? [settings.configError] : []
@@ -167,6 +175,7 @@ export function main(
     queues,
     issues: queues,
     host,
+    publicUrl,
     notes,
     traces: traceStore({ path: settings.tracesPath }),
     sessions: sessionLogs({ logs: settings.logsPath }),
@@ -231,4 +240,14 @@ function install(dryRun, { env, home: givenHome, write, out }) {
   if (!write) mkdirSync(dirname(logPath(home)), { recursive: true })
   out(`wrote ${target}\nstart it: oakgreen start canopy (settings: forest.json's "canopy" section)\n`)
   return 0
+}
+
+/** An `https://host[:port]` URL with nothing after the origin (a trailing `/` is fine). */
+function isHttpsOrigin(/** @type {string} */ s) {
+  try {
+    const u = new URL(s)
+    return u.protocol === 'https:' && !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash
+  } catch {
+    return false
+  }
 }
