@@ -16,7 +16,8 @@
  * A turn is turn.mjs `driveTurn`'s: it owns the stop rules and the triage worker's teardown.
  */
 import { isLiveDecision } from './graphs/decide.mjs'
-import { dispatch, lostLeaseOf, openBlockers } from './graphs/dispatch.mjs'
+import { openBlockers, unblockedSince } from './blockers.mjs'
+import { dispatch, lostLeaseOf } from './graphs/dispatch.mjs'
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { byPriorityThenAge, move, Q, RUNNING, WAIT, WHY } from './labels.mjs'
 import { newMarker, withHistory } from './marker.mjs'
@@ -225,15 +226,6 @@ async function park(deps, ctx, woken = new Set()) {
     (c) => ({ repo: c.slug, issue: c.issue.number }),
   )
 }
-
-/**
- * All blockers closed, at least one after `since`.
- * @param {import('./github.mjs').Blocker[]} blockers @param {string | null} since
- */
-const unblockedSince = (blockers, since) =>
-  blockers.length > 0 &&
-  blockers.every((b) => b.state === 'CLOSED') &&
-  blockers.some((b) => !since || (!!b.closedAt && Date.parse(b.closedAt) > Date.parse(since)))
 
 /**
  * Parked at `deferred` or `blocked` with a human reply since: the human may be saying it is not waiting on anything,

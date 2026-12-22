@@ -32,6 +32,10 @@ Some work waits on other issues rather than on time. Triage's **blocked** verdic
 
 Blocked and deferred issues carry `wait:blocked` and `wait:deferred`, so canopy can show them apart from work actually awaiting triage.
 
+The same rule holds after triage. A worker often finds the blocker itself, such as a broken check that fails every PR, and links it. Retrying would only spend the budget on a problem that is being fixed elsewhere. So while a blocker is open, cambium starts no worker, sends no rework and charges nothing. canopy shows the issue as blocked, not as waiting for you.
+
+When the last blocker closes, work [resumes by itself](/reference/cambium/graphs/#blocked-issues). A red PR is first brought up to date with its base, because the fix that landed there may be all it needed.
+
 ## A reply wakes it
 
 A person answers by commenting on the issue on GitHub, or from canopy's inbox, which posts the comment through graft with an answer marker naming them (below). cambium treats a comment as a **human reply** when it came after the issue entered its current state and was written by neither cambium's App nor any other bot.
@@ -44,7 +48,7 @@ There are no loops. cambium's own comments never count (except an answer comment
 
 ## The human queue belongs to the human
 
-Once an issue is in `q:human`, cambium stops acting on it. It will not rework or close its PR. The one exception is benign: if a worker's PR is green and clean, cambium may still merge it, because finishing finished work helps everyone.
+Once an issue is in `q:human`, cambium stops acting on it. It will not rework or close its PR. There are two exceptions. An issue that ran out of budget while it was blocked gets a fresh budget once its blockers close. And if a worker's PR is green and clean, cambium may still merge it, because finishing finished work helps everyone.
 
 ## Looking again
 

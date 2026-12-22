@@ -6,13 +6,16 @@
  * The tick keeps its shape (Reconcile → Watch → Sweep → Schedule); each step only chooses where a turn starts:
  *
  * - Reconcile: every tracked worker's issue at `worker-running` (task graph, which ends at `submit`).
- * - Watch: every agent PR paired with a cambium-owned issue, at the PR graph's `assess`: a merged one (its issue
- *   open) to close out, an open one once its CI has settled and its issue has no Task queued or running.
+ * - Watch: first, what waited on a blocker that has closed resumes (unblock.mjs). Then every agent PR paired with a
+ *   cambium-owned issue, at the PR graph's `assess`: a merged one (its issue open) to close out, an open one once its
+ *   CI has settled and its issue has no Task queued or running.
  * - Sweep: a stale `running` lease runs its node's `recover` (default: `requeue`).
  * - Schedule: the gate on the task entry. Caps and priority pick the issues; each starts at `start-worker`.
  *
  * A turn ({@link drive}) is turn.mjs `driveTurn`'s: it owns the stop rules and the worker's teardown.
  */
+import { issueRefs, openBlockers } from './blockers.mjs'
+import { resumeUnblocked } from './unblock.mjs'
 import { upkeep } from './upkeep.mjs'
 import { deleteMergedBranch, prGraph } from './graphs/pr.mjs'
 import { HANDED_OFF, inputFor, lostLeaseOf, task, TASK_QUEUES, TERMINAL } from './graphs/task.mjs'
@@ -201,8 +204,8 @@ async function sweep(deps, ctx) {
 }
 
 /**
- * The `q:task` issues to start this tick: no `running`, no tracked worker, by priority then age, up to the free
- * slots counted from live task workers.
+ * The `q:task` issues to start this tick: no `running`, no tracked worker, no open blocker (blockers.mjs), by
+ * priority then age, up to the free slots counted from live task workers.
  *
  * The base's health gates it (base-health.mjs): a repo whose base is red starts only its repair issue, which
  * takes no slot (it is what frees the others); a repair issue on a green base is left for `trackBaseHealth` to
@@ -223,7 +226,8 @@ export function taskCandidates(deps, ctx) {
         issue.state !== 'OPEN' ||
         !issue.labels.includes(Q.task) ||
         issue.labels.includes(RUNNING) ||
-        store.worker(slug, issue.number)
+        store.worker(slug, issue.number) ||
+        openBlockers(issue).length
       )
         continue
       if (isRepair(issue)) {
@@ -267,7 +271,7 @@ const inOrder =
  */
 export const GRAPH_STEPS = {
   reconcile: inOrder(reconcile, DISPATCH_STEPS.reconcile),
-  watch: inOrder(watch, trackPromotion, trackBaseHealth),
+  watch: inOrder(resumeUnblocked, watch, trackPromotion, trackBaseHealth),
   sweep: inOrder(sweep, DISPATCH_STEPS.sweep),
   schedule: inOrder(scheduleTasks, DISPATCH_STEPS.schedule),
   upkeep,
@@ -331,6 +335,16 @@ export async function runIssue(deps, { graph, slug, number, follow = false, out,
     }
     const worker = deps.store.worker(slug, number)
     const fresh = issue.labels.includes(Q.task) && !issue.labels.includes('running') && !worker
+    const blockers = openBlockers(issue)
+    if (fresh && blockers.length) {
+      const held = `${slug}#${number} is blocked by ${issueRefs(blockers)}; no worker starts until they close`
+      if (!follow) return first ? { ok: false, error: held } : report(out, slug, number, issue)
+      if (first) out(held)
+      first = false
+      if (!signal?.aborted) await source.pause()
+      if (signal?.aborted) return report(out, slug, number, issue)
+      continue
+    }
     const located = fresh
       ? { node: task.entry.node, input: {} }
       : worker

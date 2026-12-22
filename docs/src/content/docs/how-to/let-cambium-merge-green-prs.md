@@ -23,7 +23,7 @@ By default cambium never merges a task PR. A merge queue, auto-merge or a person
 
 - A green, conflict-free PR is merged through `graft pr merge --auto`, so graft's merge policy still decides.
 - A PR behind its base is updated first and merged once its new head is green.
-- A red, conflicting or changes-requested PR is sent back for rework, up to `phases.task.maxReworks` times, then to `q:human`.
+- A red, conflicting or changes-requested PR is sent back for rework, up to `phases.task.maxReworks` times, then to `q:human`. While its issue is [blocked](/reference/cambium/graphs/#blocked-issues), it waits instead.
 - A PR that touches protected paths waits in `q:human` with `why:approve` until a code owner approves it. See [Approve protected changes](/how-to/approve-protected-changes/).
 
 Why this replaces a merge queue: [Merging and the red base](/explanation/merging-and-red-base/). Node by node: [cambium graphs](/reference/cambium/graphs/).

@@ -8,6 +8,7 @@
  * The triage worker runs in a read-only checkout (workers.mjs `readOnly`): detached at the base branch, no install,
  * no Edit/Write. It reads code to judge the issue, and nothing it could leave behind is worth keeping.
  */
+import { openBlockers } from '../blockers.mjs'
 import { projectOf, settingsOf } from '../config.mjs'
 import { z } from 'zod'
 import { defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
@@ -37,9 +38,6 @@ import { task } from './task.mjs'
 const INTAKE_NODES = new Set(['start-triage', 'triaging', 'retry-triage', 'deferred', 'blocked'])
 /** The nodes before a verdict: the marker keeps its `reply` context through them; any other node drops it. */
 const PRE_VERDICT = new Set(['start-triage', 'triaging', 'retry-triage'])
-
-/** The open issues among `issue`'s GitHub `blockedBy` links. @param {Issue} issue */
-export const openBlockers = (issue) => (issue.blockedBy ?? []).filter((b) => b.state === 'OPEN').map((b) => b.number)
 
 /** The pseudo-branch that names an issue's triage checkout (`<root>/triage-<n>`); never created. @param {number} n */
 export const triageBranch = (n) => `cambium/triage-${n}`

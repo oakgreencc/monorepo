@@ -8,6 +8,7 @@
  * Step nodes write their own transition (marker, then labels) before or after their side effect. A wait node
  * with `enter` is written by the runtime when an edge lands on it.
  */
+import { freshOpenBlockers, issueRefs } from '../blockers.mjs'
 import { projectOf, settingsOf } from '../config.mjs'
 import { z } from 'zod'
 import { defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
@@ -386,25 +387,30 @@ const requeue = declare(
     ]),
     /**
      * Back to `q:task` with attempt + 1, or to the Human Queue once the attempts are spent or the worker handed
-     * the issue off. While the base is red (base-health.mjs) a failure is not the work's own: it requeues at the
-     * same attempt, never to the Human Queue, and Schedule holds it until the base is green. The repair issue
-     * itself is charged as usual.
+     * the issue off. While the issue has an open blocker (blockers.mjs, read now: the worker may have linked it), or
+     * the base is red (base-health.mjs), a failure is not the work's own: it requeues at the same attempt, never to
+     * the Human Queue, and Schedule holds it until the blockers close or the base is green. The repair issue itself
+     * is charged for a red base as usual.
      * @param {z.infer<typeof Failure>} what @param {TaskCtx} ctx
      */
     run: async (what, ctx) => {
       const issue = issueOf(ctx)
       const m = markerOf(issue)
       const max = ctx.config.phases.task.maxAttempts
-      if (what.handOff) return { ...what, to: 'human' }
-      const free = baseRed(ctx.subject.snap) && !isRepair(issue)
+      const blockers = await freshOpenBlockers(ctx, ctx.subject.slug, issue)
+      const blocked = blockers.length > 0
+      if (what.handOff && !blocked) return { ...what, to: 'human' }
+      const free = blocked || (baseRed(ctx.subject.snap) && !isRepair(issue))
       if (m.attempt >= max && !free)
         return { ...what, to: 'human', reason: `${max} attempts spent. Last: ${what.reason}` }
       const { pr, log, failedSha } = what
       const base = ctx.subject.snap?.base
-      const outcome = free ? 'base-red' : what.outcome
-      const reason = free
-        ? `${base?.branch} is red at ${(base?.red?.sha ?? '').slice(0, 7)}; not charged. ${what.reason}`
-        : what.reason
+      const outcome = blocked ? 'blocked' : free ? 'base-red' : what.outcome
+      const reason = blocked
+        ? `blocked by ${issueRefs(blockers)}; not charged. ${what.reason}`
+        : free
+          ? `${base?.branch} is red at ${(base?.red?.sha ?? '').slice(0, 7)}; not charged. ${what.reason}`
+          : what.reason
       const next = free ? m.attempt : m.attempt + 1
       await land(ctx, 'start-worker', {
         ...withHistory(m, { ...nodeAt(what), at: iso(ctx.tick.now), attempt: m.attempt, outcome, reason, pr, log }),
@@ -426,7 +432,7 @@ const requeue = declare(
     queue: Q.task,
     running: false,
     about:
-      'Back to q:task with attempt + 1, or to a human once the attempts are spent. Not charged while the base is red.',
+      'Back to q:task with attempt + 1, or to a human once the attempts are spent. Not charged while the issue is blocked or the base is red.',
   },
 )
 

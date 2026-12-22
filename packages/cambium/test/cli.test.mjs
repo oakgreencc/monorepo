@@ -48,14 +48,21 @@ test('pause / drain / resume write the mode the daemon reads; status reports it'
 
 test('status reads the heartbeat file, flags a stale daemon', async () => {
   const s = setup()
-  const h = harness({ issues: [{ number: 1, labels: ['q:task'] }] })
+  const blockedBy = [{ number: 7, state: /** @type {const} */ ('OPEN'), closedAt: null }]
+  const h = harness({
+    issues: [
+      { number: 1, labels: ['q:task'] },
+      { number: 2, labels: ['q:human', 'why:budget'], blockedBy },
+    ],
+  })
   h.deps.heartbeat = (state) => writeHeartbeat(join(s.home, 'state.json'), state)
   await (await import('../src/tick.mjs')).tick(h.deps)
   const finished = Date.parse(/** @type {any} */ (readHeartbeat(join(s.home, 'state.json'))).tick.finishedAt)
   assert.equal(await main(['status'], { ...s.io, now: () => finished + 5000 }), 0)
   const text = s.out.join('\n')
   assert.match(text, /last tick #0 5s ago/)
-  assert.match(text, /queues: intake 0 · task 1/)
+  assert.match(text, /queues: intake 0 · task 1 · human 0 · blocked 1/)
+  assert.match(text, /o\/r#2 blocked by #7/)
   assert.match(text, /o\/r#1 task attempt 1/)
   s.out.length = 0
   assert.equal(await main(['status'], { ...s.io, now: () => finished + 600_000 }), 1)

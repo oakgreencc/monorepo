@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { issueRefs } from './blockers.mjs'
 import { loadConfig } from './config.mjs'
 import { collectGarbage, describe } from './gc.mjs'
 import { acquireLock, readHeartbeat, realDeps, runDaemon } from './daemon.mjs'
@@ -369,8 +370,10 @@ function status(config, io, json) {
   )
   const c = hb.counts
   io.out(
-    `queues: intake ${c.intake} · task ${c.task} · human ${c.human} · promote ${c.promote} · running ${c.running} · in review ${c.review}`,
+    `queues: intake ${c.intake} · task ${c.task} · human ${c.human} · blocked ${c.blocked ?? 0} · promote ${c.promote} · running ${c.running} · in review ${c.review}`,
   )
+  for (const r of hb.repos ?? [])
+    for (const b of r.blocked ?? []) io.out(`  ${r.slug}#${b.number} blocked by ${issueRefs(b.blockers)}`)
   io.out(`workers: ${c.workers}/${hb.caps.task}`)
   for (const w of hb.workers)
     io.out(

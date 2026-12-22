@@ -19,7 +19,7 @@ export const DEFS = {
   working: "Live worker processes on this host, against cambium's task cap.",
   ready: 'Issues cambium can pick up now: awaiting triage (q:intake) or queued for a worker (q:task, not yet running).',
   parked:
-    'Issues triage deferred or found blocked (wait:deferred, wait:blocked). cambium rechecks them; they need nothing from you.',
+    'Issues triage deferred (wait:deferred), and issues in any queue held by an open "blocked by" issue. cambium resumes them; they need nothing from you.',
   review: 'Open agent/* pull requests: written, waiting on checks, review or the merge queue.',
   release: 'Closed issues whose PR merged but are still in q:promote: merged, not yet released.',
   ci: 'The workflows cambium watches on each repo, by their newest run: passing, failing or not known.',

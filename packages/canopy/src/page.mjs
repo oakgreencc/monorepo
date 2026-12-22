@@ -1172,11 +1172,11 @@ function queues(s, now) {
       cards(a.running, waiting ? 'No worker running; ' + plural(waiting, 'issue waits', 'issues wait') + ' in q:task.' : 'No worker running.')),
     h('div', { class: 'col l-prs' }, heading('Pull requests', gh.prs.length, h('span', { class: 'lane-label mono' }, 'agent/*'), h('span', { class: 'lane-label' }, prSum[0], prSum[0] && prSum[1] ? ' · ' : null, prSum[1])),
       gh.prs.length ? h('ul', {}, gh.prs.map((p) => prCard(p, multi, now))) : h('div', { class: 'empty' }, 'No open agent PRs.')))
-  // Intake is what awaits triage; under it, what triage parked (wait:deferred / wait:blocked), apart.
+  // Intake is what awaits triage; under it, apart, what triage parked and what an open blocker holds.
   const parked = waitingOf(gh)
   const lane = ([k, title, label]) => h('div', { class: 'col l-' + k },
     heading(title, gh.columns[k].length, h('span', { class: 'lane-label mono' }, label)), list(gh.columns[k], item, multi, now),
-    k === 'intake' && parked.length ? [h('h3', { class: 'sub' }, 'Deferred / Blocked', h('span', { class: 'n' }, parked.length), h('span', { class: 'lane-label mono' }, 'wait:*')),
+    k === 'intake' && parked.length ? [h('h3', { class: 'sub' }, 'Deferred / Blocked', h('span', { class: 'n' }, parked.length), h('span', { class: 'lane-label' }, 'any queue')),
       list(parked, waitItem, multi, now)] : null)
   const queued = h('section', { class: 'grid lanes', 'aria-label': 'Queues' }, LANES.filter(([k]) => k !== 'running').map(lane))
   return [queueFigs(s, a, live(a.running, 'task'), now), active, queued]

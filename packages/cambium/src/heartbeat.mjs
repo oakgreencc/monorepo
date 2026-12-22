@@ -12,7 +12,8 @@ import { iso, MIN } from './issue-state.mjs'
 import { GRAPHS } from './graph-engine.mjs'
 import { describeGraph } from './graph/describe.mjs'
 import { decide } from './graphs/decide.mjs'
-import { queueView } from './queue-view.mjs'
+import { openBlockers } from './blockers.mjs'
+import { isBlocked, queueView } from './queue-view.mjs'
 import { snapshotsFile } from './snapshot-file.mjs'
 import { costDays, costOf, dayOf, overBudget } from './cost.mjs'
 
@@ -26,7 +27,9 @@ import { costDays, costOf, dayOf, overBudget } from './cost.mjs'
  */
 
 /**
- * @typedef {{ intake: number, task: number, human: number, promote: number, running: number, review: number }} Counts
+ * @typedef {{ intake: number, task: number, human: number, promote: number, running: number, review: number,
+ *   blocked: number }} Counts
+ *   `blocked`: held by an open "blocked by" issue (queue-view.mjs `isBlocked`), and so in no other queue's count.
  * @typedef {{
  *   version: 1,
  *   host: string,
@@ -43,6 +46,7 @@ import { costDays, costOf, dayOf, overBudget } from './cost.mjs'
  *     watch: import('./watch.mjs').WatchState[],
  *     stalls: import('./merge-stall.mjs').Stall[],
  *     stall: import('./stall.mjs').StallState,
+ *     blocked: { number: number, blockers: number[] }[],
  *     rateLimit: { cost: number, remaining: number, resetAt: string } | null,
  *     cost: { issues: IssueCost[], days: import('./cost.mjs').CostDay[] },
  *   }[],
@@ -97,11 +101,15 @@ export function issueCosts(snap, flagUsd) {
 
 /** @param {Snapshot} snap @returns {Counts} */
 function countsOf(snap) {
-  const c = { intake: 0, task: 0, human: 0, promote: 0, running: 0, review: 0 }
+  const c = { intake: 0, task: 0, human: 0, promote: 0, running: 0, review: 0, blocked: 0 }
   for (const issue of snap.issues.values()) {
     if (issue.state !== 'OPEN') {
       // Closed and merged, waiting for promotion (promotion.mjs).
       if (issue.labels.includes(Q.promote)) c.promote++
+      continue
+    }
+    if (isBlocked(issue)) {
+      c.blocked++
       continue
     }
     const q = queueOf(issue.labels)
@@ -144,6 +152,9 @@ export function heartbeatState(deps, ctx) {
       watch: watchStates(deps, r.slug),
       stalls: stallStates(deps.store, r.slug),
       stall: stallState(deps.store, r.slug),
+      blocked: snap
+        ? [...snap.issues.values()].filter(isBlocked).map((i) => ({ number: i.number, blockers: openBlockers(i) }))
+        : [],
       rateLimit: snap?.rateLimit ?? null,
       cost: {
         issues: snap ? issueCosts(snap, config.costFlagUsd) : [],
@@ -151,7 +162,7 @@ export function heartbeatState(deps, ctx) {
       },
     }
   })
-  const total = { intake: 0, task: 0, human: 0, promote: 0, running: 0, review: 0 }
+  const total = { intake: 0, task: 0, human: 0, promote: 0, running: 0, review: 0, blocked: 0 }
   for (const r of repos)
     if (r.counts) for (const k of /** @type {(keyof Counts)[]} */ (Object.keys(total))) total[k] += r.counts[k]
   const workers = deps.store.workers().map((w) => {
