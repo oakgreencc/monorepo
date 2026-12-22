@@ -218,7 +218,7 @@ Hosted decisions: cambium walks a person through a `q:human` issue labelled `ask
 
 | Key                      | Default   | Meaning                                                                         |
 | ------------------------ | --------- | ------------------------------------------------------------------------------- |
-| `release.enabled`        | `false`   | Run the release step daily.                                                     |
+| `release.enabled`        | `false`   | Run the release step daily. Off, merged or closed promotion PRs still lose `q:promote`. |
 | `release.time`           | `"06:00"` | Host-local `HH:MM`.                                                             |
 | `release.readEveryMinutes` | `5`     | How often a repo with `from` ≠ `to` reads its promotion state (the comparison, promotion PRs, `q:promote` issues). Between reads the last answer is used and the release graphs wait. A merge into `from` or `to` forces a read on the next tick. `0` reads every tick. |
 | `reaper.everyMinutes`    | `60`      | Reaper interval; `0` turns it off.                                              |

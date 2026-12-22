@@ -7,7 +7,7 @@ import { graftGitHub } from '../src/github.mjs'
 import { normalize } from '../src/snapshot.mjs'
 import { promotionMoves } from '../src/promotion.mjs'
 import { tick } from '../src/tick.mjs'
-import { harness, SLUG } from './fakes.mjs'
+import { BOT_LOGIN, harness, SLUG } from './fakes.mjs'
 
 /** @param {any} m */
 const renderBack = (m) => `<!-- cambium:state ${JSON.stringify(m)} -->`
@@ -91,6 +91,102 @@ test('more than 100 commits ahead: an issue whose PR fell out of the comparison 
   promoted(h, { aheadBy: 150, merged: [] })
   await tick(h.deps)
   assert.deepEqual(h.gh.issue(11).labels, ['q:promote'])
+})
+
+/**
+ * A closed `q:promote` issue 12 as the older task graph left it: marker at `close-out`, done, `pr: null`; its PR 120
+ * is not in the snapshot. `comments`: its other comments, by default cambium's closing one.
+ * @param {{ aheadBy?: number | null, merged?: number[], signal?: any, comments?: { author: string, body: string }[] }} [o]
+ */
+function lostPrHarness({
+  aheadBy = 0,
+  merged = [],
+  signal = undefined,
+  comments = [{ author: BOT_LOGIN, body: 'Merged in #120. Closed by cambium.' }],
+} = {}) {
+  const h = harness({
+    issues: [
+      {
+        number: 12,
+        state: 'CLOSED',
+        labels: ['q:promote'],
+        comment: {
+          id: 8,
+          body: renderBack({
+            graph: 'task',
+            graphVersion: 1,
+            node: 'close-out',
+            status: 'done',
+            input: null,
+            attempt: 3,
+            phase: 'task',
+            pr: null,
+            history: [],
+          }),
+        },
+        comments: comments.map((c, i) => ({
+          id: 20 + i,
+          bot: c.author === BOT_LOGIN,
+          createdAt: '2026-11-19T02:16:57Z',
+          ...c,
+        })),
+      },
+    ],
+    config: {
+      phases: { task: { cap: 0 } },
+      repos: [
+        {
+          slug: SLUG,
+          path: '/repo',
+          baseBranch: 'develop',
+          release: { enabled: false, from: 'develop', to: 'main', ...(signal === undefined ? {} : { signal }) },
+        },
+      ],
+    },
+  })
+  promoted(h, { aheadBy, merged })
+  return h
+}
+
+/** The warnings about an issue whose PR cannot be found. @param {ReturnType<typeof harness>} h */
+const lostWarnings = (h) => h.events.filter((e) => e.level === 'warn' && /its PR cannot be found/.test(e.msg))
+
+test("marker without a PR: the one cambium's closing comment names decides, and q:promote comes off", async () => {
+  const h = lostPrHarness()
+  await tick(h.deps)
+  assert.deepEqual(h.gh.issue(12).labels, [])
+  assert.equal(h.gh.issue(12).state, 'CLOSED')
+  assert.deepEqual(lostWarnings(h), [])
+})
+
+test('marker without a PR: still ahead, over 100 commits ahead, or no `to`, keeps q:promote', async () => {
+  for (const c of [
+    { aheadBy: 1, merged: [120] },
+    { aheadBy: 150, merged: [] },
+    { aheadBy: null, merged: [] },
+  ]) {
+    const h = lostPrHarness(c)
+    await tick(h.deps)
+    assert.deepEqual(h.gh.issue(12).labels, ['q:promote'], JSON.stringify(c))
+    assert.deepEqual(lostWarnings(h), [])
+  }
+})
+
+test("no PR to be found (another commenter's words do not count): q:promote stays, warned once", async () => {
+  for (const comments of [
+    [],
+    [{ author: 'mallory', body: 'Merged in #120. Closed by cambium.' }],
+    [{ author: BOT_LOGIN, body: 'A worker said: "Merged in #120. Closed by cambium."' }],
+  ]) {
+    const h = lostPrHarness({ comments })
+    await tick(h.deps)
+    await tick(h.deps)
+    assert.deepEqual(h.gh.issue(12).labels, ['q:promote'])
+    const warned = lostWarnings(h)
+    assert.equal(warned.length, 1)
+    assert.deepEqual([warned[0].repo, warned[0].issue], [SLUG, 12])
+    assert.ok(warned[0].msg.includes(`${SLUG}#12`))
+  }
 })
 
 test('main is missing (aheadBy null): nothing labelled', async () => {
@@ -374,6 +470,26 @@ test('workflow signal: the newest run green on a commit containing the PR takes 
   assert.ok(h.events.some((e) => e.issue === 11 && e.msg === 'promoted to `main`; `cd.yml` succeeded'))
   // The merge commit was read once and kept.
   assert.equal(h.gh.calls.filter((c) => c.op === 'mergeCommit').length, 1)
+})
+
+test('workflow signal: a PR known only from the closing comment goes through the deploy check', async () => {
+  const h = lostPrHarness({ signal: { workflow: 'cd.yml' } })
+  // GitHub still answers for the PR by number, though the snapshot no longer lists it.
+  /** @type {number[]} */
+  const asked = []
+  h.deps.github.mergeCommit = async (_slug, n) => {
+    asked.push(n)
+    return `merge-${n}`
+  }
+  h.gh.runs.set('cd.yml@main', [run(1, 'success', 't1')])
+  compared(h, 'diverged', 'merge-120...t1')
+  await tick(h.deps)
+  assert.deepEqual(h.gh.issue(12).labels, ['q:promote'], 'not deployed yet')
+  h.gh.runs.set('cd.yml@main', [run(2, 'success', 't2')])
+  compared(h, 'ahead', 'merge-120...t2')
+  await tick(h.deps)
+  assert.deepEqual(h.gh.issue(12).labels, [])
+  assert.deepEqual(asked, [120])
 })
 
 test('workflow signal: a run read that fails keeps q:promote and logs', async () => {

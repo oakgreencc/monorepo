@@ -222,12 +222,16 @@ merging → promoted [merged] | abandoned
 
 Neither release graph has a timeout.
 
+With `release.enabled` off (and `from` ≠ `to`), only `promoted` and `abandoned` run: merged or closed PRs lose `q:promote`. Open ones are left alone, and nothing is prepared or merged.
+
 ### Awaiting promotion
 
 For repos where `release.from` ≠ `release.to` (enabled or not):
 
 - A merged agent PR not yet in `to` puts `q:promote` on each closed, cambium-owned issue it closes.
 - A closed `q:promote` issue whose PR is no longer ahead of `to` loses the label. Skipped while `to` is missing or `from` is more than 100 commits ahead.
+- The issue's PR is the one in its state marker, else a merged PR that closes it, else the one named in cambium's own closing comment ("Merged in #N. Closed by cambium."). The same words from anyone else are ignored.
+- No PR found: the issue keeps `q:promote`, and cambium logs one warning naming the issue. Remove the label by hand once the work is in `to`.
 
 ## rescue
 
