@@ -186,6 +186,8 @@ kbd{font:11px var(--mono);padding:0 5px;border:1px solid var(--line);border-bott
 h2.pane-title{font-size:22px;font-weight:300;line-height:1.25;letter-spacing:-.015em;color:var(--strong);margin:0;overflow-wrap:anywhere;text-wrap:balance}
 .pane-title .faint{font-weight:300}
 .actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3)}
+.pane-prs{list-style:none;margin:0;padding:0;display:grid;gap:var(--s2)}.pane-prs li{min-width:0}
+.pane-prs a{display:block;padding:4px 0;overflow-wrap:anywhere}
 .btn{display:inline-block;padding:4px 14px;border-radius:6px;border:1px solid var(--brand);background:var(--brand);color:var(--on-brand);font:inherit;font-weight:500;cursor:pointer;transition:background-color .15s ease-out,border-color .15s ease-out,color .15s ease-out}
 .btn:hover{text-decoration:none;background:color-mix(in srgb,var(--brand) 85%,#eef5ef);border-color:color-mix(in srgb,var(--brand) 85%,#eef5ef)}
 button.btn{background:none;border-color:var(--line);color:var(--strong)}button.btn:hover{background:none;border-color:var(--label);color:var(--label)}
@@ -581,6 +583,7 @@ body{display:block;height:auto;overflow:auto;padding-bottom:64px}
 #rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:58px;flex-direction:row;justify-content:space-around;padding:0 8px}#rail .mark,#rail .foot{display:none}
 .nav{width:auto;flex:1;grid-auto-flow:column;justify-content:center;gap:6px;align-items:center;font-size:12px}.nav b{font-size:15px}.nav .lamp{margin:0}
 #app{height:auto;display:block}.census{grid-template-columns:repeat(2,minmax(0,1fr))}.verdict{grid-column:1/-1;border-bottom:1px solid var(--line)}.cell{border-top:1px solid var(--line)}.census .cell:nth-child(even){border-left:0}
+.pane-prs a{padding:12px 0}
 #main{overflow:visible;padding:var(--s3)}#main.board-view{height:auto;overflow:visible}.ib{height:auto}.ib-side{display:block}.ib-pane{height:auto;padding:var(--s4)}
 .row{grid-template-columns:7px minmax(0,1fr) auto}.row-act{grid-column:2/-1;padding:0 12px 10px 13px}.flow6{grid-template-columns:repeat(2,minmax(0,1fr))}.stage:nth-child(odd){border-left:0}.stage:nth-child(n+3){border-top:1px solid var(--line)}}
 @media (prefers-reduced-motion:reduce){.nav,.cell,.act,.stage{transition:none}}
@@ -876,11 +879,12 @@ function inboxSplit(gh, multi, now) {
     rows.length ? h('div', { class: 'keys' }, h('kbd', {}, 'j'), ' ', h('kbd', {}, 'k'), ' move · ', h('kbd', {}, 'r'), ' answer · ', h('kbd', {}, 'o'), ' open on GitHub') : null)
 
   const d = sel || gone ? details.get(sel ? sel.key : ibSel) : null
-  const sig = JSON.stringify([ibSel, sel, gone && gone.updatedAt, traceIdx[ibSel], ago(sel && sel.at, now), acted.get(ibSel) || null,
+  const prs = sel || gone ? panePrs(gh.prs, sel || gone) : []
+  const sig = JSON.stringify([ibSel, sel, prs, gone && gone.updatedAt, traceIdx[ibSel], ago(sel && sel.at, now), acted.get(ibSel) || null,
     d && [d.loading && !d.data, d.error, d.stale, d.data, ago(d.fetchedAt, now),
       d.data && [ago(d.data.createdAt, now), d.data.status && ago(d.data.status.updatedAt, now), d.data.comments.map((c) => ago(c.createdAt, now))]]])
   const old = $('ib-pane')
-  const pane = sel || gone ? (old && old.dataset.sig === sig ? null : issuePane(sel, gone, d, multi, now, sig)) : h('section', { class: 'ib-pane calm', id: 'ib-pane' }, ring('wm'), h('p', { class: 'muted' }, 'Pick an item to read it here.'))
+  const pane = sel || gone ? (old && old.dataset.sig === sig ? null : issuePane(sel, gone, d, prs, multi, now, sig)) : h('section', { class: 'ib-pane calm', id: 'ib-pane' }, ring('wm'), h('p', { class: 'muted' }, 'Pick an item to read it here.'))
   return { ib: h('div', { class: 'ib' + (ibOpen ? ' open' : ''), id: 'ib' }, side, pane), side, pane }
 }
 
@@ -924,7 +928,7 @@ const sessionPart = (b) => h('div', { class: 'part session' },
     openLink(b.link)),
   h('p', { class: 'faint mono', title: 'The brief' }, b.path))
 
-function issuePane(sel, gone, d, multi, now, sig) {
+function issuePane(sel, gone, d, prs, multi, now, sig) {
   const base = sel || gone, repo = base.repo, data = d && d.data
   const url = (sel && sel.url) || gone.url
   const md = (src) => h('div', { class: 'md' }, markdown(src, h, { repo }))
@@ -945,7 +949,10 @@ function issuePane(sel, gone, d, multi, now, sig) {
     h('div', { class: 'actions' },
       /^https:\\/\\//.test(url || '') ? h('a', { class: 'act quiet', href: url, target: '_blank', rel: 'noopener' }, 'Open on GitHub') : null,
       m.pr ? h('span', { class: 'muted' }, 'closed PR ', link(m.pr.url, m.pr.text), ' ', h('span', { class: 'faint mono' }, m.pr.branch)) : null,
-      traceLink(repo, base.number)))
+      traceLink(repo, base.number)),
+    prs.length ? h('ul', { class: 'pane-prs', 'aria-label': 'Pull requests' }, prs.map((p) => h('li', {},
+      link(p.url, [h('span', { class: 'faint' }, 'PR #' + p.number + ' '), p.title]),
+      h('span', { class: 'meta' }, h('span', { class: 'pill' }, p.state), p.checks.map(([cls, text]) => h('span', { class: cls }, text)))))) : null)
 
   const PART = {
     gone: () => h('div', { class: 'banner warn part' }, h('b', {}, 'No longer in the inbox. '), "It has left q:human (or is no longer stranded). Showing it as last read; it won't refresh here."),
