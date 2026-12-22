@@ -108,8 +108,9 @@ export function wallClock(w, ageMs) {
 }
 
 /**
- * Where an agent PR is on its way in: checks, auto-merge, the merge queue, merged. A merged PR leaves the list, so
- * the last stage only ever shows as next. Each stage is `done`, `now`, `fail` or `todo`.
+ * Where an agent PR is on its way in: checks, the merge queue, merged. A merged PR leaves the list, so the last
+ * stage only ever shows as next. A PR with merge conflicts cannot go in, so its queue stage fails whatever its checks
+ * say. Each stage is `done`, `now`, `fail` or `todo`.
  * @param {any} p an agent PR
  * @returns {[label: string, state: string][]}
  */
@@ -118,12 +119,11 @@ export function stages(p) {
   const passed = p.checks === 'SUCCESS'
   const reported = p.checks || (p.tally && p.tally.passed + p.tally.failed + p.tally.pending)
   const checks = /** @type {any} */ (RED)[p.checks] ? 'fail' : passed ? 'done' : reported || !p.draft ? 'now' : 'todo'
-  const auto = p.inMergeQueue || p.autoMerge ? 'done' : p.mergeState === 'DIRTY' ? 'fail' : passed ? 'now' : 'todo'
+  const queue = p.mergeState === 'DIRTY' ? 'fail' : p.inMergeQueue ? 'now' : 'todo'
   const pos = p.inMergeQueue && p.queue && p.queue.position != null ? ' #' + p.queue.position : ''
   return [
     ['checks', checks],
-    ['auto-merge', auto],
-    ['queue' + pos, p.inMergeQueue ? 'now' : 'todo'],
+    ['queue' + pos, queue],
     ['merged', 'todo'],
   ]
 }
