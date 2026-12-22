@@ -3,7 +3,7 @@
 // selected, the filter menus, the figures and the reading pane's parts. Pure functions of their arguments, format.mjs
 // and queue-view.mjs, because page.mjs inlines their source with `toString()`; tests call them directly.
 import { ago, plural, usd } from './format.mjs'
-import { flaggedOf, inFlight, strandedOf } from './queue-view.mjs'
+import { flaggedOf, inFlight, strandedOf, tallyOf } from './queue-view.mjs'
 
 /**
  * What the Inbox says instead of a list when nothing needs you, or null when something does: no repos to read, a
@@ -197,6 +197,23 @@ export function paneHead(sel, data, now, fetchedAt) {
       : null,
     pr: sel && sel.pr ? { url: sel.pr.url, text: '#' + sel.pr.number, branch: sel.pr.branch } : null,
   }
+}
+
+/**
+ * The open agent PRs that close an issue, for the reading pane's head: each one's link, whether it is a draft, and its
+ * checks in words. The queue view carries no merged PRs; a stranded issue's closed one is paneHead's `pr`.
+ * @param {any[]} prs the queue view's PRs, every repo's @param {{ repo: string, number: number }} issue
+ */
+export function panePrs(prs, issue) {
+  return prs
+    .filter((p) => p.repo === issue.repo && p.closes.includes(issue.number))
+    .map((p) => ({
+      url: p.url,
+      number: p.number,
+      title: p.title,
+      state: p.draft ? 'draft' : 'open',
+      checks: tallyOf(p),
+    }))
 }
 
 /**

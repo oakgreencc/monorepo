@@ -12,6 +12,7 @@ import {
   lensOf,
   paneHead,
   paneParts,
+  panePrs,
   pickSelected,
   tagText,
   whyOf,
@@ -161,6 +162,56 @@ test('paneHead: why it is here, who opened it, when it moved, and a stranded iss
     [left.why, left.lens, left.opened, left.moved, left.pr],
     [['why', 'left the inbox'], null, null, null, null],
   )
+})
+
+test('panePrs: every open PR of the issue, with its state and checks; none from another repo, none when there is none', () => {
+  const repo = 'oakgreencc/monorepo'
+  const pr = (/** @type {number} */ number, /** @type {number[]} */ closes, extra = {}) => ({
+    repo,
+    number,
+    title: `PR ${number}`,
+    url: `https://github.com/${repo}/pull/${number}`,
+    closes,
+    draft: false,
+    checks: 'SUCCESS',
+    tally: { passed: 3, failed: 0, pending: 0 },
+    ...extra,
+  })
+  const prs = [
+    pr(20, [1]),
+    pr(21, [2]),
+    pr(22, [5, 2], { checks: 'FAILURE', tally: { passed: 1, failed: 1, pending: 0 } }),
+    pr(23, [3], { draft: true, checks: null, tally: null }),
+    pr(24, [1, 4], { repo: 'oakgreencc/other' }),
+  ]
+  const of = (/** @type {number} */ number) => panePrs(prs, { repo, number })
+  assert.deepEqual(of(1), [
+    {
+      url: `https://github.com/${repo}/pull/20`,
+      number: 20,
+      title: 'PR 20',
+      state: 'open',
+      checks: [['ok', '3 of 3 checks pass']],
+    },
+  ])
+  assert.deepEqual(
+    of(2).map((p) => [p.number, p.checks]),
+    [
+      [21, [['ok', '3 of 3 checks pass']]],
+      [
+        22,
+        [
+          [null, '1 of 2 checks pass'],
+          ['err', '1 failing'],
+        ],
+      ],
+    ],
+  )
+  assert.deepEqual(
+    of(3).map((p) => [p.state, p.checks]),
+    [['draft', [['faint', 'no checks reported']]]],
+  )
+  assert.deepEqual(of(4), [])
 })
 
 test('askCard: a decision leads with its question and choices, a chore or check with its steps', () => {

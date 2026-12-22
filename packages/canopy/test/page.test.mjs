@@ -61,6 +61,7 @@ test('the inlined view functions run on their own, with nothing from the page ar
     ['queueFigures', [s, a, 1, T0]],
     ['costFigure', [s.cost, 10]],
     ['inboxCalm', [s.github]],
+    ['panePrs', [s.github.prs, { repo: s.github.prs[0].repo, number: 12 }]],
     ['intakeBadge', [s]],
     ['intakeFigures', [s, T0]],
     ['sourceRows', [s, T0]],
