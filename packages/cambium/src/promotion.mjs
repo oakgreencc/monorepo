@@ -6,9 +6,11 @@
  *
  * - **Label.** A merged agent PR among `release.merged` (the PRs on `from` not yet in `to`) → each closed,
  *   cambium-owned issue it closes gains `q:promote` (and leaves every other queue).
- * - **Unlabel.** A closed issue with `q:promote` whose PR (the marker's `pr`, else a merged PR closing it) is no
- *   longer among `release.merged` → `q:promote` off. Skipped while `to` is missing or `from` is more than 100
- *   commits ahead (the comparison lists only the last 100, so an older PR would look promoted).
+ * - **Unlabel.** A closed issue with `q:promote` whose PR ({@link prOf}: the marker's `pr`, else a merged PR closing
+ *   it, else the one cambium's closing comment names) is no longer among `release.merged` → `q:promote` off.
+ *   Skipped while `to` is missing or `from` is more than 100 commits ahead (the comparison lists only the last
+ *   100, so an older PR would look promoted). No PR found: the label stays, with one warning per issue (kept in
+ *   the store, `promote.noPr:<repo>#<issue>`).
  * - **Signal.** `release.signal` `"merged"` (the default) unlabels on the above alone. `{ workflow }` also wants a
  *   deploy: the newest completed run of that workflow on `to` (watch.mjs {@link verdictOf}) succeeded, on a commit
  *   that contains the PR's merge commit. A failed newest run, no run yet, a run on an older commit, or a read
@@ -25,14 +27,16 @@ import { verdictOf } from './watch.mjs'
 export const COMPARE_WINDOW = 100
 
 /**
- * The issue → PR pairs to label and the issues to unlabel, for one repo's snapshot. Pure.
+ * The issues to label, the issues to unlabel, and those waiting whose PR cannot be found (`lost`), for one repo's
+ * snapshot. Pure.
+ * @typedef {{ label: import('./github.mjs').Issue[], unlabel: import('./github.mjs').Issue[], lost: import('./github.mjs').Issue[] }} Moves
  * @param {import('./github.mjs').Snapshot} snap
- * @returns {{ label: import('./github.mjs').Issue[], unlabel: import('./github.mjs').Issue[] }}
+ * @returns {Moves}
  */
 export function promotionMoves(snap) {
   const release = snap.release
-  /** @type {{ label: import('./github.mjs').Issue[], unlabel: import('./github.mjs').Issue[] }} */
-  const out = { label: [], unlabel: [] }
+  /** @type {Moves} */
+  const out = { label: [], unlabel: [], lost: [] }
   if (!release || release.aheadBy === null) return out
   const ahead = new Set(release.merged.map((p) => p.number))
   const mergedFor = mergedPrs(snap)
@@ -49,7 +53,8 @@ export function promotionMoves(snap) {
   for (const issue of snap.issues.values()) {
     if (issue.state !== 'CLOSED' || !issue.labels.includes(Q.promote)) continue
     const pr = prOf(issue, mergedFor)
-    if (pr !== null && !ahead.has(pr)) out.unlabel.push(issue)
+    if (pr === null) out.lost.push(issue)
+    else if (!ahead.has(pr)) out.unlabel.push(issue)
   }
   return out
 }
@@ -62,8 +67,30 @@ function mergedPrs(snap) {
   return out
 }
 
-/** The issue's PR: the marker's `pr`, else a merged PR closing it. @param {import('./github.mjs').Issue} issue @param {Map<number, number>} mergedFor */
-const prOf = (issue, mergedFor) => issue.stateComment?.marker.pr ?? mergedFor.get(issue.number) ?? null
+/** The whole comment close-out closes a merged issue with (graphs/pr.mjs `close-out`). */
+const MERGED_IN = /^Merged in #(\d+)\. Closed by cambium\.$/
+
+/**
+ * The PR cambium's own closing comment names, from the comments the snapshot already holds; the newest one wins.
+ * Only a comment by the login that wrote the state comment counts: anyone can type the same words.
+ * @param {import('./github.mjs').Issue} issue @returns {number | null}
+ */
+function closedWithPr(issue) {
+  const cambium = issue.stateComment?.author
+  if (!cambium) return null
+  for (const c of (issue.comments ?? []).toReversed()) {
+    const m = c.author === cambium ? MERGED_IN.exec(c.body.trim()) : null
+    if (m) return Number(m[1])
+  }
+  return null
+}
+
+/**
+ * The issue's PR: the marker's `pr`, else a merged PR closing it, else the one the closing comment names (a merged
+ * PR soon leaves the snapshot).
+ * @param {import('./github.mjs').Issue} issue @param {Map<number, number>} mergedFor
+ */
+const prOf = (issue, mergedFor) => issue.stateComment?.marker.pr ?? mergedFor.get(issue.number) ?? closedWithPr(issue)
 
 /**
  * The unlabel candidates a `{ workflow }` signal lets go: those whose PR's merge commit the newest completed run
@@ -126,6 +153,16 @@ export async function trackPromotion(deps, ctx) {
     const signal = repo.release.signal
     const unlabel = signal === 'merged' ? moves.unlabel : await deployed(deps, slug, snap, moves.unlabel, signal)
     const to = snap.release?.to
+    for (const { number } of moves.lost) {
+      const warned = `promote.noPr:${key(slug, number)}`
+      if (deps.store.get(warned) !== null) continue
+      deps.log(
+        'warn',
+        `${key(slug, number)} keeps \`${Q.promote}\`: its PR cannot be found, so cambium cannot tell whether it is in \`${to}\`; remove the label by hand once it is`,
+        { repo: slug, issue: number },
+      )
+      deps.store.set(warned, '1')
+    }
     await each(
       deps,
       label,

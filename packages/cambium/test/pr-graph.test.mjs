@@ -110,6 +110,15 @@ test('green → graft pr merge; merged → issue closed, branch deleted', async 
   assert.deepEqual(h.ops('deleteBranch'), [[SLUG, 'agent/issue-50']])
 })
 
+test('close-out after a merge writes the PR number to a marker that had none', async () => {
+  const h = submitted({ pr: { state: 'MERGED' }, marker: { pr: null } })
+  assert.equal(h.gh.marker(50)?.pr, null)
+  await tick(h.deps)
+  assert.equal(h.gh.issue(50).state, 'CLOSED')
+  assert.equal(h.gh.marker(50)?.node, 'close-out')
+  assert.equal(h.gh.marker(50)?.pr, 500)
+})
+
 test('a v1 marker resting at ci-running is assessed, not restarted (graph v1 → v2)', async () => {
   const h = submitted({ pr: { checks: 'SUCCESS' }, marker: { node: 'ci-running', graphVersion: 1, status: 'waiting' } })
   await tick(h.deps)

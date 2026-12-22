@@ -402,6 +402,30 @@ test('release off, or from === to: the graphs do nothing', async () => {
   }
 })
 
+test('release off: merged and closed q:promote PRs lose the label; an open one is left alone, nothing is prepared', async () => {
+  const labels = ['q:promote']
+  const h = promoHarness({
+    aheadBy: 5,
+    release: { enabled: false },
+    prs: [
+      { number: 41, state: 'MERGED', head: 'release/2026-11-01-1', labels },
+      { number: 42, state: 'CLOSED', head: 'release/2026-11-02-1', labels },
+      { number: 43, head: 'release/2026-11-03-1', labels, approved: true },
+    ],
+  })
+  await tick(h.deps)
+  assert.deepEqual(
+    [41, 42, 43].map((n) => h.pr(n).labels),
+    [[], [], labels],
+  )
+  assert.equal(h.marker(41)?.node, 'promoted')
+  assert.equal(h.marker(42)?.node, 'abandoned')
+  assert.equal(h.pr(43).state, 'OPEN')
+  assert.equal(h.marker(43), null)
+  assert.deepEqual(h.ops(), ['writeState', 'label', 'writeState', 'label'], 'no merge, no PR, no branch')
+  assert.equal(h.deps.store.get(lastRunKey(SLUG)), null)
+})
+
 // ---- release-promote
 
 test('promote: an approved q:promote PR is merged through graft, waits at merging, exits on merge', async () => {
