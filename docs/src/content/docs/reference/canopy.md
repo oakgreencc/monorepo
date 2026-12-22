@@ -91,6 +91,10 @@ Approvals are matched before the other groups.
 | `o`                   | Open on GitHub                    |
 | `Escape`              | Back to the list (narrow screens) |
 
+### Pull requests
+
+The reading pane lists the open `agent/*` pull requests that close the issue, under its title. Each shows its number and title as a link, whether it is open or a draft, and its checks. An issue with none shows no list. Merged pull requests are not listed, because the [queue view](#queue-view) does not carry them. A stranded issue shows its closed pull request instead.
+
 ### Interactive session
 
 The reading pane's action box starts with the ask from cambium's state comment, above the answer box. For `ask:decide` it shows the question, the options and the recommendation. For `ask:chore` it shows the steps under **What to do**, and for `ask:verify` the check under **Check this**, each followed by **Mark done**. With no ask in the state comment, it shows one line for the item's group, and cambium's hand-off reason, when there is one, under **cambium's full reason**.
