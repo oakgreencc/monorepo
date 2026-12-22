@@ -21,7 +21,8 @@
  *              "Superseded by" comment, after the new PR opens.
  * - `release-promote`: `q:promote` is its queue. It enters at `merge` once the PR is approved, merges through
  *   `graft pr merge --auto` (auto-merge, or a merge now when the PR is clean), waits at `merging`, and exits at
- *   `promoted` (merged) or `abandoned` (closed unmerged), taking `q:promote` off.
+ *   `promoted` (merged) or `abandoned` (closed unmerged), taking `q:promote` off. The exits run with the repo's
+ *   daily release off too; the rest does not.
  *
  * Neither graph has a timeout: the daily cleanup is the only 24 h rule.
  */
@@ -555,9 +556,10 @@ export function promoteStart(pr) {
 export const lastRunKey = (slug) => `release.lastRun:${slug}`
 
 /**
- * The tick's Release step, per repo with `release` on (and `from` ≠ `to`), on a tick that read
- * the release part (`fresh`): release-prepare when it is due, then a release-promote turn for each `q:promote` PR. One repo's failure is logged; the rest
- * still run.
+ * The tick's Release step, per repo whose `from` ≠ `to`, on a tick that read
+ * the release part (`fresh`): release-prepare when it is due, then a release-promote turn for each `q:promote` PR.
+ * With `release` off, only the merged or closed `q:promote` PRs take their turn, which takes the label off: nothing
+ * is prepared or merged. One repo's failure is logged; the rest still run.
  *
  * @param {import('../tick-ctx.mjs').Deps} deps @param {import('../tick-ctx.mjs').Ctx} tick
  */
@@ -566,12 +568,12 @@ export async function releaseGraphs(deps, tick) {
     const { enabled, time, from, to } = repo.release
     const release = tick.snaps.get(repo.slug)?.release
     // A kept release answer (not read this tick, github.mjs) waits for the next read: its PRs may be stale.
-    if (!enabled || from === to || !release || release.fresh === false) continue
+    if (from === to || !release || release.fresh === false) continue
     /** @param {PromotionPr} [pr] @returns {ReleaseCtx} */
     const ctxFor = (pr) => ({ ...deps, tick, subject: { slug: repo.slug, repo, release, pr } })
     try {
       const last = deps.store.get(lastRunKey(repo.slug))
-      if (releaseDue(tick.now, last === null ? null : Number(last), time)) {
+      if (enabled && releaseDue(tick.now, last === null ? null : Number(last), time)) {
         deps.store.set(lastRunKey(repo.slug), String(tick.now))
         await drive(releasePrepare, ctxFor(), { node: releasePrepare.entry.node, input: {} })
       }
@@ -579,6 +581,7 @@ export async function releaseGraphs(deps, tick) {
       deps.log('error', `release-prepare: ${/** @type {Error} */ (err)?.message ?? err}`, { repo: repo.slug })
     }
     for (const pr of [...release.prs]) {
+      if (!enabled && pr.state === 'OPEN') continue
       const at = promoteStart(pr)
       if (!at) continue
       try {
