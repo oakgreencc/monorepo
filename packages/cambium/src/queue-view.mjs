@@ -6,7 +6,8 @@
  */
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { columnOf, Q, WAIT } from './labels.mjs'
+import { openBlockers } from './blockers.mjs'
+import { columnOf, Q, queueOf, WAIT } from './labels.mjs'
 
 export const QUEUES_VERSION = 1
 
@@ -102,6 +103,23 @@ export function decideOf(i) {
   }
 }
 
+/**
+ * Held by an open "blocked by" issue (blockers.mjs): in a queue, or out of them with a state comment (its PR is
+ * open), and no worker running. Whatever queue it rests in, it waits for its blockers and not for a slot or a person.
+ * @param {Issue} i
+ */
+export const isBlocked = (i) =>
+  i.state === 'OPEN' &&
+  openBlockers(i).length > 0 &&
+  (queueOf(i.labels) !== null || i.stateComment !== null) &&
+  !['running', 'promote'].includes(columnOf(i.labels) ?? '')
+
+/** The board column of an issue: `waiting` while {@link isBlocked}, else what its labels say. @param {Issue} i */
+const placeOf = (i) => {
+  if (i.state === 'CLOSED') return i.labels.includes(Q.promote) ? 'promote' : null
+  return isBlocked(i) ? 'waiting' : columnOf(i.labels)
+}
+
 const labelValue = (/** @type {string[]} */ labels, /** @type {string} */ prefix) =>
   labels.find((l) => l.startsWith(prefix))?.slice(prefix.length) ?? null
 
@@ -123,10 +141,12 @@ function itemOf(repo, i, col) {
   if (decide) item.decide = decide
   if (col !== 'waiting') return item
   const marker = /** @type {any} */ (i.stateComment?.marker ?? null)
-  const kind = i.labels.includes(WAIT.blocked) ? 'blocked' : 'deferred'
+  const kind = i.labels.includes(WAIT.blocked) || isBlocked(i) ? 'blocked' : 'deferred'
+  // Triage's reason in q:intake; elsewhere what the last run left (the first line).
+  const reason = i.labels.includes(Q.intake) ? marker?.deferReason : marker?.lastFailure?.split('\n')[0]
   item.wait = {
     kind,
-    reason: typeof marker?.deferReason === 'string' ? marker.deferReason : null,
+    reason: typeof reason === 'string' ? reason : null,
     until: kind === 'deferred' && typeof marker?.deferUntil === 'string' ? marker.deferUntil : null,
     ...(kind === 'deferred' && marker?.wakeOn?.workflow
       ? { on: { workflow: marker.wakeOn.workflow, branch: marker.wakeOn.branch, sha: marker.wakeOn.sha ?? null } }
@@ -189,7 +209,7 @@ export function detailOf(repo, i) {
 }
 
 /**
- * One repo's snapshot → its board. Open queued issues by column (a closed one only in Promote, while it keeps
+ * One repo's snapshot → its board. Open queued issues by column, blocked ones in `waiting` ({@link isBlocked}; a closed one only in Promote, while it keeps
  * `q:promote`), the open `agent/*` PRs, and the open issues in no queue whose `agent/*` PR closed unmerged with no
  * open PR to replace it.
  * @param {string} repo @param {Snapshot} snap
@@ -198,7 +218,7 @@ export function detailOf(repo, i) {
 export function boardOf(repo, snap) {
   const columns = emptyColumns()
   for (const i of snap.issues.values()) {
-    const col = i.state === 'CLOSED' ? (i.labels.includes(Q.promote) ? 'promote' : null) : columnOf(i.labels)
+    const col = placeOf(i)
     if (col) columns[col].push(itemOf(repo, i, col))
   }
   const prs = snap.prs
@@ -231,7 +251,7 @@ export function boardOf(repo, snap) {
       if (n.state !== 'OPEN' || covered.has(n.number)) continue
       // An issue the snapshot holds is one cambium read for a queue or a PR; only one in no queue is stranded.
       const known = snap.issues.get(n.number)
-      if (known && columnOf(known.labels)) continue
+      if (known && placeOf(known)) continue
       covered.add(n.number)
       const labels = known?.labels ?? []
       stranded.push({

@@ -110,6 +110,14 @@ test('costIndex and withCosts: items gain per-issue cost by phase; flagged ones 
   assert.deepEqual(withCosts(group(graphqlAnswer(), REPO), null).flagged, [], 'no heartbeat: no costs')
 })
 
+test('a flagged issue held by an open blocker waits for that, not for you', () => {
+  const d = judge(withCostRepos(), { now: T0 }).data
+  const gh = group(graphqlAnswer(), REPO)
+  const item = { repo: REPO, number: 17, wait: { kind: 'blocked', reason: null, until: null, blockers: [] } }
+  const columns = /** @type {any} */ ({ ...gh.columns, waiting: [item] })
+  assert.deepEqual(withCosts({ ...gh, columns }, d).flagged, [])
+})
+
 test('a flagged issue already in q:human is tagged flag:cost there, not listed twice', () => {
   const d = judge(withCostRepos(), { now: T0 }).data
   d.repos[0].cost.issues[1].flagged = true // #4, in q:human

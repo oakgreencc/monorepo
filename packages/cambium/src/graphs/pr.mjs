@@ -8,7 +8,10 @@
  *   otherwise `graft pr merge --auto`. A refusal a human must clear → `q:human` + `why:approve`.
  * - rework: red CI, a conflict, or changes requested → back to the task graph through `q:task`, with the PR's
  *   state as the reason (a fresh attempt budget, at most `phases.task.maxReworks` reworks). Red CI while the base
- *   is red (base-health.mjs) holds instead, except on the repair issue.
+ *   is red (base-health.mjs) holds instead, except on the repair issue. So does any rework while the issue has an open
+ *   blocker (blockers.mjs).
+ * - update-branch: red CI from before the issue's last blocker closed, on a branch behind its base → update the branch
+ *   and judge the new head's CI, before any worker starts.
  * - close: the issue is closed, or a newer agent PR closes the same issue → the PR is closed with a comment.
  * - human: reworks spent, a merge only a human may make, auto-merge armed and green but BLOCKED for
  *   `mergeStallMinutes` (the reason names the blocker where GitHub says, merge-stall.mjs), or not merged within
@@ -21,6 +24,7 @@
  * An issue already in `q:human` is the human's: the PR graph only takes it back to merge a PR that is green and
  * clean (a worker's PR that landed after its issue was handed over), never to rework or close it.
  */
+import { freshOpenBlockers, lastUnblockedAt, openBlockers, unblockedSince } from '../blockers.mjs'
 import { projectOf } from '../config.mjs'
 import { z } from 'zod'
 import { defineGraph, defineNode, END } from '../graph/index.mjs'
@@ -29,6 +33,7 @@ import { Q, WHY } from '../labels.mjs'
 import { withHistory } from '../marker.mjs'
 import { baseRed, isRepair } from '../base-health.mjs'
 import { blockedMinutes, readRules, stallReason } from '../merge-stall.mjs'
+import { serverError } from '../read.mjs'
 import { declare, failure, issueOf, landAt, nodeAt, snapOf, task } from './task.mjs'
 
 /**
@@ -89,18 +94,24 @@ function reworkReason(pr) {
 
 const merged = (/** @type {{ to: string }} */ o) => o.to === 'merged'
 const toMerge = (/** @type {{ to: string }} */ o) => o.to === 'merge'
+const toUpdate = (/** @type {{ to: string }} */ o) => o.to === 'update'
 const toRework = (/** @type {{ to: string }} */ o) => o.to === 'rework'
 const toClose = (/** @type {{ to: string }} */ o) => o.to === 'close'
 const toHumanInbox = (/** @type {{ to: string }} */ o) => o.to === 'human'
+const updateRefused = (/** @type {{ to: string }} */ o) => o.to === 'rework'
 const needsApproval = (/** @type {{ to: string }} */ o) => o.to === 'human'
 const reworksSpent = (/** @type {{ to: string }} */ o) => o.to === 'human'
 
 // ---- Nodes
 
+const ReworkIn = z.object({ ...failure, pr: z.number().int(), failedSha: z.string().nullable() })
+const UpdateIn = ReworkIn.extend({ branch: z.string(), behind: z.number().int(), base: z.string() })
+
 const Assessed = z.discriminatedUnion('to', [
   z.object({ to: z.literal('merged'), pr: z.number().int() }),
   z.object({ to: z.literal('merge'), pr: z.number().int(), branch: z.string() }),
-  z.object({ to: z.literal('rework'), ...failure, pr: z.number().int(), failedSha: z.string().nullable() }),
+  ReworkIn.extend({ to: z.literal('rework') }),
+  UpdateIn.extend({ to: z.literal('update') }),
   z.object({ to: z.literal('close'), pr: z.number().int(), reason: z.string() }),
   z.object({ to: z.literal('human'), ...failure, why: z.string() }),
   z.object({ to: z.literal('hold') }),
@@ -113,7 +124,7 @@ const assess = declare(
     output: Assessed,
     // Assessed every tick for every settled PR: a hold is the common case and traced only as a count.
     idle: (/** @type {any} */ o) => o?.to === 'hold',
-    /** Decide, in order: merged, close, rework, merge, stall, hold. Reads only; the next node writes. @param {{}} _ @param {TaskCtx} ctx */
+    /** Decide, in order: merged, close, update, rework, merge, stall, hold. Reads only; the next node writes. @param {{}} _ @param {TaskCtx} ctx */
     run: async (_, ctx) => {
       const issue = issueOf(ctx)
       const pr = prOf(ctx)
@@ -121,6 +132,10 @@ const assess = declare(
       const human = issue.labels.includes(Q.human)
       const hold = /** @type {const} */ ({ to: 'hold' })
       const ref = { pr: pr.number, branch: pr.branch }
+      const blocked = openBlockers(issue).length > 0
+      const r = m.mergeRefusal
+      const refusedHere = Boolean(r && r.sha === pr.headSha)
+      const retryDue = !r || ctx.tick.now - Date.parse(r.at) > MERGE_RETRY_MINUTES * MIN
       if (pr.state === 'MERGED') return { to: 'merged', pr: pr.number }
 
       if (issue.state !== 'OPEN')
@@ -132,21 +147,32 @@ const assess = declare(
         // Red CI on a red base is most likely the base's (base-health.mjs): no rework is charged for it, and the PR
         // is assessed again once the base is green. The repair issue's own PR is reworked as usual.
         if (why?.outcome === 'ci-red' && baseRed(snapOf(ctx)) && !isRepair(issue)) return hold
-        if (why) return { to: 'rework', ...why, pr: pr.number, failedSha: pr.headSha }
+        if (why) {
+          // Red from before the last blocker closed says nothing about the work: a new head on today's base does.
+          if (blocked || (await freshOpenBlockers(ctx, ctx.subject.slug, issue)).length) return hold
+          const what = { ...why, pr: pr.number, failedSha: pr.headSha }
+          if (why.outcome === 'ci-red') {
+            // Just updated (or refused): GitHub may still show the head that was replaced.
+            if (refusedHere && !retryDue) return hold
+            if (unblockedSince(issue.blockedBy, m.submittedAt ?? pr.createdAt)) {
+              const { behind, base } = await ctx.github.behindBase(ctx.subject.slug, pr.number)
+              if (behind > 0) return { to: 'update', ...what, branch: pr.branch, behind, base }
+            }
+          }
+          return { to: 'rework', ...what }
+        }
       }
 
       const green =
         pr.checks === 'SUCCESS' && pr.mergeable !== 'CONFLICTING' && pr.reviewDecision !== 'CHANGES_REQUESTED'
-      const r = m.mergeRefusal
-      const refusedHere = Boolean(r && r.sha === pr.headSha)
       // In q:human because of a refusal on this head: the human's, until the head changes.
       if (human && (!green || (refusedHere && m.graph === prGraph.name))) return hold
       const merges = repoOf(ctx)?.merge === 'green'
       if (green && merges && !pr.autoMerge && !pr.inMergeQueue) {
-        if (!refusedHere || !r || ctx.tick.now - Date.parse(r.at) > MERGE_RETRY_MINUTES * MIN)
-          return { to: 'merge', ...ref }
+        if (!refusedHere || retryDue) return { to: 'merge', ...ref }
       }
-      if (human) return hold
+      // A blocked issue waits for its blockers, not for a person.
+      if (human || blocked) return hold
 
       // Armed, green, and still BLOCKED: a rule its checks do not show (a ruleset review, a code owner's review, a
       // required check that never reports) holds it, and nothing on cambium's side will change that. The base's
@@ -167,7 +193,9 @@ const assess = declare(
         }
       }
 
-      const since = submittedAt(pr, m)
+      // The time it was blocked does not count.
+      const submitted = submittedAt(pr, m)
+      const since = submitted && Math.max(submitted, lastUnblockedAt(issue))
       const cap = ctx.config.mergeQueueMinutes
       if (since !== null && ctx.tick.now - since > cap * MIN)
         return {
@@ -183,7 +211,7 @@ const assess = declare(
   {
     queue: null,
     running: false,
-    about: 'Reads the PR and decides, in order: merged, close, rework, merge, stall or hold. Writes nothing.',
+    about: 'Reads the PR and decides, in order: merged, close, update, rework, merge, stall or hold. Writes nothing.',
   },
 )
 
@@ -255,7 +283,53 @@ const merge = declare(
   },
 )
 
-const ReworkIn = z.object({ ...failure, pr: z.number().int(), failedSha: z.string().nullable() })
+const updateBranch = declare(
+  defineNode({
+    name: 'update-branch',
+    input: UpdateIn,
+    output: z.discriminatedUnion('to', [
+      z.object({ to: z.literal('done') }),
+      ReworkIn.extend({ to: z.literal('rework') }),
+    ]),
+    /**
+     * Bring the base, and so the closed blocker's fix, into a red branch. The new head counts as a new submission: its
+     * CI is judged as any other (green merges, red is a rework), and it is not updated again for the same unblocking.
+     * GitHub unwell throws, so the next tick asks again; any other refusal (a conflict) needs the worker.
+     * @param {z.infer<typeof UpdateIn>} input @param {TaskCtx} ctx
+     */
+    run: async (input, ctx) => {
+      const { slug } = ctx.subject
+      const issue = issueOf(ctx)
+      const m = markerOf(issue)
+      const { behind, base, branch, ...what } = input
+      try {
+        await ctx.github.updatePull(slug, input.pr)
+      } catch (err) {
+        const msg = String(/** @type {Error} */ (err)?.message ?? err)
+        if (serverError(msg)) throw err
+        return { to: 'rework', ...what, reason: `${what.reason}\ncould not update the branch from ${base}: ${msg}` }
+      }
+      const at = iso(ctx.tick.now)
+      const reason = `unblocked, and PR #${input.pr} was ${behind} commit${behind === 1 ? '' : 's'} behind ${base}; updated it, waiting for CI on the new head`
+      await landAt(prGraph, ctx, 'update-branch', {
+        ...withHistory(m, { at, attempt: m.attempt, outcome: 'branch-updated', pr: input.pr, reason }),
+        phase: 'task',
+        pr: input.pr,
+        branch,
+        submittedAt: iso(Math.max(ctx.tick.now, lastUnblockedAt(issue))),
+        mergeRefusal: { sha: input.failedSha, at, reason },
+        input: null,
+      })
+      ctx.log('info', reason, { repo: slug, issue: issue.number })
+      return { to: 'done' }
+    },
+  }),
+  {
+    queue: null,
+    running: false,
+    about: 'Unblocked with red CI on a branch behind its base: updates the branch, so CI judges it again.',
+  },
+)
 
 const rework = declare(
   defineNode({
@@ -444,16 +518,19 @@ export const prGraph = defineGraph({
   about: 'Takes an agent PR whose CI has settled to merged, reworked, closed or a human.',
   version: 1,
   entry: { node: 'assess', input: () => ({}) },
-  nodes: [assess, merge, rework, closePr, closeOut, toHuman],
+  nodes: [assess, merge, updateBranch, rework, closePr, closeOut, toHuman],
   edges: [
     ['assess', 'close-out', merged],
     ['assess', 'merge', toMerge],
+    ['assess', 'update-branch', toUpdate],
     ['assess', 'rework', toRework],
     ['assess', 'close-pr', toClose],
     ['assess', 'to-human', toHumanInbox],
     ['assess', END],
     ['merge', 'to-human', needsApproval],
     ['merge', END],
+    ['update-branch', 'rework', updateRefused],
+    ['update-branch', END],
     ['rework', 'to-human', reworksSpent],
     ['rework', END],
     ['close-pr', END],

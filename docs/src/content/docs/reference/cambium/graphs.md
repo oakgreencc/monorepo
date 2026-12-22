@@ -13,7 +13,7 @@ Steps act once; waits hold until polled ready. Each node declares the queue labe
 | ---------- | ---------------------------------------------------------------------------------------------------- |
 | Read       | One GraphQL query per repo: queued issues, agent PRs with checks, merge state, review decision, newest 20 comments per issue; with `intake.adopt`, the oldest 20 open issues in no queue. |
 | Reconcile  | Polls `worker-running` / `triaging` / `diagnosing` for each tracked worker; kills workers over their cap; tears down worktrees. A worker whose finished run cannot be written to GitHub is kept and retried after 1 minute, doubling to at most 1 hour. |
-| Watch      | One [PR graph](#pr) turn per eligible PR; then awaiting-promotion tracking.                           |
+| Watch      | Resumes issues whose last [blocker](#blocked-issues) closed; one [PR graph](#pr) turn per eligible PR; then awaiting-promotion tracking.                           |
 | Sweep      | A `running` lease with this host (or none) and no tracked worker goes to its node's recovery.         |
 | Adopt      | An open issue in no queue that cambium has never handled, and no agent PR names, gains `q:intake`. |
 | Schedule   | Starts Task workers by priority then age up to `phases.task.cap`; wakes replied-to issues; starts triage up to `phases.dispatch.cap`. |
@@ -56,6 +56,7 @@ One turn per tick for each agent PR (head `agent/*`) closing a cambium-owned iss
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `assess`    | Picks the next node (order below).                                                                                                             |
 | `merge`     | Behind base: `graft pr update` (`branch-updated`). Else `graft pr merge --auto` (`merge-armed`). A refusal is recorded (`merge-refused`) and retried on a new head or after 10 min; a human-only refusal goes to `to-human` (`why:approve`). |
+| `update-branch` | `graft pr update` on a red branch behind its base, once its issue is unblocked (`branch-updated`). A refusal, such as a conflict, goes to `rework`. |
 | `rework`    | Back to the task graph at `start-worker` in `q:task`: attempt 1 of a fresh `maxAttempts`, `reworks + 1`, reason as `lastFailure`, head as `failedSha`. Past `maxReworks`: `to-human` (`why:budget`). |
 | `close-pr`  | Closes the PR with the reason and `Closed by cambium.`                                                                                         |
 | `close-out` | Marker done, out of every queue, issue closed (`Merged in #n. Closed by cambium.`), branch deleted.                                            |
@@ -66,19 +67,39 @@ One turn per tick for each agent PR (head `agent/*`) closing a cambium-owned iss
 1. Merged → `close-out`.
 2. Issue closed → `close-pr`.
 3. A newer open agent PR closes the same issue → `close-pr` (superseded).
-4. Red CI, `mergeable: CONFLICTING` or `CHANGES_REQUESTED` → `rework`.
+4. Red CI, `mergeable: CONFLICTING` or `CHANGES_REQUESTED`: nothing while the issue is [blocked](#blocked-issues); `update-branch` when CI went red before the last blocker closed and the branch is behind its base; else `rework`.
 5. Green, clean, repo `merge` is `"green"`, nothing armed, no refusal on this head within 10 min → `merge`.
 6. Auto-merge armed, green, and GitHub reports `BLOCKED` `mergeStallMinutes` after arming → `to-human` (`why:approve`, outcome `merge-blocked`). The reason names the [blocker](#stalled-merges) where it can be read.
 7. Not merged `mergeQueueMinutes` after submission → `to-human` (`why:approve`).
 8. Otherwise nothing this tick.
 
 ```text
-assess → close-out [merged] | merge [toMerge] | rework [toRework] | close-pr [toClose] | to-human [toHumanInbox] | end
+assess → close-out [merged] | merge [toMerge] | update-branch [toUpdate] | rework [toRework] | close-pr [toClose] | to-human [toHumanInbox] | end
 merge  → to-human [needsApproval] | end
+update-branch → rework [updateRefused] | end
 rework → to-human [reworksSpent] | end
 ```
 
 For an issue in `q:human`, the PR graph only merges a green, clean PR (not on a head a human-only refusal sent there). It never reworks or closes one.
+
+### Blocked issues
+
+An issue in `q:task`, or with an open agent PR, is held while a GitHub "blocked by" issue is open.
+
+| While blocked | Result |
+| ------------- | ------ |
+| `q:task` | No worker starts. |
+| A worker fails or hands off | Requeued at the same attempt (`blocked`). Links are read when the run is judged. |
+| PR red, conflicting or changes requested | No rework. A green PR still merges. |
+
+| When the last blocker closes | Result |
+| ---------------------------- | ------ |
+| PR red and behind its base | `update-branch`; no worker until CI on the new head has a verdict. |
+| PR red, not behind | `rework`. |
+| No PR | A worker starts as usual. |
+| `q:human` with `why:budget` alone, parked before the close | As above, with a fresh budget (`unblocked`). Once per unblocking. |
+
+An issue in `q:human` for any other reason, or after a hand-off, is not resumed.
 
 ### Stalled merges
 

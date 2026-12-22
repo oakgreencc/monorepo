@@ -41,8 +41,8 @@ export function costIndex(data) {
 
 /**
  * The GitHub view with costs: each column item and stranded issue gains `cost` (null when cambium reports none),
- * and `flagged` lists the session candidates that are not already in the Inbox (`q:human` or stranded), as items
- * built from the heartbeat.
+ * and `flagged` lists the session candidates that are not already in the Inbox (`q:human` or stranded) nor blocked by
+ * an open issue (they wait for that, not for a person), as items built from the heartbeat.
  *
  * @template {{ columns: Record<string, any[]>, stranded?: any[] }} G
  * @param {G} github @param {any} data the judged heartbeat's `data`, or null
@@ -53,11 +53,12 @@ export function withCosts(github, data) {
   const add = (/** @type {any} */ i) => ({ ...i, cost: idx.get(key(i.repo, i.number))?.cost ?? null })
   const columns = Object.fromEntries(Object.entries(github.columns).map(([k, xs]) => [k, (xs ?? []).map(add)]))
   const stranded = (github.stranded ?? []).map(add)
-  const inbox = new Set([...(columns.human ?? []), ...stranded].map((i) => key(i.repo, i.number)))
+  const blocked = (columns.waiting ?? []).filter((i) => i.wait?.kind === 'blocked')
+  const skip = new Set([...(columns.human ?? []), ...stranded, ...blocked].map((i) => key(i.repo, i.number)))
   /** @type {CostItem[]} */
   const flagged = []
   for (const [k, { repo, issue, cost }] of idx) {
-    if (!cost.flagged || inbox.has(k)) continue
+    if (!cost.flagged || skip.has(k)) continue
     const labels = Array.isArray(issue.labels)
       ? issue.labels.filter((/** @type {unknown} */ l) => typeof l === 'string')
       : []

@@ -49,7 +49,7 @@ test('pr graph: valid, enters at assess, every outcome is an edge', () => {
   assert.equal(prGraph.entry.node, 'assess')
   assert.deepEqual(
     prGraph.nodes.map((n) => n.name),
-    ['assess', 'merge', 'rework', 'close-pr', 'close-out', 'to-human'],
+    ['assess', 'merge', 'update-branch', 'rework', 'close-pr', 'close-out', 'to-human'],
   )
   assert.ok(
     prGraph.nodes.every((n) => n.kind === 'node'),

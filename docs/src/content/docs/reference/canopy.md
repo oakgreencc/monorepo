@@ -57,10 +57,10 @@ One line over every view, from `/api/state`'s `census`. Hover a number for its d
 | Figure           | Counts                                                                                           |
 | ---------------- | ------------------------------------------------------------------------------------------------ |
 | Verdict          | `down` (no fresh heartbeat), `warn` (a step, a GitHub read or a recent error failed), `working`, `waiting` (only you can move it) or `idle`. |
-| Needs you        | `q:human` items, stranded issues and session candidates.                                         |
+| Needs you        | `q:human` items that are not blocked, stranded issues and session candidates.                                         |
 | Working          | Live workers on this host, against cambium's task cap.                                           |
 | Ready to work    | `q:intake` (awaiting triage) and `q:task`.                                                       |
-| Parked           | `q:intake` with `wait:deferred` or `wait:blocked`.                                               |
+| Parked           | `q:intake` with `wait:deferred`, and any queued or submitted issue with an open "blocked by" issue. |
 | In review        | Open `agent/*` pull requests.                                                                    |
 | Awaiting release | `q:promote`: merged, not yet released.                                                           |
 | CI               | cambium's watched workflows: passing of total, or the number failing.                            |
@@ -108,6 +108,7 @@ A `q:human` item cambium wrote a session brief for (`<home>/briefs/<owner>__<nam
 | `running` with `q:intake`                          | Triage                       |
 | `running` with `q:task`                            | Running                      |
 | `q:intake` with `wait:deferred` or `wait:blocked`  | Deferred / Blocked (waiting) |
+| Any but `running` or `q:promote`, with an open "blocked by" issue | Deferred / Blocked (waiting) |
 | `q:intake`                                         | Intake                       |
 | `q:task`                                           | Task                         |
 | `q:promote` (open, or closed and not yet promoted) | Promote                      |

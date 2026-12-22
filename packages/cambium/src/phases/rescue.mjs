@@ -11,6 +11,7 @@
  */
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
+import { openBlockers } from '../blockers.mjs'
 import { branchIssue } from '../snapshot.mjs'
 import { MIN } from '../issue-state.mjs'
 import { Q, RUNNING } from '../labels.mjs'
@@ -128,7 +129,11 @@ export function findStuck(snap, o) {
     }
     if (!stale || running || queues.length !== 1) continue
     const since = `waiting ${hours(age)} since ${m?.enteredAt ? `it entered ${m.node}` : 'it was opened'}`
-    if (queues[0] === Q.task && (recheck || (o.running && o.free.task > 0 && snap.base?.state !== 'red')))
+    if (
+      queues[0] === Q.task &&
+      !openBlockers(issue).length &&
+      (recheck || (o.running && o.free.task > 0 && snap.base?.state !== 'red'))
+    )
       add(n, { code: 'stale-task', detail: `${Q.task}, ${since}, with a task slot free` })
     if (queues[0] === Q.intake && (recheck || (o.running && o.free.dispatch > 0)) && !parked(issue, now))
       add(n, { code: 'stale-intake', detail: `${Q.intake}, ${since}, with a triage slot free` })
@@ -142,6 +147,7 @@ export function findStuck(snap, o) {
     // waiting for a slot, a re-triage) is the queue's: a long wait there is `stale-task` / `stale-intake`.
     if (issue?.state !== 'OPEN' || o.busy(issue.number)) continue
     if (issue.labels.some((l) => l === Q.human || l === Q.task || l === Q.intake)) continue
+    if (openBlockers(issue).length) continue // held until its blockers close (blockers.mjs)
     const state = [
       `checks ${pr.checks ?? 'none'}`,
       `mergeable ${pr.mergeable ?? 'unknown'}`,
@@ -161,7 +167,7 @@ export function findStuck(snap, o) {
 const parked = (issue, now) => {
   const m = issue.stateComment?.marker
   const deferred = m?.graph === 'dispatch' && m.node === 'deferred' && !!m.deferUntil && Date.parse(m.deferUntil) > now
-  return deferred || (issue.blockedBy ?? []).some((b) => b.state === 'OPEN')
+  return deferred || openBlockers(issue).length > 0
 }
 
 // ---- Rescue history (local: when cambium last rescued an item, to bound how often it tries)

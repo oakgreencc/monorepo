@@ -30,7 +30,8 @@ export { COLUMNS, columnOf }
  *   additions: number | null, deletions: number | null, files: number | null,
  *   closes: number[], createdAt: string | null, updatedAt: string | null }} Pr
  * @typedef {{ intake: Item[], waiting: Item[], task: Item[], running: Item[], human: Item[], promote: Item[] }} Columns
- *   `intake`: awaiting triage. `waiting`: in `q:intake` too, but triage parked it (`wait:deferred` / `wait:blocked`).
+ *   `intake`: awaiting triage. `waiting`: deferred by triage (`wait:deferred`), or held by an open
+ *   `blockedBy` issue, whatever queue its labels name (cambium queue-view.mjs `isBlocked`).
  * @typedef {Item & { pr: { number: number, title: string, url: string, branch: string, closedAt: string | null } }} Stranded
  *   An open issue with no queue label whose `agent/*` PR was closed unmerged and nothing open replaces it:
  *   it left the Release Queue, and cambium will not pick it up again.
