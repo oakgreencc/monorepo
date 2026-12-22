@@ -75,21 +75,36 @@ test('stages and tallyOf: where each agent PR is on its way in, and its checks i
   const [queued, failing, draft] = viewState().github.prs
   assert.deepEqual(stages(queued), [
     ['checks', 'done'],
-    ['auto-merge', 'done'],
     ['queue #2', 'now'],
     ['merged', 'todo'],
   ])
   assert.deepEqual(stages(failing), [
     ['checks', 'fail'],
-    ['auto-merge', 'fail'],
-    ['queue', 'todo'],
+    ['queue', 'fail'],
     ['merged', 'todo'],
   ])
   assert.deepEqual(stages(draft).slice(0, 2), [
     ['checks', 'todo'],
-    ['auto-merge', 'todo'],
+    ['queue', 'todo'],
   ])
   assert.deepEqual(stages({ ...draft, draft: false })[0], ['checks', 'now'], 'a ready PR waits on checks')
+  const conflicting = { ...queued, inMergeQueue: false, queue: null, mergeState: 'DIRTY' }
+  for (const autoMerge of [false, true]) {
+    assert.deepEqual(
+      stages({ ...conflicting, autoMerge }),
+      [
+        ['checks', 'done'],
+        ['queue', 'fail'],
+        ['merged', 'todo'],
+      ],
+      `conflicts fail the queue stage though checks pass (auto-merge ${autoMerge ? 'armed' : 'off'})`,
+    )
+  }
+  assert.deepEqual(
+    stages({ ...conflicting, mergeState: 'CLEAN', autoMerge: true })[1],
+    ['queue', 'todo'],
+    'arming auto-merge does not move a PR along',
+  )
   assert.deepEqual(tallyOf(queued), [['ok', '3 of 3 checks pass']])
   assert.deepEqual(tallyOf(failing), [
     [null, '1 of 3 checks pass'],
