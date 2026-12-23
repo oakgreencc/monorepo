@@ -91,27 +91,34 @@ export async function driveTurn(g, c, at, { worker, trace } = {}) {
       break
     }
   }
-  if (worker && transitions.some((t) => t.from === worker.node)) await releaseWorker(c, c.subject, worker)
+  if (worker && transitions.some((t) => t.from === worker.node)) releaseWorker(c, c.subject, worker)
   return { transitions, reason, ...pos }
 }
 
 /**
- * Tear down the subject's `phase` worker: its row goes, then its checkout (kept, with a warning, when it holds
- * local-only work). A worker of another phase is left alone.
+ * The subject's `phase` worker is over: {@link endWorker}. A worker of another phase is left alone.
  * @param {Deps} deps @param {TurnSubject} s @param {{ phase: string, readOnly: boolean }} spec
  */
-export async function releaseWorker(deps, s, { phase, readOnly }) {
+export function releaseWorker(deps, s, { phase, readOnly }) {
   if (s.number === undefined) return
   const w = deps.store.worker(s.slug, s.number)
-  if (!w || w.phase !== phase) return
-  deps.store.removeWorker(s.slug, s.number)
-  const repo = projectOf(deps.config, s.slug)
+  if (w?.phase === phase) endWorker(deps, w, readOnly)
+}
+
+/**
+ * Drop a finished worker's row, stop what it left running and clean up its checkout (kept, with a warning, when it
+ * holds local-only work). Not awaited: the repo's cleanup commands may take minutes, and a tick may not
+ * (workers.mjs `Spawner.end`, `ending`).
+ * @param {Deps} deps @param {import('./store.mjs').Worker} w @param {boolean} readOnly
+ */
+export function endWorker(deps, w, readOnly) {
+  deps.store.removeWorker(w.repo, w.issue)
+  const repo = projectOf(deps.config, w.repo)
   if (!repo) return
-  const t = await deps.spawner.cleanup({
-    repo,
-    worktree: w.worktree,
-    branch: w.branch,
-    ...(readOnly && { readOnly: true }),
-  })
-  if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: s.slug, issue: s.number })
+  const kept = (/** @type {string | null} */ why) =>
+    deps.log('warn', `kept worktree ${w.worktree}: ${why}`, { repo: w.repo, issue: w.issue })
+  deps.spawner
+    .end({ repo, worktree: w.worktree, branch: w.branch, issue: w.issue, readOnly, run: w.stdout })
+    .then((t) => !t.removed && kept(t.reason))
+    .catch((err) => kept(err?.message ?? String(err)))
 }

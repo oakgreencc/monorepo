@@ -508,6 +508,7 @@ scenario('heartbeat: the documented shape', async () => {
     'counts',
     'daemon',
     'events',
+    'gc',
     'graphs',
     'host',
     'mode',

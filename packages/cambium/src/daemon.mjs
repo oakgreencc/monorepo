@@ -96,19 +96,26 @@ export function realDeps(config, { echo } = {}) {
     maxBytes: config.logs.daemonMaxBytes,
     echo,
   })
-  const spawner = processSpawner({ config })
+  const github = graftGitHub({ config })
+  const spawner = processSpawner({
+    config,
+    log,
+    live: () => store.workers().map((w) => w.worktree),
+    // `cambium gc` is another process than the daemon.
+    protect: () => [Number(store.get('daemon.pid'))].filter((p) => p > 0),
+  })
   /** @type {import('./queue-view.mjs').QueuesFile | null} */
   let lastQueues = /** @type {any} */ (readHeartbeat(config.paths.queues))
   if (lastQueues?.version !== QUEUES_VERSION) lastQueues = null
   return {
     config,
     clock: { now: Date.now },
-    github: graftGitHub({ config }),
+    github,
     store,
     spawner,
     procs: realProcs,
     host: () => readHost([config.paths.home, ...config.repos.map((r) => r.path)]),
-    gc: gcRunner({ config, store, spawner, procs: realProcs, now: Date.now }, log),
+    gc: gcRunner({ config, store, github, spawner, procs: realProcs, now: Date.now }, log),
     briefs: { dir: join(config.paths.home, 'briefs') },
     log,
     events,

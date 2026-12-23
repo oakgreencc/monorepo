@@ -21,7 +21,7 @@ If the work is merged, `graft worktree done agent/my-branch` rewinds the branch 
 
 cambium removes a worker's worktree only when GitHub holds everything in it. Otherwise it keeps it and logs a warning with the reason in `~/.oakgreen/cambium/logs/cambium.log`.
 
-To see what the periodic sweep would do with every worktree:
+`cambium status` lists what the last sweep kept, with sizes and reasons. To see what a sweep would do now with every worktree:
 
 ```sh
 cambium gc --dry-run --repo owner/name
@@ -29,7 +29,7 @@ cambium gc --dry-run --repo owner/name
 
 ## Restore an archived worktree
 
-A worktree idle for `gc.staleDays` (14 by default) with unpublished work is archived, then removed:
+A worktree idle for `gc.staleDays` (14 by default) with unpublished work is archived, then removed. So is one whose issue is closed and PR merged, as soon as only untracked files are left:
 
 ```text
 ~/.oakgreen/cambium/gc/<owner>__<name>/<dir>-<stamp>/
@@ -52,4 +52,4 @@ A worktree idle for `gc.staleDays` (14 by default) with unpublished work is arch
    cp -R ~/.oakgreen/cambium/gc/owner__name/<dir>-<stamp>/untracked/. .
    ```
 
-To change when the sweep runs or archives, set `gc.everyMinutes`, `gc.graceMinutes` and `gc.staleDays`: [cambium configuration](/reference/cambium/configuration/).
+To change when the sweep runs or archives, set `gc.everyMinutes`, `gc.graceMinutes`, `gc.staleDays` and `gc.minFreeDiskGb`: [cambium configuration](/reference/cambium/configuration/).

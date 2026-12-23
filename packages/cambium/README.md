@@ -22,7 +22,7 @@ cambium status
 | Command                                                                                           | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cambium start [--once]`                                                                          | Foreground daemon, one tick every `tickSeconds`. SIGTERM/SIGINT stop it after the current tick; workers keep running and are re-adopted on restart. One daemon per database.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `cambium status [--json]`                                                                         | Mode, last tick, queue counts, blocked issues with their blockers, workers, the host limits holding worker starts, failed steps. Exit 1 when there is no heartbeat or it is older than 3 ticks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `cambium status [--json]`                                                                         | Mode, last tick, queue counts, blocked issues with their blockers, workers, the host limits holding worker starts, the worktrees the last GC sweep kept (size, reason), failed steps. Exit 1 when there is no heartbeat or it is older than 3 ticks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `cambium pause`                                                                                   | Read and heartbeat only: no transitions, no starts. Running workers are left alone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `cambium drain`                                                                                   | Reconcile, watch and sweep as usual; start nothing new.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `cambium resume`                                                                                  | Back to `running`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -99,10 +99,24 @@ A worker is `claude -p --output-format stream-json --verbose --thinking-display 
 - in its own worktree, by the target repo's [worktree convention](#target-repo-convention);
 - behind the prepare step: `node src/prepare.mjs -- claude …` runs install-fresh, hydrate and the repo's `prepare` commands in the worktree, writing to the worker's stderr log, then becomes the worker. It runs in the detached process so a long install never blocks a tick;
 - detached, leading its own process group (a kill takes the group and, by a `ps` snapshot, every descendant), stdin from the prompt file;
-- with `CAMBIUM_REPO`, `CAMBIUM_ISSUE`, `CAMBIUM_PHASE`, `CAMBIUM_BRANCH` set, `GRAFT_APP=<the project's app, else worker.graftApp>` when configured, then Claude Code's telemetry when `telemetry.claudeCode` is on, then `worker.env`, then `TRACEPARENT` (the starting node's span) when [tracing](#tracing) is on;
+- with `CAMBIUM_REPO`, `CAMBIUM_ISSUE`, `CAMBIUM_PHASE`, `CAMBIUM_BRANCH` and `CAMBIUM_RUN` (its stdout path: the mark by which its [leftover processes](#when-a-worker-ends) are found) set, `GRAFT_APP=<the project's app, else worker.graftApp>` when configured, then Claude Code's telemetry when `telemetry.claudeCode` is on, then `worker.env`, then `TRACEPARENT` (the starting node's span) when [tracing](#tracing) is on;
 - with its prompt, stdout and stderr at `<paths.logs>/<owner>__<name>/issue-<n>/a<attempt>-<stamp>.{prompt.md,out.log,err.log}`, keeping the newest `logs.keepPerIssue` runs per issue.
 
 The prompt states the four-point contract (task issue, `pnpm verify`, `graft publish <branch> … --closes <n>`, `graft ci wait`), the attempt, the existing PR if any (`graft advance` onto it), the last failure, the issue's history, the issue body, and the worktree's `AGENTS.md`.
+
+### When a worker ends
+
+However it ended, and whichever daemon started it, once its transition is written to GitHub (`src/workers.mjs` `end`):
+
+1. **Its processes are stopped** (SIGKILL; `src/processes.mjs`). Two kinds count as leftovers, with everything they started:
+   - a process carrying the run's `CAMBIUM_RUN` in its environment, wherever it works. macOS hides the environment of Apple's own binaries (`xcodebuild`, `sleep`), so those are found by the second rule only;
+   - an orphan working in the worktree: its working directory is there, it has no terminal, and its parents are gone up to a process that also works there. Only while nobody else works in the worktree.
+
+   The worktree's nx daemon gets SIGTERM. Never signalled: cambium and its parents, a Claude Code session the run did not start and anything under it, a process with a terminal, and one whose parent works elsewhere (an editor's). Those keep the worktree instead (`in use by pid …`).
+2. **`cleanup.workerEnd`** runs ([convention](#target-repo-convention)).
+3. **The worktree is removed** if GitHub holds all of it, else kept and left to [GC](#worktree-gc).
+
+The tick waits for none of this. The issue's next attempt does: it is not started until the clean-up is over. A worktree with a lock that holds (a live Claude Code session's, or anybody's own) is left out of all three.
 
 ## Session briefs
 
@@ -187,7 +201,7 @@ A `cambium.repos` list is the old shape: cambium refuses it and names `oakgreen 
   "graft": { "command": "graft", "app": null, "botLogin": null },
   "worker": { "command": "claude", "args": [], "graftApp": null, "fetch": true, "env": {} },
   "update": { "auto": false, "checkMinutes": 360 },
-  "gc": { "everyMinutes": 60, "graceMinutes": 60, "staleDays": 14 },
+  "gc": { "everyMinutes": 60, "graceMinutes": 60, "staleDays": 14, "minFreeDiskGb": 20 },
   "costFlagUsd": 10
 }
 ```
@@ -222,13 +236,14 @@ How a repo's worktrees are made is the repo's call: a `"cambium"` key in its roo
   "worktree": { "root": ".claude/worktrees", "branch": "agent/{issue}-{slug}" },
   "install": "pnpm install --frozen-lockfile",
   "hydrate": { "dirs": [], "files": [] },
-  "prepare": []
+  "prepare": [],
+  "cleanup": { "workerEnd": [], "beforeRemove": [], "rebuildable": [] }
 }
 ```
 
 - **Branch**: `{issue}` (required) and `{slug}`, the issue title in kebab case, at most 40 characters cut at a word. A retry keeps the branch its first attempt chose (it is in the marker), and an existing PR's branch wins over both.
 - **Worktree**: `<path>/<root>/<topic>`, the topic being the branch less its first segment (`agent/12-fix-the-tick` → `12-fix-the-tick`), so every attempt of an issue uses the same directory. Created with `git fetch origin <baseBranch>`, then `git worktree add --no-track -B <branch> <dir> origin/<baseBranch>`: always from the fetched remote branch, never a local one. Between the two, the central checkout is fast-forwarded to `origin/<baseBranch>` when it sits on that branch with no tracked changes, and the convention re-read, so install, hydrate and prepare come from current content; otherwise it is left as it is. Add `<root>` to the repo's `.gitignore`.
-- **Teardown**: once the worker is reconciled, `graft status <branch> -C <dir>` (as `graft.app`) must end with `nothing local that GitHub does not have`; then the worktree and its local branch are removed. Anything else (local commits, uncommitted paths, graft failing) keeps it and logs why.
+- **Teardown**: [when a worker ends](#when-a-worker-ends), `graft status <branch> -C <dir>` (as `graft.app`) must end with `nothing local that GitHub does not have`; then the worktree and its local branch are removed. Anything else (local commits, uncommitted paths, graft failing) keeps it and logs why.
 - **Retry**: a leftover worktree in the topic directory is removed under the same rule and re-created fresh; one that still holds local-only work is continued in instead (logged as `continuing in the previous worktree`), so nothing is lost.
 - **Prepare**, after the worktree is created and before the worker starts, in order:
   1. **install-fresh**: when the worktree has a `package.json` and `node_modules/.pnpm/lock.yaml` is not a byte copy of `pnpm-lock.yaml`, run `install` (`sh -c`). `"install": false` skips it.
@@ -236,6 +251,12 @@ How a repo's worktrees are made is the repo's call: a `"cambium"` key in its roo
   3. **prepare**: each command, `sh -c` in the worktree.
 
   A failure ends the process with `cambium: prepare failed: …` on stderr; the reconcile requeues it as `spawn-failed` with the stderr tail.
+- **Cleanup**: how the repo gives disk space back. cambium knows nothing about the tools behind it.
+  - `cleanup.workerEnd`: commands run when a task worker ends, whatever way it ended (success, failure, killed, over its cap). For what outlives the worker or is large: its simulators, its build output.
+  - `cleanup.beforeRemove`: commands run before a worktree is removed, by teardown or by [GC](#worktree-gc). Not when a retry replaces its own leftover worktree: the same directory is made again, and they run when that one goes. They may run again for the same worktree when the removal is then refused, so make them repeatable.
+  - `cleanup.rebuildable`: paths below the root, literal (no globs), that GC deletes from idle worktrees when the [disk is low](#low-disk). Only what git ignores there is deleted.
+
+  Commands run in order, `sh -c` in the worktree, each for at most 5 minutes; then it and what it started are killed, as is anything it leaves in the background. One that fails or hangs is logged as a warning, the next still runs, and the removal goes on. Their environment has `CAMBIUM_REPO`, `CAMBIUM_ISSUE` (empty when the branch names none), `CAMBIUM_BRANCH`, `CAMBIUM_WORKTREE` and `CAMBIUM_CLEANUP` (`worker-end` or `before-remove`). Read-only workers (triage, rescue, decide) run neither `prepare` nor `workerEnd`.
 - Unknown keys, wrong types, paths outside the repo and an unparseable `package.json` fail the start (requeued as `spawn-failed`) with the error.
 
 The key decides which commands run on this host, so list `package.json` as protected (CODEOWNERS) in the target repo, next to its `"graft"` policy.
@@ -269,13 +290,22 @@ State lives in the store (`stall:<repo>`), so a restart neither re-warns nor for
 
 ## Worktree GC
 
-Every `gc.everyMinutes` (0: off; `cambium gc` still works) the daemon looks at each worktree under a repo's convention root, the checkout itself never. Skipped: a cambium worker's, a locked one (a Claude Code session lock counts only while its pid is alive with the start it names), and one touched within `gc.graceMinutes` (its directory, HEAD, reflog or a dirty path). The rest:
+Every `gc.everyMinutes` (default 60; 0: no timed sweep, `cambium gc` and [low disk](#low-disk) still work) the daemon looks at each worktree under a repo's convention root, the checkout itself never. Skipped: a cambium worker's, one cambium is cleaning up, a locked one (a Claude Code session lock counts only while its pid is alive with the start it names), and one touched within `gc.graceMinutes` (default 60; its directory, HEAD, reflog or a dirty path). The rest:
 
 - **complete**: `graft status` says GitHub holds all of it. Removed, with its local branch.
-- **stale**: idle `gc.staleDays` with work GitHub lacks. Archived to `<home>/gc/<owner>__<name>/<dir>-<stamp>/` (`commits.bundle` of HEAD less `origin/<base>`, `changes.patch`, `untracked/`, `worktree.json`), then removed. Restore commits with `git fetch <bundle> HEAD:<branch>`.
-- **kept**: anything else; `cambium gc --dry-run` says why.
+- **finished**: the issue its branch names is closed, the branch's PR is merged and none is open, and only untracked files are left. Archived as below, then removed, without waiting for `gc.staleDays`.
+- **stale**: idle `gc.staleDays` (default 14) with work GitHub lacks. Archived to `<home>/gc/<owner>__<name>/<dir>-<stamp>/` (`commits.bundle` of HEAD less `origin/<base>`, `changes.patch`, `untracked/`, `worktree.json`), then removed. Restore commits with `git fetch <bundle> HEAD:<branch>`.
+- **kept**: anything else, uncommitted changes to tracked files and unpublished commits included. Also when `graft status` or the GitHub lookup fails, whatever its age: no answer is not "finished", and the next sweep asks again. Also when the archive cannot be written.
 
-A worktree whose directory is gone is pruned. The sweep is not awaited by the tick; removals and archives are logged.
+Before a worktree goes, orphans working in it are stopped by the [same rule](#when-a-worker-ends) as when a worker ends; if anybody else works in it, it is kept. Then `cleanup.beforeRemove` runs. A worktree whose directory is gone is pruned.
+
+The sweep is not awaited by the tick; removals and archives are logged. The worktrees it kept are in the heartbeat (`gc`) and `cambium status`, each with its reason and size. The sizes come from `du` after the sweep, and are an upper bound of what removing one frees: worktrees share files. `cambium gc --dry-run` reports what a sweep would do now, low-disk trimming included; it stops no process, runs no command and deletes nothing.
+
+### Low disk
+
+Below `gc.minFreeDiskGb` (default 20, in GB of 10⁹ bytes; 0 switches it off) on the fullest volume holding `paths.home` or a project's `path`, a sweep starts at once, whatever `gc.everyMinutes` says, and again every 15 minutes while it stays low. The default is above `starts.minFreeDiskGb` (10), so space is freed before workers stop starting. Sweeps never overlap: one asked for during another follows it.
+
+A low-disk sweep first deletes each repo's `cleanup.rebuildable` paths from every worktree that is not skipped by the rules above and that nobody works in (`git clean -fdX`: tracked files, and untracked ones git does not ignore, stay). Only then does it consider whole worktrees, as in any sweep. Deleting build output does not count as activity.
 
 ## Self-update
 
@@ -436,7 +466,9 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 
 `repos[].stall` is the [stall fallback](#upkeep)'s last check: `starved` is `null` or `{ since, parked, lastMergeAt }` (`parked`: the parked `q:intake` issues); `loops` lists each cycle or chain it found, `{ key, kind, members, end }` (`kind`: `cycle` or `human`; `end`: the `q:human` issue a chain ends at); `labeled` lists the issues it put the `stall` label on. A report issue an older version filed for a loop is closed (`not_planned`).
 
-`graphs`, `costFlagUsd`, `starts`, `repos[].cost` and `repos[].stall` were added within `version: 1`; a reader of an older heartbeat finds none of them. `engine` (`"legacy"` or `"graph"`) was dropped when the graphs became the only engine; an older heartbeat may still carry it.
+`gc` is the last worktree sweep, null before the first: `{ at, lowDisk, kept: [{ repo, worktree, reason, bytes }] }`. `bytes` is `du`'s answer, an upper bound; null until measured, or when it could not be.
+
+`graphs`, `costFlagUsd`, `starts`, `repos[].cost`, `repos[].stall` and `gc` were added within `version: 1`; a reader of an older heartbeat finds none of them. `engine` (`"legacy"` or `"graph"`) was dropped when the graphs became the only engine; an older heartbeat may still carry it.
 
 The mode lives in the SQLite file (`paths.db`, table `control`), so `cambium status --json` returns `{ "mode", "heartbeat" }` even when the daemon is down. The daemon's own log is `<paths.logs>/cambium.log` (one `.1` kept); launchd's stderr goes to `<paths.logs>/cambium.launchd.err.log`.
 

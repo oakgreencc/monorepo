@@ -30,7 +30,7 @@ import { RUNNING } from './labels.mjs'
  *   telemetry?: import('./tracing.mjs').Telemetry,
  *   updater?: import('./update.mjs').Updater,
  *   host?: () => Promise<import('./host.mjs').HostReading>,
- *   gc?: () => Promise<unknown>,
+ *   gc?: (opts?: { lowDisk?: boolean }) => Promise<unknown>,
  *   briefs?: { dir: string, fs?: import('./briefs.mjs').BriefFs },
  *   daemonStartedAt?: number,
  *   pid?: number,

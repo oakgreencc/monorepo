@@ -5,7 +5,7 @@
  * group, behind the prepare step, with its output in rotated log files on this
  * host, and {@link Procs} to probe and kill by pid.
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import {
   closeSync,
   existsSync,
@@ -14,7 +14,6 @@ import {
   readdirSync,
   readFileSync,
   readSync,
-  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -24,8 +23,11 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { claudeCodeEnv, NO_TELEMETRY } from '@oakgreencc/graft/forest'
 import { settingsOf } from './config.mjs'
+import { runCleanup } from './cleanup.mjs'
 import { readConvention, topicOf } from './convention.mjs'
 import { exec as defaultExec } from './github.mjs'
+import { alive, childrenOf, descendants, psTable, realWorktreeSys, sigkill } from './processes.mjs'
+import { lockHolds, lockOf, real } from './worktree-lock.mjs'
 
 /**
  * @typedef {import('./convention.mjs').Convention} Convention
@@ -42,25 +44,34 @@ import { exec as defaultExec } from './github.mjs'
  *   pid: number, worktree: string, stdout: string, stderr: string, prompt: string, exited: Promise<number | null>,
  *   reused: string | null,
  * }} Started `reused`: why the previous attempt's worktree was kept, when it was
- * @typedef {{ removed: boolean, reason: string | null }} Teardown
- * @typedef {{ clean: boolean, reason: string | null }} Held `clean`: `graft status` says GitHub holds all of it
+ * @typedef {{ removed: boolean, reason: string | null, archive?: string }} Teardown
+ * @typedef {{ clean: boolean, reason: string | null, failed: boolean, merged: number | null }} Held
+ *   `clean`: `graft status` says GitHub holds all of it. `failed`: it could not say. `merged`: the branch's merged
+ *   PR, when all GitHub lacks is uncommitted paths and the branch has no open PR.
+ * @typedef {{ repo: import('./config.mjs').Repo, worktree: string, branch: string, issue?: number | null }} Checkout
+ *   `issue`: the one its branch names, for the cleanup commands.
  * @typedef {{
  *   convention(repo: import('./config.mjs').Repo): Convention,
  *   start(spec: StartSpec): Promise<Started>,
- *   cleanup(w: { repo: import('./config.mjs').Repo, worktree: string, branch: string, readOnly?: boolean }): Promise<Teardown>,
- *   held(w: { repo: import('./config.mjs').Repo, worktree: string, branch: string }): Promise<Held>,
+ *   end(w: Checkout & { readOnly: boolean, run: string }): Promise<Teardown>,
+ *   cleanup(w: Checkout & { save?: () => Promise<string>, dryRun?: boolean }): Promise<Teardown>,
+ *   trim(w: Checkout & { dryRun?: boolean }): Promise<string[]>,
+ *   busy(worktree: string): boolean,
+ *   ending(slug: string, issue: number): boolean,
+ *   held(w: Checkout): Promise<Held>,
  *   tail(path: string, lines?: number): string,
  *   readLog(path: string): string,
  * }} Spawner
+ *   `end`: a worker is over: stop what it left running, run the repo's `cleanup.workerEnd`, then remove its worktree
+ *   if GitHub holds all of it. `run` is its stdout path. Takes as long as those commands do: the tick does not wait.
+ *   `cleanup`: remove a worktree the caller found {@link Held} `clean`, or whose content `save` archives first (it
+ *   returns where; when it throws, the worktree stays). `dryRun`: only say whether it could go.
+ *   `trim`: delete the repo's `cleanup.rebuildable` output, resolving to what went (`dryRun`: would go).
+ *   `busy`: one of these is under way there. `ending`: a task worker's `end` is under way for the issue, so its
+ *   next attempt has to wait.
  * @typedef {{ alive(pid: number): boolean, terminate(pid: number): void, kill(pid: number): void }} Procs
  *   `terminate`: the graceful first step (see {@link stopOverdue}); `kill`: SIGKILL, the whole tree.
- * @typedef {{
- *   holders(worktree: string): number[],
- *   stopNxDaemon(worktree: string): number | null,
- *   erase(dir: string): void,
- * }} WorktreeSys
- *   `holders`: pids with their cwd in the worktree, its nx daemon's tree excluded; `stopNxDaemon`: SIGTERM the
- *   worktree's own nx daemon, returning its pid; `erase`: delete a directory without waiting for it.
+ * @typedef {import('./processes.mjs').WorktreeSys} WorktreeSys
  */
 
 /** The workers' tools. Labels and the issue body are cambium's, and approvals and answers a person's: those are denied. */
@@ -160,9 +171,31 @@ export function readLogFile(path) {
   }
 }
 
+/** A merged or open PR in `graft status`'s report. */
+const GRAFT_PR = /^PR #(\d+) \((.+) → .+\): (\w+)/
+const GRAFT_UNCOMMITTED = /^local only \(not on GitHub\): \d+ uncommitted paths?$/
+
+/**
+ * The branch's merged PR, from `graft status`'s report, when all GitHub lacks is uncommitted paths and the branch
+ * has no other PR still open. @param {string[]} lines @param {string} branch
+ */
+function mergedPull(lines, branch) {
+  if (!GRAFT_UNCOMMITTED.test(lines.at(-1) ?? '')) return null
+  const pulls = lines.map((l) => GRAFT_PR.exec(l)).filter((m) => m?.[2] === branch)
+  if (pulls.some((m) => m?.[3] === 'open')) return null
+  const merged = pulls.find((m) => m?.[3] === 'merged')
+  return merged ? Number(merged[1]) : null
+}
+
+/** How often a worktree is looked at again for processes that started while others were being stopped. */
+const STOP_ROUNDS = 3
+
 /**
  * @param {{ config: import('./config.mjs').Config, exec?: import('./github.mjs').Exec,
- *   spawnFn?: typeof spawn, stamp?: () => string, sys?: WorktreeSys }} opts
+ *   spawnFn?: typeof spawn, stamp?: () => string, sys?: WorktreeSys, procs?: Pick<Procs, 'alive'>,
+ *   log?: import('./tick-ctx.mjs').Deps['log'], live?: () => string[], protect?: () => number[],
+ *   cleanupLimitMs?: number }} opts
+ *   `live`: the worktrees of tracked workers; `protect`: pids never to signal (the daemon, for `cambium gc`)
  * @returns {Spawner}
  */
 export function processSpawner({
@@ -171,6 +204,11 @@ export function processSpawner({
   spawnFn = spawn,
   stamp = () => new Date().toISOString().replace(/[:.]/g, '-'),
   sys = realWorktreeSys,
+  procs = realProcs,
+  log = () => {},
+  live = () => [],
+  protect = () => [],
+  cleanupLimitMs,
 }) {
   const git = (/** @type {string} */ repoPath, /** @type {string[]} */ args) => exec('git', ['-C', repoPath, ...args])
   const graftEnv = (/** @type {string} */ slug) => {
@@ -180,6 +218,68 @@ export function processSpawner({
   const trash = join(config.paths.home, 'trash')
   // A previous daemon's erase may have died with it (a reboot): finish the job.
   if (existsSync(trash)) for (const d of readdirSync(trash)) sys.erase(join(trash, d))
+
+  /** @typedef {{ worktree: string, task: { slug: string, issue: number } | null, done: Promise<unknown> }} Job */
+  /** What `end`, `cleanup` and `trim` have under way. @type {Set<Job>} */
+  const jobs = new Set()
+  /** Worktrees a worker is being started in. @type {Set<string>} */
+  const starting = new Set()
+
+  /**
+   * Run `fn` as the one thing happening to a worktree: {@link Spawner.start} waits for it.
+   * @template T @param {string} worktree @param {Job['task']} task @param {() => Promise<T>} fn @returns {Promise<T>}
+   */
+  function job(worktree, task, fn) {
+    const done = fn()
+    /** @type {Job} */
+    const j = { worktree: real(worktree), task, done }
+    jobs.add(j)
+    const over = () => jobs.delete(j)
+    done.then(over, over)
+    return done
+  }
+
+  /**
+   * Why nothing may be stopped, cleaned or removed in a worktree now, or null: a live worker's, or locked (a Claude
+   * Code session's lock counts while that session is alive). @param {string} worktree
+   */
+  async function guarded(worktree) {
+    const at = real(worktree)
+    if (starting.has(at) || live().some((w) => real(w) === at)) return 'a cambium worker holds it'
+    const lock = lockOf(worktree)
+    return (await lockHolds({ procs, exec }, lock)) ? `locked: ${lock || 'no reason given'}` : null
+  }
+
+  /**
+   * Stop what finished workers left running: `run`'s processes, and orphans in the worktree (processes.mjs
+   * `classify`). @param {string} worktree @param {string | null} run
+   * @returns {Promise<string | null>} who is still in there, as a reason to keep it
+   */
+  async function clear(worktree, run) {
+    for (let round = 0; ; round++) {
+      const { leftovers, others } = await sys.occupants(worktree, run, protect())
+      const left = round < STOP_ROUNDS ? others : [...others, ...leftovers]
+      if (!leftovers.length || round === STOP_ROUNDS) return left.length ? `in use by pid ${left.join(', ')}` : null
+      log('info', `stopping leftover processes of ${worktree}: pid ${leftovers.join(', ')}`)
+      await sys.stop(leftovers)
+    }
+  }
+
+  /** The repo's cleanup lists; none when its package.json does not read. @param {import('./config.mjs').Repo} repo */
+  function cleanupOf(repo) {
+    try {
+      return readConvention(repo.path).cleanup
+    } catch (err) {
+      log('warn', `no cleanup commands: ${/** @type {Error} */ (err)?.message ?? err}`, { repo: repo.slug })
+      return { workerEnd: [], beforeRemove: [], rebuildable: [] }
+    }
+  }
+
+  /**
+   * @param {import('./cleanup.mjs').Moment} moment @param {string[]} commands @param {Checkout} w
+   */
+  const runCommands = (moment, commands, { repo, worktree, branch, issue = null }) =>
+    runCleanup(commands, { moment, worktree, repo: repo.slug, issue, branch, log, limitMs: cleanupLimitMs })
 
   /**
    * Take a worktree away without waiting for its bytes to go: stop its nx daemon (left running, it answers the
@@ -191,6 +291,8 @@ export function processSpawner({
    */
   async function discard(repo, worktree) {
     sys.stopNxDaemon(worktree)
+    // Only a lock that no longer holds gets here; git neither removes nor prunes a locked worktree.
+    if (lockOf(worktree) !== null) await git(repo.path, ['worktree', 'unlock', worktree])
     const to = join(trash, `${basename(worktree)}-${stamp()}`)
     try {
       mkdirSync(trash, { recursive: true })
@@ -225,7 +327,7 @@ export function processSpawner({
    * Whether GitHub holds everything in a worktree, per `graft status`. An empty `branch` (a detached HEAD)
    * is left out of the call.
    *
-   * @param {{ repo: import('./config.mjs').Repo, worktree: string, branch: string }} w
+   * @param {Checkout} w
    * @returns {Promise<Held>}
    */
   async function held({ repo, worktree, branch }) {
@@ -240,37 +342,71 @@ export function processSpawner({
         },
       )
     } catch (err) {
-      return { clean: false, reason: `graft status failed: ${/** @type {Error} */ (err)?.message ?? err}` }
+      const reason = `graft status failed: ${/** @type {Error} */ (err)?.message ?? err}`
+      return { clean: false, reason, failed: true, merged: null }
     }
-    const verdict = out.trim().split('\n').at(-1) ?? ''
-    return verdict === GRAFT_CLEAN
-      ? { clean: true, reason: null }
-      : { clean: false, reason: verdict || 'graft status printed nothing' }
+    const lines = out.trim().split('\n')
+    const verdict = lines.at(-1) ?? ''
+    if (verdict === GRAFT_CLEAN) return { clean: true, reason: null, failed: false, merged: null }
+    if (!verdict) return { clean: false, reason: 'graft status printed nothing', failed: true, merged: null }
+    return { clean: false, reason: verdict, failed: false, merged: mergedPull(lines, branch) }
   }
 
   /**
-   * Remove a worktree only once {@link held} says GitHub holds everything in
-   * it; otherwise keep it and say why. Its local branch goes with it.
+   * Remove a worktree and its local branch, or keep it and say why. The order: nobody holds it, leftover processes
+   * are stopped, nobody else works in it, the repo's `cleanup.beforeRemove` runs, `save` archives, and only then it
+   * goes. The caller has established that GitHub holds all of it, or passes `save`.
    *
-   * @param {{ repo: import('./config.mjs').Repo, worktree: string, branch: string, readOnly?: boolean }} w
+   * @param {Checkout & { save?: () => Promise<string>, dryRun?: boolean, replace?: boolean }} w
+   *   `replace`: {@link Spawner.start} makes the same worktree again, inside the tick: without the commands, which
+   *   run when that one goes
    * @returns {Promise<Teardown>}
    */
-  async function teardown({ repo, worktree, branch, readOnly = false }) {
-    if (readOnly) return dispose(repo, worktree)
-    if (!existsSync(worktree)) {
-      await git(repo.path, ['worktree', 'prune']).catch(() => {})
-      return { removed: true, reason: null }
+  async function remove({ save, dryRun = false, replace = false, ...w }) {
+    const { repo, worktree, branch } = w
+    const keep = (/** @type {string} */ reason) => ({ removed: false, reason })
+    try {
+      const hold = replace ? null : await guarded(worktree)
+      if (hold) return keep(hold)
+      if (dryRun) {
+        const { others } = await sys.occupants(worktree, null, protect())
+        return others.length ? keep(`in use by pid ${others.join(', ')}`) : { removed: true, reason: null }
+      }
+      const inUse = await clear(worktree, null)
+      if (inUse) return keep(inUse)
+      const commands = replace ? [] : cleanupOf(repo).beforeRemove
+      if (commands.length) {
+        await runCommands('before-remove', commands, w)
+        // They may have taken minutes: look again.
+        const now = (await guarded(worktree)) ?? (await clear(worktree, null))
+        if (now) return keep(now)
+      }
+    } catch (err) {
+      return keep(`could not check who uses it: ${/** @type {Error} */ (err)?.message ?? err}`)
     }
-    const h = await held({ repo, worktree, branch })
-    if (!h.clean) return { removed: false, reason: h.reason }
-    // The worker is gone, but a process it left (or a person) may still work in here; removing the tree from
-    // under it is worse than keeping it a while. GC retries later.
-    const busy = sys.holders(worktree)
-    if (busy.length) return { removed: false, reason: `in use by pid ${busy.join(', ')}` }
+    let archive
+    try {
+      archive = await save?.()
+    } catch (err) {
+      return keep(`could not archive it: ${/** @type {Error} */ (err)?.message ?? err}`)
+    }
     const head = (await git(worktree, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '')).trim()
     await discard(repo, worktree)
-    if (head === branch) await git(repo.path, ['branch', '-D', branch]).catch(() => {})
-    return { removed: true, reason: null }
+    if (head && head === branch) await git(repo.path, ['branch', '-D', branch]).catch(() => {})
+    return { removed: true, reason: null, ...(archive ? { archive } : {}) }
+  }
+
+  /**
+   * Remove a finished worker's worktree only once {@link held} says GitHub holds everything in it.
+   * @param {Checkout & { replace?: boolean }} w @returns {Promise<Teardown>}
+   */
+  async function teardown(w) {
+    if (!existsSync(w.worktree)) {
+      await git(w.repo.path, ['worktree', 'prune']).catch(() => {})
+      return { removed: true, reason: null }
+    }
+    const h = await held(w)
+    return h.clean ? remove(w) : { removed: false, reason: h.reason }
   }
 
   /**
@@ -283,7 +419,41 @@ export function processSpawner({
     return { removed: true, reason: null }
   }
 
-  return {
+  /** @type {Spawner['end']} */
+  async function end({ readOnly, run, ...w }) {
+    const { repo, worktree } = w
+    const hold = await guarded(worktree)
+    if (hold) return { removed: false, reason: hold }
+    try {
+      // Its nx daemon serves this worktree alone, so it goes too, unless somebody else works here.
+      if (!(await clear(worktree, run))) sys.stopNxDaemon(worktree)
+    } catch (err) {
+      log('warn', `could not stop leftover processes of ${worktree}: ${/** @type {Error} */ (err)?.message ?? err}`)
+    }
+    if (readOnly) return dispose(repo, worktree)
+    if (existsSync(worktree)) await runCommands('worker-end', cleanupOf(repo).workerEnd, w)
+    return teardown(w)
+  }
+
+  /** @type {Spawner['trim']} */
+  async function trim({ repo, worktree, dryRun = false }) {
+    const { rebuildable } = cleanupOf(repo)
+    if (!rebuildable.length || (await guarded(worktree))) return []
+    if ((await sys.occupants(worktree, null, protect())).others.length) return []
+    // `-X`: only what git ignores. Tracked files and untracked ones it does not ignore stay, whatever the paths say.
+    const clean = ['--literal-pathspecs', 'clean', dryRun ? '-ndX' : '-fdX', '--', ...rebuildable]
+    const out = await git(worktree, clean).catch((err) => {
+      log('warn', `could not delete all rebuildable output of ${worktree}: ${err?.message ?? err}`, { repo: repo.slug })
+      return ''
+    })
+    return out
+      .split('\n')
+      .map((l) => /^(?:Removing|Would remove) (.+)$/.exec(l)?.[1])
+      .filter((p) => p !== undefined)
+  }
+
+  /** @type {Spawner} */
+  const spawner = {
     convention: (repo) => readConvention(repo.path),
     async start({
       repo,
@@ -311,10 +481,14 @@ export function processSpawner({
       }
       /** @type {string | null} */
       let reused = null
-      if (readOnly) await dispose(repo, worktree)
+      const lock = lockOf(worktree)
+      const locked = existsSync(worktree) && (await lockHolds({ procs, exec }, lock))
+      if (locked && readOnly) throw new Error(`${worktree} is locked: ${lock || 'no reason given'}`)
+      if (locked) reused = `locked: ${lock || 'no reason given'}`
+      else if (readOnly) await dispose(repo, worktree)
       // The same topic every attempt: a leftover is removed if GitHub holds it all, else continued in.
       else if (existsSync(join(worktree, '.git'))) {
-        const left = await teardown({ repo, worktree, branch })
+        const left = await teardown({ repo, worktree, branch, issue, replace: true })
         if (!left.removed) reused = left.reason
       } else rmSync(worktree, { recursive: true, force: true })
       if (!reused) {
@@ -361,6 +535,8 @@ export function processSpawner({
         ...claudeCodeEnv(config.telemetry ?? NO_TELEMETRY),
         ...config.worker.env,
         ...extraEnv,
+        // Marks every process this run starts, so `end` finds the ones that outlive it (processes.mjs).
+        CAMBIUM_RUN: files.stdout,
       }
       // A triage worker has no branch, even when cambium itself runs inside a worker's environment.
       if (readOnly) delete env.CAMBIUM_BRANCH
@@ -383,59 +559,31 @@ export function processSpawner({
       if (!foreground) child.unref()
       return { pid: child.pid, worktree, ...files, exited, reused }
     },
-    cleanup: teardown,
+    end: (w) => job(w.worktree, w.readOnly || !w.issue ? null : { slug: w.repo.slug, issue: w.issue }, () => end(w)),
+    cleanup: (w) => job(w.worktree, null, () => remove(w)),
+    trim: (w) => job(w.worktree, null, () => trim(w)),
+    busy: (worktree) => [...jobs].some((j) => j.worktree === real(worktree)),
+    ending: (slug, issue) => [...jobs].some((j) => j.task?.slug === slug && j.task.issue === issue),
     held,
     tail: tailFile,
     readLog: readLogFile,
   }
-}
-
-/**
- * Every pid under `root` in a `pid ppid` process table (`ps -A -o pid=,ppid=`), deepest last.
- * @param {number} root @param {string} table @returns {number[]}
- */
-export function descendants(root, table) {
-  /** @type {Map<number, number[]>} */
-  const children = new Map()
-  for (const line of table.split('\n')) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number)
-    if (!Number.isInteger(pid) || !Number.isInteger(ppid) || pid === ppid) continue
-    children.set(ppid, [...(children.get(ppid) ?? []), pid])
-  }
-  const out = []
-  const seen = new Set([root])
-  for (let i = -1; i < out.length; i++) {
-    for (const c of children.get(i < 0 ? root : out[i]) ?? []) {
-      if (seen.has(c)) continue
-      seen.add(c)
-      out.push(c)
-    }
-  }
-  return out
-}
-
-/** @param {number} target @param {NodeJS.Signals} [signal] */
-function sigkill(target, signal = 'SIGKILL') {
-  try {
-    process.kill(target, signal)
-    return true
-  } catch {
-    return false
+  return {
+    ...spawner,
+    // Alone in its worktree: after whatever is still under way there, and with everything else kept out meanwhile.
+    async start(spec) {
+      const at = real(join(spec.convention.root, topicOf(spec.branch)))
+      const under = () => [...jobs].filter((j) => j.worktree === at).map((j) => j.done)
+      while (under().length) await Promise.allSettled(under())
+      starting.add(at)
+      try {
+        return await spawner.start(spec)
+      } finally {
+        starting.delete(at)
+      }
+    },
   }
 }
-
-const psTable = () => {
-  const ps = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' })
-  return ps.status === 0 ? ps.stdout : ''
-}
-
-/** The direct children of `pid` in a `pid ppid` table. @param {number} pid @param {string} table */
-export const childrenOf = (pid, table) =>
-  table
-    .split('\n')
-    .map((l) => l.trim().split(/\s+/).map(Number))
-    .filter(([p, pp]) => pp === pid && p !== pid && Number.isInteger(p))
-    .map(([p]) => p)
 
 /** How long a terminated worker gets to end its spans and exit before SIGKILL. */
 export const KILL_GRACE_MS = 30 * 1000
@@ -474,14 +622,7 @@ export function stopOverdue({ procs, store, log }, w, wallClockMinutes, now) {
 
 /** @type {Procs} */
 export const realProcs = {
-  alive(pid) {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch (err) {
-      return /** @type {NodeJS.ErrnoException} */ (err).code === 'EPERM'
-    }
-  },
+  alive,
   kill(pid) {
     // The process group is not enough: Claude Code runs each Bash command in a group of its own, so a test
     // run the worker started outlives the group kill and loads the next attempt. Snapshot the tree first
@@ -500,72 +641,5 @@ export const realProcs = {
     for (const p of descendants(pid, table)) if (!keep.has(p)) sigkill(p)
     if (direct.length) for (const p of direct) sigkill(p, 'SIGTERM')
     else sigkill(pid, 'SIGTERM')
-  },
-}
-
-const NX_DAEMON_FILE = join('.nx', 'workspace-data', 'd', 'server-process.json')
-
-/** A pid's command line, or '' when it has none (gone). @param {number} pid */
-const commandOf = (pid) => {
-  const ps = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
-  return ps.status === 0 ? ps.stdout.trim() : ''
-}
-
-/**
- * The nx daemon serving `worktree`: nx keys each daemon (pid file, socket) to its workspace root, so this one
- * serves nobody else. Null unless its pid file names a live process whose command runs from this worktree (a
- * reused pid is not ours).
- *
- * @param {string} worktree @param {{ read?: (p: string) => string, command?: (pid: number) => string }} [io]
- */
-export function nxDaemonOf(worktree, { read = (p) => readFileSync(p, 'utf8'), command = commandOf } = {}) {
-  let pid
-  try {
-    pid = JSON.parse(read(join(worktree, NX_DAEMON_FILE))).processId
-  } catch {
-    return null
-  }
-  if (!Number.isInteger(pid) || pid <= 0) return null
-  return command(pid).includes(`${worktree}/`) ? pid : null
-}
-
-/**
- * Pids whose cwd is a root or inside it, from `lsof -F pn` output, less `except`.
- * @param {string} out @param {string[]} roots the worktree, and its realpath if different @param {Set<number>} except
- */
-export function cwdHolders(out, roots, except) {
-  /** @type {number[]} */
-  const pids = []
-  let pid = 0
-  for (const line of out.split('\n')) {
-    if (line.startsWith('p')) pid = Number(line.slice(1))
-    else if (line.startsWith('n') && pid && !except.has(pid)) {
-      const cwd = line.slice(1)
-      if (roots.some((r) => cwd === r || cwd.startsWith(`${r}/`)) && !pids.includes(pid)) pids.push(pid)
-    }
-  }
-  return pids
-}
-
-/** @type {WorktreeSys} */
-export const realWorktreeSys = {
-  holders(worktree) {
-    const lsof = spawnSync('lsof', ['-a', '-d', 'cwd', '-F', 'pn'], { encoding: 'utf8', timeout: 20_000 })
-    if (!lsof.stdout) return [] // no lsof: no evidence either way, as before this check existed
-    const daemon = nxDaemonOf(worktree)
-    const except = new Set([process.pid, ...(daemon ? [daemon, ...descendants(daemon, psTable())] : [])])
-    let real = worktree
-    try {
-      real = realpathSync(worktree)
-    } catch {}
-    return cwdHolders(lsof.stdout, [...new Set([worktree, real])], except)
-  },
-  stopNxDaemon(worktree) {
-    const pid = nxDaemonOf(worktree)
-    if (pid) sigkill(pid, 'SIGTERM') // nx stops its plugin workers and removes its socket on SIGTERM
-    return pid
-  },
-  erase(dir) {
-    spawn('rm', ['-rf', dir], { detached: true, stdio: 'ignore' }).unref()
   },
 }

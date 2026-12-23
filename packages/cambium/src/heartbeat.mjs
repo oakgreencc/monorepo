@@ -11,6 +11,7 @@ import { Q, queueOf, RUNNING } from './labels.mjs'
 import { iso, MIN } from './issue-state.mjs'
 import { GRAPHS } from './graph-engine.mjs'
 import { describeGraph } from './graph/describe.mjs'
+import { gcReport } from './gc.mjs'
 import { decide } from './graphs/decide.mjs'
 import { openBlockers } from './blockers.mjs'
 import { isBlocked, queueView } from './queue-view.mjs'
@@ -59,9 +60,11 @@ import { costDays, costOf, dayOf, overBudget } from './cost.mjs'
  *   events: Event[],
  *   graphs: import('./graph/describe.mjs').GraphDescription[],
  *   costFlagUsd: number,
+ *   gc: import('./gc.mjs').GcReport | null,
  * }} HeartbeatState
  *   `starts.held`: the host limits (host.mjs) that keep every new worker from starting; empty: none. `starts.host`: the
  *   readings behind them, null when not read this tick.
+ *   `gc`: what the last worktree sweep kept, and why; null before the first.
  * @typedef {{
  *   number: number, title: string, url: string, labels: string[], cost: import('./cost.mjs').Cost, flagged: boolean,
  * }} IssueCost
@@ -208,6 +211,7 @@ export function heartbeatState(deps, ctx) {
     events: deps.events?.() ?? [],
     graphs: graphDescriptions(),
     costFlagUsd: config.costFlagUsd,
+    gc: gcReport(deps.store),
   }
 }
 

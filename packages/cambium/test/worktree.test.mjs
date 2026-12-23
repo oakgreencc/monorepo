@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { resolveConfig } from '../src/config.mjs'
 import { branchName, readConvention, resolveConvention, slugify, topicOf } from '../src/convention.mjs'
 import { hydrate, installState, PREPARE_FAILED, prepare } from '../src/prepare.mjs'
-import { childrenOf, cwdHolders, GRAFT_CLEAN, nxDaemonOf, processSpawner, workerArgs } from '../src/workers.mjs'
+import { childrenOf, cwdHolders, nxDaemonOf } from '../src/processes.mjs'
+import { GRAFT_CLEAN, processSpawner, workerArgs } from '../src/workers.mjs'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'cambium-'))
 
@@ -26,6 +27,7 @@ test('convention: defaults when the repo says nothing', () => {
     install: 'pnpm install --frozen-lockfile',
     hydrate: { dirs: [], files: [] },
     prepare: [],
+    cleanup: { workerEnd: [], beforeRemove: [], rebuildable: [] },
   })
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x' }))
   assert.deepEqual(readConvention(repo), c)
@@ -102,10 +104,11 @@ function spawnerWith({ config, status = GRAFT_CLEAN, holders = [] }) {
   const calls = []
   /** @type {import('../src/workers.mjs').WorktreeSys} */
   const sys = {
-    holders: (wt) => {
-      calls.push(['sys', 'holders', wt])
-      return holders
+    occupants: async (wt) => {
+      calls.push(['sys', 'occupants', wt])
+      return { leftovers: [], others: holders }
     },
+    stop: async () => {},
     stopNxDaemon: (wt) => {
       calls.push(['sys', 'stop-nx', wt])
       return null
@@ -144,6 +147,17 @@ function spawnerWith({ config, status = GRAFT_CLEAN, holders = [] }) {
   })
   return { spawner, calls, spawned }
 }
+
+/** @param {import('../src/config.mjs').Config} config @param {string} worktree @param {any} [extra] */
+const endSpec = (config, worktree, extra = {}) => ({
+  repo: config.repos[0],
+  worktree,
+  branch: 'agent/5-fix-it',
+  issue: 5,
+  readOnly: false,
+  run: '/logs/a1.out.log',
+  ...extra,
+})
 
 /** @param {import('../src/config.mjs').Config} config @param {any} [extra] */
 const startSpec = (config, extra = {}) => ({
@@ -204,12 +218,14 @@ test('lesson #4382: a worker is a plain detached child — own worktree, own pro
 
   // Teardown: removed, with its local branch, only once graft status says GitHub has it all and nothing
   // works in it. Its nx daemon is stopped first; the tree is moved to the trash and erased in the background.
-  const t = await spawner.cleanup({ repo: config.repos[0], worktree: wt, branch: 'agent/5-fix-it' })
+  const t = await spawner.end(endSpec(config, wt))
   assert.deepEqual(t, { removed: true, reason: null })
   const trashed = join(home, 'trash', '5-fix-it-2026-11-16T12-00-00-000Z')
   assert.deepEqual(calls.slice(3), [
+    ['sys', 'occupants', wt],
+    ['sys', 'stop-nx', wt],
     ['graft', 'status', 'agent/5-fix-it', '-C', wt, '--repo', 'o/r'],
-    ['sys', 'holders', wt],
+    ['sys', 'occupants', wt],
     ['git', '-C', wt, 'symbolic-ref', '--short', '-q', 'HEAD'],
     ['sys', 'stop-nx', wt],
     ['git', '-C', repoPath, 'worktree', 'prune'],
@@ -228,7 +244,7 @@ test('teardown keeps a worktree something still works in, and leaves its nx daem
   })
   const { spawner, calls } = spawnerWith({ config, holders: [321, 654] })
   const { worktree } = await spawner.start(startSpec(config))
-  const t = await spawner.cleanup({ repo: config.repos[0], worktree, branch: 'agent/5-fix-it' })
+  const t = await spawner.end(endSpec(config, worktree))
   assert.deepEqual(t, { removed: false, reason: 'in use by pid 321, 654' })
   assert.ok(existsSync(worktree))
   assert.ok(!calls.some((c) => c.includes('stop-nx') || c.includes('prune')))
@@ -363,10 +379,12 @@ test('a read-only (triage) worker: a detached checkout, no install, no Edit/Writ
     prepare: [],
   })
   // Teardown ignores graft status: nothing in a read-only checkout is kept.
-  const t = await spawner.cleanup({ repo: config.repos[0], worktree: wt, branch: 'cambium/triage-5', readOnly: true })
+  const t = await spawner.end(endSpec(config, wt, { branch: 'cambium/triage-5', readOnly: true }))
   assert.deepEqual(t, { removed: true, reason: null })
   const trashed = join(config.paths.home, 'trash', 'triage-5-2026-11-16T12-00-00-000Z')
   assert.deepEqual(calls.slice(2), [
+    ['sys', 'occupants', wt],
+    ['sys', 'stop-nx', wt],
     ['sys', 'stop-nx', wt],
     ['git', '-C', repoPath, 'worktree', 'prune'],
     ['sys', 'erase', trashed],
@@ -393,7 +411,7 @@ test('teardown keeps a worktree with local-only work; the retry continues in it'
   const verdict = 'local only (not on GitHub): 2 uncommitted paths'
   const { spawner, calls } = spawnerWith({ config, status: verdict })
   const first = await spawner.start(startSpec(config))
-  const t = await spawner.cleanup({ repo: config.repos[0], worktree: first.worktree, branch: 'agent/5-fix-it' })
+  const t = await spawner.end(endSpec(config, first.worktree))
   assert.deepEqual(t, { removed: false, reason: verdict })
   assert.ok(existsSync(first.worktree))
   assert.ok(!calls.some((c) => c.includes('remove')))
@@ -422,7 +440,7 @@ test('a clean leftover worktree is replaced fresh; a stray directory is cleared'
   assert.deepEqual(verbs(calls), [
     'worktree add',
     'status',
-    'holders',
+    'occupants',
     'symbolic-ref',
     'stop-nx',
     'worktree prune',
@@ -451,7 +469,7 @@ test('teardown keeps the worktree when graft status itself fails', async () => {
       return ''
     },
   })
-  const t = await spawner.cleanup({ repo: config.repos[0], worktree: wt, branch: 'b' })
+  const t = await spawner.end(endSpec(config, wt, { branch: 'b' }))
   assert.equal(t.removed, false)
   assert.match(String(t.reason), /graft status failed: .*no credentials/)
   assert.ok(existsSync(wt))
@@ -506,7 +524,8 @@ test("worker env: forest.json's telemetry.claudeCode turns on Claude Code's span
   const off = { ...base, telemetry: { ...config.telemetry, claudeCode: false } }
   const second = spawnerWith({ config: off })
   await second.spawner.start(startSpec(off))
-  assert.equal(second.spawned[0].opts.env.CLAUDE_CODE_ENABLE_TELEMETRY, undefined)
+  // Only what this process already has: the suite may itself run under a traced worker.
+  assert.equal(second.spawned[0].opts.env.CLAUDE_CODE_ENABLE_TELEMETRY, process.env.CLAUDE_CODE_ENABLE_TELEMETRY)
 })
 
 // ---- prepare

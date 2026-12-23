@@ -7,7 +7,8 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { descendants, realProcs } from '../src/workers.mjs'
+import { descendants } from '../src/processes.mjs'
+import { realProcs } from '../src/workers.mjs'
 
 test('descendants walks the pid/ppid table breadth-first, ignoring unrelated and malformed rows', () => {
   const table = ['  1     0', ' 10     1', ' 11    10', ' 12    10', ' 13    11', ' 20     1', 'junk', ''].join('\n')

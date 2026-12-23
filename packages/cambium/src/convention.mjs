@@ -11,7 +11,11 @@ import { isAbsolute, join, normalize, resolve } from 'node:path'
  * @typedef {{
  *   root: string, branch: string, install: string | null,
  *   hydrate: { dirs: string[], files: string[] }, prepare: string[],
+ *   cleanup: { workerEnd: string[], beforeRemove: string[], rebuildable: string[] },
  * }} Convention
+ *   `cleanup`: what gives a worktree's disk space back. `workerEnd`, `beforeRemove`: commands (cleanup.mjs), run when
+ *   its worker ends and before it is removed. `rebuildable`: git-ignored paths cambium deletes from idle worktrees
+ *   when the disk is nearly full.
  */
 
 export const DEFAULT_CONVENTION = Object.freeze({
@@ -59,7 +63,7 @@ function strings(where, at, v, check = (/** @type {string} */ _a, /** @type {unk
 export function resolveConvention(raw, repoPath, where = join(repoPath, 'package.json')) {
   const c = raw ?? {}
   if (!isObject(c)) throw bad(where, 'must be an object')
-  onlyKeys(where, c, '', ['worktree', 'install', 'hydrate', 'prepare'])
+  onlyKeys(where, c, '', ['worktree', 'install', 'hydrate', 'prepare', 'cleanup'])
 
   const wt = c.worktree ?? {}
   if (!isObject(wt)) throw bad(where, 'worktree must be an object')
@@ -89,12 +93,23 @@ export function resolveConvention(raw, repoPath, where = join(repoPath, 'package
       files: strings(where, 'hydrate.files', c.hydrate.files, (at, x) => relPath(where, at, x)),
     }
   }
+  const cleanup = c.cleanup ?? {}
+  if (!isObject(cleanup)) throw bad(where, 'cleanup must be an object')
+  onlyKeys(where, cleanup, 'cleanup.', ['workerEnd', 'beforeRemove', 'rebuildable'])
   return {
     root: resolve(repoPath, root),
     branch,
     install: install === false ? null : install,
     hydrate,
     prepare: strings(where, 'prepare', c.prepare),
+    cleanup: {
+      workerEnd: strings(where, 'cleanup.workerEnd', cleanup.workerEnd),
+      beforeRemove: strings(where, 'cleanup.beforeRemove', cleanup.beforeRemove),
+      rebuildable: strings(where, 'cleanup.rebuildable', cleanup.rebuildable, (at, x) => {
+        if (/^\.?\/*$/.test(normalize(relPath(where, at, x)))) throw bad(where, `${at} must be a path below the root`)
+        return x
+      }),
+    },
   }
 }
 
@@ -133,6 +148,21 @@ export function slugify(title, max = 40) {
 /** @param {string} template @param {number} issue @param {string} title */
 export const branchName = (template, issue, title) =>
   template.replaceAll('{issue}', String(issue)).replaceAll('{slug}', slugify(title))
+
+/**
+ * The issue a branch made from `template` is for, or null: `agent/12-fix-it` → 12.
+ * @param {string} template @param {string} branch
+ */
+export function issueOfBranch(template, branch) {
+  const source = template
+    .split(/(\{issue\}|\{slug\})/)
+    .map((part) =>
+      part === '{issue}' ? '(\\d+)' : part === '{slug}' ? '[a-z0-9-]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    )
+    .join('')
+  const m = new RegExp(`^${source}$`).exec(branch)
+  return m ? Number(m[1]) : null
+}
 
 /** `agent/12-fix-it` → `12-fix-it`: the branch less its first segment, flattened to one directory name. */
 export const topicOf = (/** @type {string} */ branch) => branch.replace(/^[^/]+\/(?=.)/, '').replaceAll('/', '-')

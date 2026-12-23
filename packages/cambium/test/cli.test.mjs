@@ -56,6 +56,12 @@ test('status reads the heartbeat file, flags a stale daemon', async () => {
     ],
   })
   h.deps.heartbeat = (state) => writeHeartbeat(join(s.home, 'state.json'), state)
+  const wt = { repo: SLUG, reason: '1 uncommitted path' }
+  const kept = [
+    { ...wt, worktree: '/wt/1', bytes: 7.04e9 },
+    { ...wt, worktree: '/wt/2', bytes: null },
+  ]
+  h.deps.store.set('gc.report', JSON.stringify({ at: '2026-12-22T10:00:00.000Z', lowDisk: false, kept }))
   const { tick } = await import('../src/tick.mjs')
   await tick(h.deps)
   h.host.freeDiskGb = 0.12
@@ -73,6 +79,8 @@ test('status reads the heartbeat file, flags a stale daemon', async () => {
   assert.match(text, /queues: intake 0 · task 1 · human 0 · blocked 1/)
   assert.match(text, /o\/r#2 blocked by #7/)
   assert.match(text, /o\/r#1 task attempt 1/)
+  assert.match(text, /kept by the gc sweep of 2026-12-22T10:00:00\.000Z \(sizes are upper bounds/)
+  assert.match(text, /≤ 7\.0 GB \/wt\/1 \(1 uncommitted path\)\n {2}size unknown \/wt\/2/)
   s.out.length = 0
   assert.equal(await main(['status'], { ...s.io, now: () => finished + 600_000 }), 1)
   assert.match(s.out.join('\n'), /STALE/)

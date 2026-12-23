@@ -42,6 +42,7 @@ import { parseMarker } from './marker.mjs'
 import { finalJson, formatZodIssue } from './phases/dispatch.mjs'
 import { iso } from './issue-state.mjs'
 import { each } from './tick-ctx.mjs'
+import { endWorker } from './turn.mjs'
 import { stopOverdue } from './workers.mjs'
 
 /**
@@ -249,7 +250,7 @@ export function workerAgent(deps, ctx, slug, issue) {
       if (w.phase !== PHASE) throw new Error(`a ${w.phase} worker holds #${n}`)
       // A worker for a node the decision has left: drop it.
       deps.procs.kill(w.pid)
-      await release(deps, slug, w)
+      endWorker(deps, w, true)
       w = null
     }
     if (w) {
@@ -257,7 +258,7 @@ export function workerAgent(deps, ctx, slug, issue) {
         throw new Pending(node)
       const read = w.killedReason ? { ok: false, error: w.killedReason } : finalJson(spawner.readLog(w.stdout))
       const hostError = read.ok ? null : workerHostFailure(spawner, w)
-      await release(deps, slug, w)
+      endWorker(deps, w, true)
       if (hostError) {
         store.set(tries(node), String(w.attempt - 1))
         throw new Error(`${node} worker: the host was out of disk or memory; not charged (${hostError})`)
@@ -307,15 +308,6 @@ export function workerAgent(deps, ctx, slug, issue) {
     deps.log('info', `started decide worker pid ${s.pid} at ${node} (attempt ${attempt})`, { repo: slug, issue: n })
     throw new Pending(node)
   }
-}
-
-/** @param {Deps} deps @param {string} slug @param {import('./store.mjs').Worker} w */
-async function release(deps, slug, w) {
-  deps.store.removeWorker(slug, w.issue)
-  const repo = projectOf(deps.config, slug)
-  if (!repo) return
-  const t = await deps.spawner.cleanup({ repo, worktree: w.worktree, branch: w.branch, readOnly: true })
-  if (!t.removed) deps.log('warn', `kept worktree ${w.worktree}: ${t.reason}`, { repo: slug, issue: w.issue })
 }
 
 // ---- the GitHub-comment channel

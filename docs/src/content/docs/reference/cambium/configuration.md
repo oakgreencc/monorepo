@@ -70,7 +70,7 @@ The defaults below are the section's contents.
   "graft": { "command": "graft", "app": null, "botLogin": null },
   "worker": { "command": "claude", "args": [], "graftApp": null, "fetch": true, "env": {} },
   "update": { "auto": false, "checkMinutes": 360 },
-  "gc": { "everyMinutes": 60, "graceMinutes": 60, "staleDays": 14 },
+  "gc": { "everyMinutes": 60, "graceMinutes": 60, "staleDays": 14, "minFreeDiskGb": 20 },
   "costFlagUsd": 10
 }
 ```
@@ -268,17 +268,24 @@ Hosted decisions: cambium walks a person through a `q:human` issue labelled `ask
 
 | Key                | Default | Meaning                                                                           |
 | ------------------ | ------- | --------------------------------------------------------------------------------- |
-| `gc.everyMinutes`  | `60`    | Worktree GC interval; `0` turns it off (`cambium gc` still works).               |
+| `gc.everyMinutes`  | `60`    | Worktree GC interval; `0` turns the timed sweep off (`cambium gc` and `gc.minFreeDiskGb` still work). |
 | `gc.graceMinutes`  | `60`    | A worktree touched within this (directory, HEAD, reflog, dirty path) is skipped. |
 | `gc.staleDays`     | `14`    | Idle worktrees holding work GitHub lacks are archived after this.                |
+| `gc.minFreeDiskGb`     | `20`    | With less free disk than this (GB, on the fullest volume holding `paths.home` or a project's `path`), a sweep starts at once, then every 15 minutes while it stays low; `0` turns this off. |
 
 GC skips the checkout itself, worker worktrees and locked worktrees (a Claude Code session lock counts only while its pid is alive). Verdicts:
 
 | Verdict    | Condition                               | Action                                                                                         |
 | ---------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | complete   | `graft status`: GitHub holds all of it  | Removed with its local branch.                                                                 |
+| finished   | Issue closed, PR merged, only untracked files left | Archived as for stale, then removed.                                                |
 | stale      | Idle `staleDays`, work GitHub lacks     | Archived to `<home>/gc/<owner>__<name>/<dir>-<stamp>/` (`commits.bundle`, `changes.patch`, `untracked/`, `worktree.json`), then removed. |
-| kept       | Anything else                           | Left; `cambium gc --dry-run` gives the reason.                                                 |
+| kept       | Anything else; also when graft or GitHub gives no answer, the archive fails, or somebody works in the worktree | Left. `cambium status` lists it with its size and reason. |
+
+- Before a removal, orphaned processes working in the worktree are stopped and the repository's `cleanup.beforeRemove` runs.
+- A low-disk sweep first deletes the repository's `cleanup.rebuildable` paths from idle worktrees, then considers whole worktrees.
+- Sizes come from `du` and are an upper bound: worktrees share files.
+- `cambium gc --dry-run` stops no process, runs no command and deletes nothing.
 
 ## `paths`, `logs`
 
@@ -319,7 +326,8 @@ Read from the root `package.json` of the central checkout (the project's `path`)
   "worktree": { "root": ".claude/worktrees", "branch": "agent/{issue}-{slug}" },
   "install": "pnpm install --frozen-lockfile",
   "hydrate": { "dirs": [], "files": [] },
-  "prepare": []
+  "prepare": [],
+  "cleanup": { "workerEnd": [], "beforeRemove": [], "rebuildable": [] }
 }
 ```
 
@@ -331,10 +339,16 @@ Read from the root `package.json` of the central checkout (the project's `path`)
 | `hydrate.dirs`    | `[]`                              | Git-ignored directories copied from the checkout (copy-on-write clone, else byte copy; never a link).       |
 | `hydrate.files`   | `[]`                              | Git-ignored files copied likewise. `"hydrate": false` disables.                                             |
 | `prepare`         | `[]`                              | Commands run with `sh -c` in the worktree, in order.                                                        |
+| `cleanup.workerEnd` | `[]`                            | Commands run when a task worker ends, whatever way it ended.                                                |
+| `cleanup.beforeRemove` | `[]`                         | Commands run before a worktree is removed. A retry that replaces its own leftover worktree skips them.      |
+| `cleanup.rebuildable` | `[]`                          | Paths deleted from idle worktrees when the disk is low; only what git ignores there. No globs.              |
 
 - Worktree path: `<path>/<root>/<topic>`, topic being the branch less its first segment (`agent/12-fix-the-tick` → `12-fix-the-tick`).
 - Created with `git fetch origin <baseBranch>` then `git worktree add --no-track -B <branch> <dir> origin/<baseBranch>`.
 - A retry keeps the branch of its first attempt; an existing PR's branch wins over both.
 - Prepare order: install-fresh, hydrate, prepare. A failure exits with `cambium: prepare failed: …` and is requeued as `spawn-failed`.
 - Unknown keys, wrong types, paths outside the repository or an unparseable `package.json` fail the start (`spawn-failed`).
+- Cleanup commands run in order with `sh -c` in the worktree, each for at most 5 minutes. A failing one is logged and stops nothing. Environment: `CAMBIUM_REPO`, `CAMBIUM_ISSUE`, `CAMBIUM_BRANCH`, `CAMBIUM_WORKTREE`, `CAMBIUM_CLEANUP` (`worker-end` or `before-remove`).
+- When a worker ends, every process it started is stopped, as are orphaned processes working in its worktree. Processes with a terminal, an editor's, and a live Claude Code session with its children are never signalled. The next attempt waits for the clean-up; the tick does not.
+- macOS hides the environment of Apple's own binaries. A leftover one is found only while its working directory is in the worktree.
 - Teardown requires `graft status <branch> -C <dir>` to end with `nothing local that GitHub does not have`; otherwise the worktree is kept and the reason logged.

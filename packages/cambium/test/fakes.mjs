@@ -704,12 +704,16 @@ export function fakeSpawner(procs) {
         reused: null,
       }
     },
-    /** @param {{ worktree: string, readOnly?: boolean }} w */
-    async cleanup(w) {
+    /** @param {{ worktree: string, readOnly: boolean }} w */
+    async end(w) {
       if (s.keep && !w.readOnly) return { removed: false, reason: s.keep }
       cleaned.push(w.worktree)
       return { removed: true, reason: null }
     },
+    /** Issues whose last task worker is still being cleaned up after. */
+    endingIssues: /** @type {Set<number>} */ (new Set()),
+    /** @param {string} _slug @param {number} issue */
+    ending: (_slug, issue) => s.endingIssues.has(issue),
     stderrTail: 'Error: the last stderr line',
     tail: () => s.stderrTail,
     /** Worker stdout logs by path, for workers whose output cambium reads (triage). */
