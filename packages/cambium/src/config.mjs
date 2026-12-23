@@ -120,10 +120,11 @@ import { cambiumLayout } from './layout.mjs'
  *   item left waiting counts after `staleHours`. An item rescued in the last `cooldownHours` is left alone, and one
  *   rescued `maxRescues` times in a week goes to `q:human` without another diagnosis. `causeRepo`: a repo (owner/name)
  *   root-cause tickets may also be filed in, e.g. the one that holds cambium itself; the item's own repo always can.
- * @typedef {{ everyMinutes: number, graceMinutes: number, staleDays: number }} GcConfig
+ * @typedef {{ everyMinutes: number, graceMinutes: number, staleDays: number, minFreeDiskGb: number }} GcConfig
  *   Worktree garbage collection (gc.mjs): the daemon sweeps every `everyMinutes` (0: only `cambium gc`). A
  *   worktree touched within `graceMinutes` is left alone; one idle `staleDays` with work GitHub lacks is
- *   archived under `<home>/gc/`, then removed.
+ *   archived under `<home>/gc/`, then removed. Under `minFreeDiskGb` GB (10^9 bytes) of free disk a sweep starts at once,
+ *   whatever `everyMinutes`, and deletes rebuildable output first (0: off).
  */
 
 /** @type {readonly MergePolicy[]} */
@@ -169,7 +170,7 @@ export function defaults(home) {
     graft: { command: 'graft', app: null, botLogin: null },
     worker: { command: 'claude', args: [], graftApp: null, fetch: true, env: {} },
     update: { auto: false, checkMinutes: 360 },
-    gc: { everyMinutes: 60, graceMinutes: 60, staleDays: 14 },
+    gc: { everyMinutes: 60, graceMinutes: 60, staleDays: 14, minFreeDiskGb: 20 },
     costFlagUsd: 10,
     telemetry: NO_TELEMETRY,
   }
@@ -396,7 +397,7 @@ export function resolveConfig(raw = {}) {
     throw new Error('config: worker.env must be an object of string values')
   if (typeof config.update.auto !== 'boolean') throw new Error('config: update.auto must be true or false')
   if (!(Number(config.update.checkMinutes) >= 5)) throw new Error('config: update.checkMinutes must be at least 5')
-  for (const k of /** @type {const} */ (['everyMinutes', 'graceMinutes', 'staleDays']))
+  for (const k of /** @type {const} */ (['everyMinutes', 'graceMinutes', 'staleDays', 'minFreeDiskGb']))
     if (!(typeof config.gc[k] === 'number' && config.gc[k] >= 0))
       throw new Error(`config: gc.${k} must be a number, at least 0`)
   for (const k of /** @type {const} */ (['everyMinutes', 'staleHours', 'graceMinutes', 'cooldownHours', 'maxRescues']))

@@ -78,8 +78,9 @@ function toy() {
 
 /** Deps with one tracked worker for the subject (phase `toy`). */
 function deps(phase = 'toy') {
+  const row = { repo: SLUG, issue: 1, phase, worktree: '/wt/1', branch: 'agent/1', stdout: '/logs/1.out.log' }
   /** @type {Map<string, any>} */
-  const workers = new Map([[`${SLUG}#1`, { repo: SLUG, issue: 1, phase, worktree: '/wt/1', branch: 'agent/1' }]])
+  const workers = new Map([[`${SLUG}#1`, row]])
   /** @type {any[]} */
   const cleaned = []
   /** @type {any[]} */
@@ -94,7 +95,7 @@ function deps(phase = 'toy') {
     },
     spawner: {
       /** @param {any} o */
-      cleanup: async (o) => {
+      end: async (o) => {
         cleaned.push(o)
         return { removed: true }
       },
@@ -179,7 +180,9 @@ test('the worker is torn down once the turn leaves its running node, even into a
   assert.deepEqual(path(turn), ['hold'])
   assert.equal(turn.reason, 'waiting')
   assert.equal(workers.size, 0)
-  assert.deepEqual(cleaned, [{ repo: { slug: SLUG }, worktree: '/wt/1', branch: 'agent/1', readOnly: true }])
+  assert.deepEqual(cleaned, [
+    { repo: { slug: SLUG }, worktree: '/wt/1', branch: 'agent/1', issue: 1, readOnly: true, run: '/logs/1.out.log' },
+  ])
 })
 
 test('a failed enter write fails the turn before the worker is torn down', async () => {
@@ -196,14 +199,15 @@ test('a failed enter write fails the turn before the worker is torn down', async
 
 test("releaseWorker leaves another phase's worker alone, and keeps a worktree the spawner would not remove", async () => {
   const other = deps('task')
-  await releaseWorker(other.deps, { slug: SLUG, number: 1 }, { phase: 'toy', readOnly: true })
+  releaseWorker(other.deps, { slug: SLUG, number: 1 }, { phase: 'toy', readOnly: true })
   assert.equal(other.workers.size, 1)
   assert.deepEqual(other.cleaned, [])
 
   const kept = deps('task')
-  kept.deps.spawner.cleanup = async () => ({ removed: false, reason: 'unpushed commits' })
-  await releaseWorker(kept.deps, { slug: SLUG, number: 1 }, { phase: 'task', readOnly: false })
+  kept.deps.spawner.end = async () => ({ removed: false, reason: 'unpushed commits' })
+  releaseWorker(kept.deps, { slug: SLUG, number: 1 }, { phase: 'task', readOnly: false })
   assert.equal(kept.workers.size, 0)
+  await new Promise((res) => setImmediate(res)) // its clean-up is not awaited
   assert.equal(kept.logs[0][0], 'warn')
   assert.match(kept.logs[0][1], /kept worktree \/wt\/1: unpushed commits/)
 })

@@ -9,7 +9,7 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 
 - `version` changes only on an incompatible change. Current: `1`.
 - Times are ISO 8601 UTC strings. Durations are milliseconds.
-- `graphs`, `costFlagUsd`, `starts`, `repos[].cost`, `repos[].watch`, `repos[].stalls`, `repos[].rateLimit`, `repos[].stall`, `repos[].read`, `repos[].blocked` and `counts.blocked` were added within version 1; older heartbeats lack them. `engine` was dropped when the graphs became cambium's only engine; older heartbeats may still carry it.
+- `graphs`, `costFlagUsd`, `starts`, `repos[].cost`, `repos[].watch`, `repos[].stalls`, `repos[].rateLimit`, `repos[].stall`, `repos[].read`, `repos[].blocked`, `counts.blocked` and `gc` were added within version 1; older heartbeats lack them. `engine` was dropped when the graphs became cambium's only engine; older heartbeats may still carry it.
 
 ## Top level
 
@@ -30,6 +30,7 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 | `events`  | array  | Last 100 log lines, oldest first: `{ at, level, msg, repo?, issue? }`; `level` is `info` \| `warn` \| `error`. |
 | `graphs`  | array  | Every graph cambium defines, as `describeGraph()` returns it.           |
 | `costFlagUsd` | number | `config.costFlagUsd`.                                               |
+| `gc`      | object | The last worktree sweep, `null` before the first: `{ at, lowDisk, kept }`. `kept` lists `{ repo, worktree, reason, bytes }`; `bytes` is an upper bound from `du`, `null` until measured. |
 
 ## `counts`
 

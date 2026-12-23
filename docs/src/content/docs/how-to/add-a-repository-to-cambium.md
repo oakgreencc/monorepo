@@ -52,6 +52,26 @@ Workers get a fresh worktree per issue. What runs in it comes from a `"cambium"`
 - `hydrate` copies git-ignored files and directories from the clone into the worktree.
 - `prepare` commands run in order, after both.
 
+## Give disk space back
+
+Build output and simulators outlive the worker that made them. List what to clean in the same key:
+
+```json
+"cambium": {
+  "cleanup": {
+    "workerEnd": ["./scripts/delete-simulators.sh"],
+    "beforeRemove": [],
+    "rebuildable": ["apps/mobile/ios/build", "apps/mobile/ios/Pods"]
+  }
+}
+```
+
+- `workerEnd` commands run when a worker ends, however it ended.
+- `beforeRemove` commands run before a worktree is removed. Make them safe to repeat.
+- `rebuildable` paths are deleted from idle worktrees when the disk is low. Git must ignore them.
+
+Settings and limits: [cambium configuration](/reference/cambium/configuration/#target-repository-cambium-key).
+
 This key decides which commands run on your machine. Protect `package.json` in CODEOWNERS.
 
 ## Change capacity

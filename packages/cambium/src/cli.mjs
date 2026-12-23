@@ -10,12 +10,13 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { issueRefs } from './blockers.mjs'
 import { loadConfig } from './config.mjs'
-import { collectGarbage, describe } from './gc.mjs'
+import { collectGarbage, describe, diskLow } from './gc.mjs'
 import { acquireLock, readHeartbeat, realDeps, runDaemon } from './daemon.mjs'
 import { plist, plistPath } from './launchd.mjs'
 import { openStore } from './store.mjs'
 import { REPO_GRAPHS, runIssue } from './graph-engine.mjs'
 import { advanceDecision, describePosition, load as loadDecision } from './decide-session.mjs'
+import { takeReading } from './host.mjs'
 import { graftGitHub } from './github.mjs'
 import { renderAnswerMarker, replyContextOf } from './human-reply.mjs'
 import { WHY } from './labels.mjs'
@@ -29,7 +30,7 @@ export { VERSION }
 export const HELP = `cambium ${VERSION} — the scheduler daemon
 
   cambium start [--once]                foreground daemon: one tick every tickSeconds
-  cambium status [--json]               last heartbeat, mode, workers
+  cambium status [--json]               last heartbeat, mode, workers, worktrees kept
   cambium pause                         read + heartbeat only: no transitions, no starts
   cambium resume                        back to running
   cambium drain                         reconcile and watch, start no new workers
@@ -55,7 +56,9 @@ export const HELP = `cambium ${VERSION} — the scheduler daemon
                                         cambium:answer marker, so the next tick sends the issue back to triage
   cambium gc [--dry-run] [--repo <owner/name>]
                                         remove worktrees GitHub holds all of; archive (to ~/.oakgreen/cambium/gc) then
-                                        remove stale ones; skip live workers and live Claude Code sessions
+                                        remove finished ones (issue closed, PR merged, only untracked files left)
+                                        and stale ones; on low disk, delete rebuildable output first; skip live
+                                        workers and live Claude Code sessions
   cambium install [--dry-run]           write the launchd agent (KeepAlive); --dry-run prints it
   cambium update [--check] [--version <v>]
                                         install the latest (or <v>) from npm into this global install, then
@@ -199,7 +202,8 @@ async function gc(config, argv, io, depsFor) {
   const deps = depsFor(config)
   const dryRun = has(argv, '--dry-run')
   try {
-    const out = await collectGarbage({ ...deps, now: deps.clock.now }, { dryRun, repo })
+    const lowDisk = diskLow(config, await takeReading(deps))
+    const out = await collectGarbage({ ...deps, now: deps.clock.now }, { dryRun, repo, lowDisk })
     for (const o of out) io.out(describe(o))
     if (!out.length) io.out('no worktrees')
     else if (dryRun) io.out('(dry run: nothing changed)')
@@ -381,6 +385,13 @@ function status(config, io, json) {
       `  ${w.repo}#${w.issue} ${w.phase} attempt ${w.attempt} pid ${w.pid}${w.alive ? '' : ' (gone)'} ` +
         `${Math.round(w.elapsedMs / 60000)}/${Math.round(w.wallClockMs / 60000)} min · ${w.logs.stdout}`,
     )
+  if (hb.gc?.kept.length) {
+    io.out(`worktrees kept by the gc sweep of ${hb.gc.at} (sizes are upper bounds: worktrees share files):`)
+    for (const k of hb.gc.kept)
+      io.out(
+        `  ${k.bytes === null ? 'size unknown' : `≤ ${(k.bytes / 1e9).toFixed(1)} GB`} ${k.worktree} (${k.reason})`,
+      )
+  }
   for (const s of hb.steps.filter((s) => !s.ok)) io.out(`  step ${s.name} failed: ${s.error}`)
   return stale ? 1 : 0
 }

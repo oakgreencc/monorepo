@@ -205,8 +205,9 @@ async function sweep(deps, ctx) {
 }
 
 /**
- * The `q:task` issues to start this tick: no `running`, no tracked worker, no open blocker (blockers.mjs), by
- * priority then age, up to the free slots counted from live task workers and what the host has room for (host.mjs).
+ * The `q:task` issues to start this tick: no `running`, no tracked worker nor one still being cleaned up after, no
+ * open blocker (blockers.mjs), by priority then age, up to the free slots counted from live task workers and what the
+ * host has room for (host.mjs).
  *
  * The base's health gates it (base-health.mjs): a repo whose base is red starts only its repair issue, which
  * takes no slot (it is what frees the others); a repair issue on a green base is left for `trackBaseHealth` to
@@ -228,6 +229,7 @@ export function taskCandidates(deps, ctx) {
         !issue.labels.includes(Q.task) ||
         issue.labels.includes(RUNNING) ||
         store.worker(slug, issue.number) ||
+        deps.spawner.ending(slug, issue.number) ||
         openBlockers(issue).length
       )
         continue
