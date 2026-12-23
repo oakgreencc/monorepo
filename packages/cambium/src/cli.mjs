@@ -375,6 +375,7 @@ function status(config, io, json) {
   for (const r of hb.repos ?? [])
     for (const b of r.blocked ?? []) io.out(`  ${r.slug}#${b.number} blocked by ${issueRefs(b.blockers)}`)
   io.out(`workers: ${c.workers}/${hb.caps.task}`)
+  for (const h of hb.starts?.held ?? []) io.out(`  no worker starts: ${h.message}`)
   for (const w of hb.workers)
     io.out(
       `  ${w.repo}#${w.issue} ${w.phase} attempt ${w.attempt} pid ${w.pid}${w.alive ? '' : ' (gone)'} ` +

@@ -9,7 +9,7 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 
 - `version` changes only on an incompatible change. Current: `1`.
 - Times are ISO 8601 UTC strings. Durations are milliseconds.
-- `graphs`, `costFlagUsd`, `repos[].cost`, `repos[].watch`, `repos[].stalls`, `repos[].rateLimit`, `repos[].stall`, `repos[].read`, `repos[].blocked` and `counts.blocked` were added within version 1; older heartbeats lack them. `engine` was dropped when the graphs became cambium's only engine; older heartbeats may still carry it.
+- `graphs`, `costFlagUsd`, `starts`, `repos[].cost`, `repos[].watch`, `repos[].stalls`, `repos[].rateLimit`, `repos[].stall`, `repos[].read`, `repos[].blocked` and `counts.blocked` were added within version 1; older heartbeats lack them. `engine` was dropped when the graphs became cambium's only engine; older heartbeats may still carry it.
 
 ## Top level
 
@@ -21,9 +21,10 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 | `mode`    | string | `running` \| `paused` \| `draining`.                                    |
 | `daemon`  | object | `{ startedAt, tickSeconds }`; `startedAt` is `null` outside the daemon. |
 | `tick`    | object | `{ n, startedAt, finishedAt, durationMs, nextAt }`. `n` counts ticks since start; `nextAt` = `finishedAt` + `tickSeconds`. |
-| `steps`   | array  | `{ name, ok, ms, error }` in order: read, reconcile, watch, sweep, schedule, release. Paused: read only. Draining: no schedule. |
+| `steps`   | array  | `{ name, ok, ms, error }` in order: read, reconcile, watch, sweep, adopt, host, schedule, decide, release, workflows, stalls, upkeep, then gc and briefs. Paused: read, host and briefs only. Draining: no schedule. |
 | `counts`  | object | Summed over repos read this tick (below).                               |
 | `caps`    | object | `{ task, dispatch }`.                                                   |
+| `starts`  | object | Whether the host has room for new workers ([below](#starts)).           |
 | `repos`   | array  | Per repo: `{ slug, ok, error, read, counts, base, watch, stalls, rateLimit, cost, stall, blocked }`; `read` is `{ kind: "probe", why: null }` when every probe request answered 304 and the last snapshot was reused, `{ kind: "full", why }` otherwise, `why` being `first`, `config`, `due` (every [`fullReadEvery`](/reference/cambium/configuration/#top-level) ticks), `pending` (an open PR's checks are settling), `changed` (a probe request answered 200), `probe-failed` (a probe request failed) or `always` (no probe), and `null` when the repo was not read; `counts` is `null` when the read failed or was paused; `rateLimit` is `{ cost, remaining, resetAt }`, the GraphQL budget after the last full read, with `cost` that of a full read (reads pause until `resetAt` once fewer than five reads' worth is left); `base` is red-base state; `watch` is one `{ workflow, branch, state, run, issue, checkedAt, error }` per [watched workflow](/reference/cambium/configuration/#watched-workflows), `state` being `green`, `red` or `unknown`; `stalls` is one `{ number, url, title, branch, base, armedAt, since, minutes, reason }` per [stalled](/reference/cambium/graphs/#stalled-merges) PR that is not an agent's; `cost` is below; `stall` is the [stall fallback](/reference/cambium/graphs/#stall)'s last check, `{ checkedAt, starved, loops, labeled }`: `starved` is `null` or `{ since, parked, lastMergeAt }`, `loops` lists each cycle or chain found as `{ key, kind, members, end }` (`kind` `cycle` or `human`), and `labeled` the issues it put the `stall` label on. |
 | `workers` | array  | Tracked workers (below).                                                |
 | `events`  | array  | Last 100 log lines, oldest first: `{ at, level, msg, repo?, issue? }`; `level` is `info` \| `warn` \| `error`. |
@@ -42,6 +43,14 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 | `review`   | Open `agent/*` PRs.                                               |
 | `blocked`  | Open issues held by an open "blocked by" issue; in no other count. `repos[].blocked` lists them: `{ number, blockers }`. |
 | `workers`  | Tracked worker processes on this host (top level only).           |
+
+## `starts`
+
+| Field     | Meaning                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| `perTick` | `config.starts.perTick`.                                                                               |
+| `held`    | The [limits](/reference/cambium/configuration/#starts) keeping every worker from starting: `{ limit, value, threshold, message }`. Empty when the host has room. |
+| `host`    | The readings: `{ freeDiskGb, freeMemoryPercent, swapPercent, loadPerCpu, errors }`. One that could not be taken is `null`, with its reason in `errors`. `null` when the host was not read. |
 
 ## `repos[].cost`
 

@@ -22,7 +22,7 @@ cambium status
 | Command                                                                                           | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cambium start [--once]`                                                                          | Foreground daemon, one tick every `tickSeconds`. SIGTERM/SIGINT stop it after the current tick; workers keep running and are re-adopted on restart. One daemon per database.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `cambium status [--json]`                                                                         | Mode, last tick, queue counts, blocked issues with their blockers, workers, failed steps. Exit 1 when there is no heartbeat or it is older than 3 ticks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `cambium status [--json]`                                                                         | Mode, last tick, queue counts, blocked issues with their blockers, workers, the host limits holding worker starts, failed steps. Exit 1 when there is no heartbeat or it is older than 3 ticks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `cambium pause`                                                                                   | Read and heartbeat only: no transitions, no starts. Running workers are left alone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `cambium drain`                                                                                   | Reconcile, watch and sweep as usual; start nothing new.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `cambium resume`                                                                                  | Back to `running`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -48,11 +48,12 @@ Each step is bounded by `stepTimeoutSeconds`. A step that throws or times out is
 3. **Watch** (no agent). The [PR graph](#the-pr-graph), once per tick for each agent PR whose CI has settled and whose issue has no Task queued or running: merge, rework, close, or `q:human`. First, what a now closed blocker held [resumes](#blocked-issues).
 4. **Sweep.** An issue labelled `running` with this host (or no host) in its marker and no tracked worker → its node's `recover` (default: requeue). This is what makes losing the SQLite file cost one requeue.
 5. **Adopt** (`src/adopt.mjs`; not while paused). An open issue in no queue with no state comment, named by no agent PR (its `closes`, or its branch), and not labelled `watch`, `red-base`, `rescue`, `stall` or one of `intake.ignoreLabels` gains `q:intake`: an issue filed without the label is triaged instead of ignored. It joins the snapshot, so Schedule can triage it in the same tick. `intake.adopt: false` turns this off.
-6. **Schedule.** Start Task workers for `q:task` issues without `running`, by priority label then age, up to `phases.task.cap` counted from live workers. A task requeued earlier in the same tick can start in that tick. Then, with `phases.dispatch.cap > 0`, first wake `q:human` and parked intake issues that have a human reply, then start triage workers for `q:intake` issues the same way ([the dispatch graph](#the-dispatch-graph)).
-7. **Decide** (a repo with `decide.channel`). One turn of every [hosted decision](#hosted-decisions).
-8. **Release.** The [release graphs](#the-release-graphs), per repo.
-9. **Upkeep.** The hourly [reaper](#upkeep) of untracked agent PRs, then the [stall fallback](#upkeep) for a queue that stopped moving.
-10. **Heartbeat.** Write the state file.
+6. **Host.** Read this machine's free disk, memory, swap and load. While one is over its limit, no step below starts a worker ([Room on the host](#room-on-the-host)).
+7. **Schedule.** Start Task workers for `q:task` issues without `running`, by priority label then age, up to `phases.task.cap` counted from live workers. A task requeued earlier in the same tick can start in that tick. Then, with `phases.dispatch.cap > 0`, first wake `q:human` and parked intake issues that have a human reply, then start triage workers for `q:intake` issues the same way ([the dispatch graph](#the-dispatch-graph)).
+8. **Decide** (a repo with `decide.channel`). One turn of every [hosted decision](#hosted-decisions).
+9. **Release.** The [release graphs](#the-release-graphs), per repo.
+10. **Upkeep.** The hourly [reaper](#upkeep) of untracked agent PRs, then the [stall fallback](#upkeep) for a queue that stopped moving.
+11. **Heartbeat.** Write the state file.
 
 A requeue is `q:task` with attempt + 1, or, once `maxAttempts` are spent, `q:human` + `why:budget`. Who merges a Task PR is the repo's `merge` setting ([The PR graph](#the-pr-graph)): by default not cambium (a merge queue, auto-merge or a human); with `"merge": "green"` cambium merges it once CI is green. The other merge cambium asks for is an approved promotion PR, through `graft pr merge`; see [The release graphs](#the-release-graphs).
 
@@ -83,7 +84,7 @@ Each issue cambium touches gets one comment it owns and edits in place. Its firs
 - `attempt`: the attempt the next (or current) worker runs as, from 1.
 - `host`, `start`: set while `running`.
 - `failedSha`: the PR head CI was red on; the same commit is never requeued twice, and a worker that exits without moving the head past it has failed.
-- `history`: the last 20 outcomes: `submitted`, `failed`, `killed`, `lost`, `spawn-failed`, `ci-red`, `dequeued`, `stalled`, `merged`, `budget`. `log` names the worker's stdout log on the host.
+- `history`: the last 20 outcomes: `submitted`, `failed`, `killed`, `lost`, `spawn-failed`, `ci-red`, `dequeued`, `stalled`, `merged`, `budget`, `host-failure` ([Room on the host](#room-on-the-host)). `log` names the worker's stdout log on the host.
 - `--` inside the JSON is written as `--` so the comment cannot end early.
 
 Set `graft.botLogin` (or a project's `cambium.botLogin`) to the Clock App's login and only markers written by it are trusted.
@@ -158,6 +159,13 @@ A `cambium.repos` list is the old shape: cambium refuses it and names `oakgreen 
   "release": { "enabled": false, "time": "06:00", "readEveryMinutes": 5 },
   "reaper": { "everyMinutes": 60, "staleMinutes": 30, "orphanDays": 3 },
   "stall": { "everyMinutes": 15, "starvedHours": 6, "graceMinutes": 60, "overdueMinutes": 60 },
+  "starts": {
+    "perTick": 2,
+    "minFreeDiskGb": 10,
+    "minFreeMemoryPercent": 10,
+    "maxSwapPercent": 50,
+    "maxLoadPerCpu": 2
+  },
   "rescue": {
     "everyMinutes": 60,
     "staleHours": 12,
@@ -184,6 +192,7 @@ A `cambium.repos` list is the old shape: cambium refuses it and names `oakgreen 
 ```
 
 - `intake.adopt` (default `true`) and `intake.ignoreLabels` (default `[]`): see Adopt in [the tick](#one-tick).
+- `starts`: how many workers may start in one tick, and the free disk, memory, swap and load below or above which none do. See [Room on the host](#room-on-the-host).
 - `costFlagUsd`: an open issue whose task-phase cost is over this many US dollars with no merged PR closing it is `flagged` in the heartbeat; canopy lists it in the Inbox as a session candidate. `0` turns the flag off.
 - `worker.env` is extra environment for every worker (string values only); it overrides the Claude Code telemetry variables `telemetry.claudeCode` sets ([Tracing](#claude-codes-own-spans-under-the-worker)).
 
@@ -272,7 +281,7 @@ A worktree whose directory is gone is pruned. The sweep is not awaited by the ti
 cambium updates itself only when it is a **global npm install** (`<prefix>/lib/node_modules/@oakgreencc/cambium`, e.g. nvm's or Homebrew's prefix), and only into that same prefix, so the launchd agent's node and bin paths stay valid. A source checkout (`pnpm start`), an `npm link` or a copy inside another package's `node_modules` is left to whoever installed it. npm is the one next to the running Node, else `npm` on `PATH`; the version is the registry's `latest` dist-tag.
 
 - **`cambium update`** installs, then `launchctl kill TERM gui/<uid>/com.oakgreencc.cambium`: the daemon finishes its tick and exits, and KeepAlive starts the new version. Workers keep running and are re-adopted. When the agent is not loaded it only installs.
-- **`"update": { "auto": true }`** (off by default; reloaded with the config) makes the daemon check every `update.checkMinutes` (default 360, at least 5) between ticks. On a newer version it installs it, logs `updating cambium a → b`, and ends its loop; the process exits and launchd starts the new one. Only when it is the launchd agent (`XPC_SERVICE_NAME=com.oakgreencc.cambium`), since nothing else would bring it back; otherwise, or when it is not a global install, it logs why once and skips. A failed check or install is a warning and is retried at the next check. The last check time is `update.lastCheck` in the SQLite `control` table.
+- **`"update": { "auto": true }`** (off by default; reloaded with the config) makes the daemon check every `update.checkMinutes` (default 360, at least 5) between ticks. On a newer version it installs it, logs `updating cambium a → b`, and ends its loop; the process exits and launchd starts the new one. Only when it is the launchd agent (`XPC_SERVICE_NAME=com.oakgreencc.cambium`), since nothing else would bring it back; otherwise, or when it is not a global install, it logs why once and skips. A failed check or install is a warning and is retried at the next check. While free disk is below `starts.minFreeDiskGb` a due check is held, with one warning, and runs on the first tick with room; `cambium update` by hand is never held. The last check time is `update.lastCheck` in the SQLite `control` table.
 - The plist is never rewritten, so env added by hand survives an update. To pick up a plist change, `oakgreen reload cambium`.
 
 ## Snapshots (`snapshots.json`)
@@ -354,6 +363,20 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
     "workers": 2 // tracked worker processes on this host
   },
   "caps": { "task": 2, "dispatch": 0 },
+  "starts": {
+    "perTick": 2,
+    // the limits that keep every worker from starting; [] when the host has room
+    "held": [
+      {
+        "limit": "minFreeDiskGb",
+        "value": 0.12,
+        "threshold": 10,
+        "message": "free disk 0.12 GB is below the limit of 10 GB (starts.minFreeDiskGb)"
+      }
+    ],
+    // the readings (null: could not be taken, see errors); null when the host was not read this tick
+    "host": { "freeDiskGb": 0.12, "freeMemoryPercent": 61, "swapPercent": 4, "loadPerCpu": 0.8, "errors": [] }
+  },
   "repos": [
     {
       "slug": "oakgreencc/monorepo",
@@ -412,7 +435,7 @@ Written at the end of every tick to `paths.heartbeat` (default `~/.oakgreen/camb
 
 `repos[].stall` is the [stall fallback](#upkeep)'s last check: `starved` is `null` or `{ since, parked, lastMergeAt }` (`parked`: the parked `q:intake` issues); `loops` lists each cycle or chain it found, `{ key, kind, members, end }` (`kind`: `cycle` or `human`; `end`: the `q:human` issue a chain ends at); `labeled` lists the issues it put the `stall` label on. A report issue an older version filed for a loop is closed (`not_planned`).
 
-`graphs`, `costFlagUsd`, `repos[].cost` and `repos[].stall` were added within `version: 1`; a reader of an older heartbeat finds none of them. `engine` (`"legacy"` or `"graph"`) was dropped when the graphs became the only engine; an older heartbeat may still carry it.
+`graphs`, `costFlagUsd`, `starts`, `repos[].cost` and `repos[].stall` were added within `version: 1`; a reader of an older heartbeat finds none of them. `engine` (`"legacy"` or `"graph"`) was dropped when the graphs became the only engine; an older heartbeat may still carry it.
 
 The mode lives in the SQLite file (`paths.db`, table `control`), so `cambium status --json` returns `{ "mode", "heartbeat" }` even when the daemon is down. The daemon's own log is `<paths.logs>/cambium.log` (one `.1` kept); launchd's stderr goes to `<paths.logs>/cambium.launchd.err.log`.
 
@@ -534,6 +557,25 @@ Every Task PR lands on `baseBranch`, so a red base fails every worker for a reas
 - **Observe.** The tick's snapshot reads `baseBranch`'s last 20 commits with their `requiredCheck` run. The newest commit with a verdict decides: `green`, `red` (with the last green commit and the merges since it, the suspects), or `unknown` (no completed run in the window; a pending or cancelled run says nothing, so a red base stays red until a run passes). The heartbeat carries it per repo (`repos[].base`). The base needs its check to run on push: a repo whose CI runs only on pull requests is always `unknown`.
 - **Gate.** While red, Schedule starts no Task worker on that repo except the repair, which takes no slot. A failure during a red base requeues at the same attempt (history `base-red`, "not charged") and never goes to `q:human`; it waits in `q:task` for green. `unknown` gates nothing.
 - **Resolve.** Red with no open repair issue → cambium opens one: labelled `red-base`, `q:task` and the first `priorityLabels` entry, its body the worker's spec (the failing run, the suspects, fix forward or revert the culprit, `pnpm verify`). It runs as an ordinary Task issue and is charged like one, so a repair that spends its attempts goes to `q:human`. Its PR merges through graft's red-base rescue (up to date with the base, its own check green). Green again → a repair issue with no open PR and no worker is closed with a comment.
+
+## Room on the host
+
+A phase's `cap` suits the jobs it was set for; it does not notice a full disk or another session using the machine. So every tick, just before Schedule, cambium reads the host (`src/host.mjs`), and every worker start (task, triage, rescue, decide) asks the same check first. `starts` in `forest.json`:
+
+| Key                    | Default | Workers start only while                                                                                                                                            |
+| ---------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `perTick`              | `2`     | fewer than this many have started this tick, all phases together. The rest start on later ticks, once the load of the first ones shows. A whole number, at least 1. |
+| `minFreeDiskGb`        | `10`    | the fullest volume holding `paths.home` or a project's `path` has at least this many GB (10⁹ bytes) free.                                                           |
+| `minFreeMemoryPercent` | `10`    | at least this share of RAM is free: `MemAvailable` on Linux, the figure `memory_pressure` prints on macOS.                                                          |
+| `maxSwapPercent`       | `50`    | swap in use is at most this share of RAM. macOS's free figure can look healthy while tens of GB are swapped out.                                                    |
+| `maxLoadPerCpu`        | `2`     | the 1-minute load average is at most this many times the CPU count.                                                                                                 |
+
+`0` turns a limit off (not `perTick`). A change applies on the next tick.
+
+- **Held.** Over any limit, nothing starts and running workers carry on. `cambium status`, the heartbeat (`starts.held`) and canopy name the limit, the measured value and the threshold; the log says so once. The next tick reads again, and starts resume by themselves. An issue waiting for the host is not stuck to the rescue sweep.
+- **A reading that fails** (an unsupported platform, a command that times out) is logged once and holds nothing.
+- **Not charged.** A worker that failed because the disk was full or the system out of memory requeues at the same attempt (history `host-failure`, "not charged") and never goes to `q:human` for spent attempts. A rescue is not counted against `rescue.maxRescues`, and the next sweep retries it; a decide step keeps its attempt. The evidence is `ENOSPC`, `ENOMEM` or their messages in the last lines of stderr (where the prepare step prints), in a failed result among the last three tool calls, or in the run's final error; or a worker something other than cambium SIGKILLed, as the kernel does when memory runs out. A run that only read about ENOSPC, a Node process over its own heap limit, and a worker killed at its wall-clock cap are charged as usual.
+- `cambium run` in the foreground is not held: a person asked for it.
 
 ## The dispatch graph
 

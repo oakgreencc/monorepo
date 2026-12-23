@@ -299,7 +299,7 @@ scenario("sweep leaves another host's lease alone", async () => {
 scenario('lesson #4416: thousands of queued issues are just a sort — the cap still holds', async () => {
   const h = harness({
     issues: Array.from({ length: 2000 }, (_, i) => task(i + 1)),
-    config: { phases: { task: { cap: 3 } } },
+    config: { phases: { task: { cap: 3 } }, starts: { perTick: 10 } },
   })
   const state = await tick(h.deps)
   assert.equal(h.spawner.started.length, 3)
@@ -454,7 +454,7 @@ scenario('pause: read and heartbeat only; drain: reconcile but start nothing', a
   const paused = await tick(h.deps)
   assert.deepEqual(
     paused.steps.map((s) => s.name),
-    ['read'],
+    ['read', 'host'],
   )
   assert.equal(paused.mode, 'paused')
   assert.equal(h.beats.length, 1)
@@ -513,6 +513,7 @@ scenario('heartbeat: the documented shape', async () => {
     'mode',
     'pid',
     'repos',
+    'starts',
     'steps',
     'tick',
     'version',

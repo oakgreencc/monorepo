@@ -15,6 +15,7 @@ import { projectOf, settingsOf } from '../config.mjs'
 import { z } from 'zod'
 import { advance, defineGraph, defineNode, defineWait, END } from '../graph/index.mjs'
 import { withAskLabels } from '../ask.mjs'
+import { hostFailure, workerHostFailure } from '../host.mjs'
 import { iso, key, markerOf, setLabels, setMarker } from '../issue-state.mjs'
 import { move, Q, RESCUE_LABEL, WHY } from '../labels.mjs'
 import { newMarker, withHistory } from '../marker.mjs'
@@ -23,6 +24,7 @@ import {
   causeMarker,
   checkPlan,
   describe,
+  forgetRescue,
   readRescue,
   recordRescue,
   recordSymptoms,
@@ -192,7 +194,7 @@ const Filed = z.object({ slug: z.string(), number: z.number().int(), title: z.st
 
 const started = (/** @type {{ to: string }} */ o) => o.to === 'running'
 const budgetSpent = (/** @type {{ to: string }} */ o) => o.to === 'human'
-const resolved = (/** @type {{ exit: string }} */ o) => o.exit === 'resolved' || o.exit === 'lost'
+const resolved = (/** @type {{ exit: string }} */ o) => ['resolved', 'lost', 'host-failed'].includes(o.exit)
 const diagnosed = (/** @type {{ exit: string }} */ o) => o.exit === 'diagnosed'
 
 // ---- Nodes
@@ -208,7 +210,7 @@ const startRescue = defineNode({
   /**
    * Over budget (`rescue.maxRescues` this week): to a human without another diagnosis. Else count the rescue and
    * start the rescue worker in a read-only checkout. A start that fails ends here; the next sweep tries again after
-   * `rescue.cooldownHours`, and counts it.
+   * `rescue.cooldownHours`, and counts it, unless the host was out of disk or memory (host.mjs).
    * @param {{}} _ @param {RescueCtx} ctx
    */
   run: async (_, ctx) => {
@@ -259,9 +261,11 @@ const startRescue = defineNode({
           }),
       })
     } catch (err) {
+      if (hostFailure(errText(err))) forgetRescue(store, slug, number, ctx.tick.now)
       ctx.log('warn', `rescue: could not start a worker: ${errText(err)}`, { repo: slug, issue: number })
       return { to: 'failed', reason: errText(err) }
     }
+    ctx.tick.started++
     store.addWorker({
       repo: slug,
       issue: number,
@@ -290,11 +294,13 @@ const diagnosing = defineWait({
     z.object({ exit: z.literal('invalid'), ...failure }),
     z.object({ exit: z.literal('resolved') }),
     z.object({ exit: z.literal('lost') }),
+    z.object({ exit: z.literal('host-failed') }),
   ]),
   /**
    * Alive and under the wall-clock cap: hold. Over it: kill. Gone: unstuck meanwhile (someone or something moved it)
    * ends the graph; otherwise the verdict, read from its stdout log and checked against the item (phases/rescue.mjs
-   * `checkPlan`). A missing, invalid or unworkable one is `invalid`, with the error.
+   * `checkPlan`). A run the host failed (host.mjs) ends the graph uncounted. A missing, invalid or unworkable one is
+   * `invalid`, with the error.
    * @param {unknown} _ @param {RescueCtx} ctx
    */
   poll: async (_, ctx) => {
@@ -317,6 +323,13 @@ const diagnosing = defineWait({
     }
     const read = w.killedReason ? { ok: false, error: w.killedReason } : readRescue(spawner.readLog(w.stdout))
     if (!read.ok || !('result' in read)) {
+      const hostError = workerHostFailure(spawner, w)
+      if (hostError) {
+        forgetRescue(store, slug, number, ctx.tick.now)
+        const why = `rescue: the host was out of disk or memory; not counted, the next sweep retries (${hostError})`
+        ctx.log('warn', why, { repo: slug, issue: number })
+        return { ready: true, output: { exit: 'host-failed' } }
+      }
       const error = 'error' in read ? read.error : 'no verdict'
       const tail = error.startsWith('invalid') ? '' : spawner.tail(w.stderr, 15)
       return {

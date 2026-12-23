@@ -16,6 +16,7 @@ Steps act once; waits hold until polled ready. Each node declares the queue labe
 | Watch      | Resumes issues whose last [blocker](#blocked-issues) closed; one [PR graph](#pr) turn per eligible PR; then awaiting-promotion tracking.                           |
 | Sweep      | A `running` lease with this host (or none) and no tracked worker goes to its node's recovery.         |
 | Adopt      | An open issue in no queue that cambium has never handled, and no agent PR names, gains `q:intake`. |
+| Host       | Reads free disk, memory, swap and load. Over a [limit](/reference/cambium/configuration/#starts), no later step starts a worker. |
 | Schedule   | Starts Task workers by priority then age up to `phases.task.cap`; wakes replied-to issues; starts triage up to `phases.dispatch.cap`. |
 | Decide     | One turn of every hosted decision, in repos with `decide.channel` ([configuration](/reference/cambium/configuration/#decide)). |
 | Release    | [Release graphs](#release-prepare) per repo.                                                          |
@@ -179,7 +180,7 @@ The worker's final message ends with a JSON block (the last fenced block of the 
 | `defer`       | Stays in `q:intake` at `deferred` with `wait:deferred`, until `deferUntil` (`recheckHours`, else `deferHours`), or until its `wakeOn` run completes. After `maxDefers`: `q:human` + `why:triage`. |
 | `blocked`     | Adds missing GitHub "blocked by" links; stays in `q:intake` at `blocked` with `wait:blocked` until every blocker closes. None open: treated as `defer`. |
 | `upstream`    | Offered only when `rescue.causeRepo` is set and is not this repo. Files the issue in `causeRepo` (`q:intake`, `title`, a link back, the reason, the original body), then closes this one as `not_planned` with a link. No `causeRepo`: `q:human` + `why:triage`. |
-| invalid/none  | Retried (`retry-triage`, attempt + 1), the error quoted in the next prompt. Also a worker killed at `wallClockMinutes`. After `maxAttempts`: `q:human` + `why:triage` with the last error. |
+| invalid/none  | Retried (`retry-triage`, attempt + 1), the error quoted in the next prompt. Also a worker killed at `wallClockMinutes`. After `maxAttempts`: `q:human` + `why:triage` with the last error. A run that failed because the host was out of disk or memory is retried at the same attempt. |
 
 - A deferred issue whose blockers all closed (one after deferral) is triaged at the next tick.
 - A defer can carry `wakeOn`: `{ "workflow": "cd.yml", "branch": "develop", "sha": "d274baa7c" }` (`sha` optional). It is stored in the marker and cleared when the issue leaves `deferred`. The issue is triaged at the next tick after a matching completed GitHub Actions run, green or red. A run matches when it is for `sha` (even one that finished before the defer), or when it finished after the defer started. A run in progress never matches. Workflow runs are read only for deferred issues with `wakeOn`. An invalid `wakeOn` is dropped.
@@ -270,6 +271,7 @@ unstick → file-causes → report → end
 - A label change counts after `rescue.graceMinutes`.
 - Items held by a live worker or moved this tick are skipped.
 - Rescued within `cooldownHours`: skipped. Rescued `maxRescues` times in a week: straight to `q:human` + `why:rescue`.
+- A rescue that failed because the host was out of disk or memory is not counted; the next sweep retries it.
 
 ### Rescue verdict
 

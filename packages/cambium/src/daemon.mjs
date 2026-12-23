@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { applyReload } from './config.mjs'
 import { gcRunner } from './gc.mjs'
 import { graftGitHub } from './github.mjs'
+import { readHost } from './host.mjs'
 import { openStore } from './store.mjs'
 import { QUEUES_VERSION, writeQueues } from './queue-view.mjs'
 import { daemonFeed, readSnapshots, writeSnapshots } from './snapshot-file.mjs'
@@ -106,6 +107,7 @@ export function realDeps(config, { echo } = {}) {
     store,
     spawner,
     procs: realProcs,
+    host: () => readHost([config.paths.home, ...config.repos.map((r) => r.path)]),
     gc: gcRunner({ config, store, spawner, procs: realProcs, now: Date.now }, log),
     briefs: { dir: join(config.paths.home, 'briefs') },
     log,

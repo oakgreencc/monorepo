@@ -24,6 +24,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { WORKER_SIGKILLED_LINE } from './host.mjs'
 
 /**
  * @typedef {{ worktree: string, source: string } & Pick<import('./convention.mjs').Convention, 'install' | 'hydrate' | 'prepare'>} PrepareSpec
@@ -179,7 +180,11 @@ async function main(argv) {
     console.error(`cambium: could not start ${command[0]}: ${err.message}`)
     process.exit(127)
   })
-  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 : 1)))
+  child.on('exit', (code, signal) => {
+    // cambium's own SIGKILL takes this process too, so what is left is the system's: out of memory (host.mjs).
+    if (signal === 'SIGKILL') console.error(WORKER_SIGKILLED_LINE)
+    process.exit(code ?? (signal ? 128 : 1))
+  })
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main(process.argv.slice(2))

@@ -21,6 +21,7 @@ import { dispatch, lostLeaseOf } from './graphs/dispatch.mjs'
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { byPriorityThenAge, move, Q, RUNNING, WAIT, WHY } from './labels.mjs'
 import { newMarker, withHistory } from './marker.mjs'
+import { startsLeft } from './host.mjs'
 import { settingsOf } from './config.mjs'
 import { humanReplies, replyAuthor, stateSince } from './human-reply.mjs'
 import { each, eachWorker, staleLeases } from './tick-ctx.mjs'
@@ -80,12 +81,15 @@ async function sweep(deps, ctx) {
 
 /**
  * The `q:intake` issues to triage this tick: no `running`, no tracked worker, by priority then age, up to the free
- * slots counted from live triage workers. `woken`: the deferred issues a completed run woke ({@link runsWoke}).
+ * slots counted from live triage workers and what the host has room for (host.mjs). `woken`: the deferred issues a completed run woke ({@link runsWoke}).
  * @param {Deps} deps @param {Ctx} ctx @param {Set<string>} [woken]
  */
 export function intakeCandidates(deps, ctx, woken = new Set()) {
   const { config, store } = deps
-  const free = config.phases.dispatch.cap - store.workers().filter((w) => w.phase === PHASE).length
+  const free = Math.min(
+    config.phases.dispatch.cap - store.workers().filter((w) => w.phase === PHASE).length,
+    startsLeft(deps, ctx),
+  )
   if (free <= 0) return []
   /** @type {{ slug: string, issue: import('./github.mjs').Issue, snap: import('./github.mjs').Snapshot }[]} */
   const candidates = []

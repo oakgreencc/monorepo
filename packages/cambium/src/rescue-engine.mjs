@@ -7,9 +7,10 @@
  * - Sweep (every `rescue.everyMinutes`): read each repo's closed-unmerged agent PRs and the open issues they left in no
  *   queue, find the stuck items (phases/rescue.mjs `findStuck`), skip any rescued in the last `rescue.cooldownHours`,
  *   and start each at `start-rescue`: those over `rescue.maxRescues` go to a human whatever the cap, the rest up to
- *   the free rescue slots, oldest issue first.
+ *   the free rescue slots and what the host has room for (host.mjs), oldest issue first.
  */
 import { rescue } from './graphs/rescue.mjs'
+import { startsLeft } from './host.mjs'
 import { key, MIN } from './issue-state.mjs'
 import { findStuck, rescuesOf, stillStuck } from './phases/rescue.mjs'
 import { branchIssue } from './snapshot.mjs'
@@ -80,6 +81,8 @@ export async function sweepView(deps, slug, snap) {
  */
 export function stuckIn(deps, ctx, slug, view, { closed = [], recheck = false, busy } = {}) {
   const { config } = deps
+  // With no start left this tick, an issue waits on the host or on `starts.perTick`: it is not stuck.
+  const room = startsLeft(deps, ctx) > 0
   return findStuck(view, {
     slug,
     now: ctx.now,
@@ -88,8 +91,8 @@ export function stuckIn(deps, ctx, slug, view, { closed = [], recheck = false, b
     staleHours: config.rescue.staleHours,
     graceMinutes: config.rescue.graceMinutes,
     free: {
-      task: config.phases.task.cap - live(deps, 'task'),
-      dispatch: config.phases.dispatch.cap - live(deps, 'dispatch'),
+      task: room ? config.phases.task.cap - live(deps, 'task') : 0,
+      dispatch: room ? config.phases.dispatch.cap - live(deps, 'dispatch') : 0,
     },
     busy: busy ?? ((n) => ctx.touched.has(key(slug, n)) || Boolean(deps.store.worker(slug, n))),
     closed,
@@ -156,7 +159,7 @@ async function sweep(deps, ctx) {
         { repo: slug },
       )
     const spent = cooled.filter((s) => rescuesOf(store, slug, s.number, ctx.now).length >= config.rescue.maxRescues)
-    const fresh = cooled.filter((s) => !spent.includes(s)).slice(0, Math.max(0, free))
+    const fresh = cooled.filter((s) => !spent.includes(s)).slice(0, Math.max(0, Math.min(free, startsLeft(deps, ctx))))
     free -= fresh.length
     await each(
       deps,

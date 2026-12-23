@@ -25,6 +25,7 @@
 import { inbox as sharedInbox, outbox as sharedOutbox } from '@oakgreencc/mycelium/broker'
 import { Ask } from './ask.mjs'
 import { projectOf, settingsOf } from './config.mjs'
+import { startsLeft, workerHostFailure } from './host.mjs'
 import { advance } from './graph/index.mjs'
 import {
   decide,
@@ -255,7 +256,12 @@ export function workerAgent(deps, ctx, slug, issue) {
       if (stopOverdue({ procs: deps.procs, store, log: deps.log }, w, caps.wallClockMinutes, ctx.now) !== 'gone')
         throw new Pending(node)
       const read = w.killedReason ? { ok: false, error: w.killedReason } : finalJson(spawner.readLog(w.stdout))
+      const hostError = read.ok ? null : workerHostFailure(spawner, w)
       await release(deps, slug, w)
+      if (hostError) {
+        store.set(tries(node), String(w.attempt - 1))
+        throw new Error(`${node} worker: the host was out of disk or memory; not charged (${hostError})`)
+      }
       if (!read.ok || !('json' in read))
         throw new Error(`${node} worker: ${'error' in read ? read.error : 'no result'}`)
       const next = State.safeParse({ ...state, .../** @type {object} */ (read.json), ...kept(state) })
@@ -267,7 +273,7 @@ export function workerAgent(deps, ctx, slug, issue) {
     const attempt = Number(store.get(tries(node)) ?? 0) + 1
     if (attempt > caps.maxAttempts) throw new Error(`${node}: ${caps.maxAttempts} worker attempts spent`)
     const live = store.workers().filter((x) => x.phase === PHASE).length
-    if (live >= caps.cap) throw new Pending(node)
+    if (live >= caps.cap || startsLeft(deps, ctx) <= 0) throw new Pending(node)
     const repo = projectOf(config, slug)
     if (!repo) throw new Error(`${slug} is not in the config`)
     const branch = decideBranch(n, node)
@@ -282,6 +288,7 @@ export function workerAgent(deps, ctx, slug, issue) {
       readOnly: true,
       buildPrompt: (agentsMd) => decidePrompt({ url: issue.url, node, state, agentsMd }),
     })
+    ctx.started++
     store.set(tries(node), String(attempt))
     store.addWorker({
       repo: slug,

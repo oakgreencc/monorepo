@@ -56,7 +56,7 @@ One line over every view, from `/api/state`'s `census`. Hover a number for its d
 
 | Figure           | Counts                                                                                           |
 | ---------------- | ------------------------------------------------------------------------------------------------ |
-| Verdict          | `down` (no fresh heartbeat), `warn` (a step, a GitHub read or a recent error failed), `working`, `waiting` (only you can move it) or `idle`. |
+| Verdict          | `down` (no fresh heartbeat), `warn` (a step or a GitHub read failed, a recent error, cambium paused, or worker starts held by a [host limit](/reference/cambium/configuration/#starts), which it names), `working`, `waiting` (only you can move it) or `idle`. |
 | Needs you        | `q:human` items that are not blocked, stranded issues and session candidates.                                         |
 | Working          | Live workers on this host, against cambium's task cap.                                           |
 | Ready to work    | `q:intake` (awaiting triage) and `q:task`.                                                       |

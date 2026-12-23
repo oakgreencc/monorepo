@@ -13,7 +13,7 @@ export const TRACING_WINDOW_MS = 24 * 3_600_000
 /** What each census figure counts, in plain English: the page shows these as tooltips. */
 export const DEFS = {
   verdict:
-    'The loop in one word: down (no fresh heartbeat), warn (a step, a GitHub read or a recent error failed), working (workers running or work ready), waiting (only you can move it) or idle.',
+    'The loop in one word: down (no fresh heartbeat), warn (a step or a GitHub read failed, a recent error, cambium paused, or no room on the host for another worker), working (workers running or work ready), waiting (only you can move it) or idle.',
   needsYou:
     'Items only a person can move: issues in q:human, issues stranded when their agent PR closed unmerged, and issues whose spend is over the cost flag with no merged PR.',
   working: "Live worker processes on this host, against cambium's task cap.",
@@ -176,6 +176,13 @@ export function verdictOf(state, c, now, lastError) {
         d.mode === 'paused'
           ? 'It reads and reports but starts nothing and moves no labels.'
           : 'It finishes what is running and starts nothing new.',
+    }
+  const held = d.startsHeld || []
+  if (held.length)
+    return {
+      tone: 'warn',
+      text: 'Held — this host has no room for another worker',
+      detail: held.join('; ') + '. cambium starts none until it does; running workers carry on.',
     }
   if (c.working.n > 0 || c.ready.n > 0)
     return {

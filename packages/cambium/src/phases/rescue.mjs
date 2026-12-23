@@ -196,6 +196,14 @@ export function recordRescue(store, slug, n, now) {
   store.set(rescueKey(slug, n), JSON.stringify([...rescuesOf(store, slug, n, now), now]))
 }
 
+/**
+ * Take back the newest rescue on record: the host failed it, so it neither counts nor cools down.
+ * @param {{ get: (key: string) => string | null, set: (key: string, value: string) => void }} store @param {string} slug @param {number} n @param {number} now
+ */
+export function forgetRescue(store, slug, n, now) {
+  store.set(rescueKey(slug, n), JSON.stringify(rescuesOf(store, slug, n, now).slice(0, -1)))
+}
+
 /** @param {string} slug @param {number} n */
 const codesKey = (slug, n) => `rescue-codes:${slug}#${n}`
 

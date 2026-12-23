@@ -22,6 +22,7 @@ import { HANDED_OFF, inputFor, lostLeaseOf, task, TASK_QUEUES, TERMINAL } from '
 import { prFor } from './phases/task.mjs'
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { effectivePosition, graphVersionDecision, withHistory } from './marker.mjs'
+import { startsLeft } from './host.mjs'
 import { each, eachWorker, newCtx, staleLeases } from './tick-ctx.mjs'
 import { byPriorityThenAge, move, Q, RUNNING } from './labels.mjs'
 import { isRepair, trackBaseHealth } from './base-health.mjs'
@@ -205,7 +206,7 @@ async function sweep(deps, ctx) {
 
 /**
  * The `q:task` issues to start this tick: no `running`, no tracked worker, no open blocker (blockers.mjs), by
- * priority then age, up to the free slots counted from live task workers.
+ * priority then age, up to the free slots counted from live task workers and what the host has room for (host.mjs).
  *
  * The base's health gates it (base-health.mjs): a repo whose base is red starts only its repair issue, which
  * takes no slot (it is what frees the others); a repair issue on a green base is left for `trackBaseHealth` to
@@ -238,7 +239,7 @@ export function taskCandidates(deps, ctx) {
   const order = byPriorityThenAge(config.priorityLabels)
   candidates.sort((a, b) => order(a.issue, b.issue))
   repairs.sort((a, b) => order(a.issue, b.issue))
-  return [...repairs, ...candidates.slice(0, Math.max(0, free))]
+  return [...repairs, ...candidates.slice(0, Math.max(0, free))].slice(0, startsLeft(deps, ctx))
 }
 
 /** @param {Deps} deps @param {Ctx} ctx */

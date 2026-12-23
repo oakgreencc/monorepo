@@ -56,9 +56,18 @@ test('status reads the heartbeat file, flags a stale daemon', async () => {
     ],
   })
   h.deps.heartbeat = (state) => writeHeartbeat(join(s.home, 'state.json'), state)
-  await (await import('../src/tick.mjs')).tick(h.deps)
+  const { tick } = await import('../src/tick.mjs')
+  await tick(h.deps)
+  h.host.freeDiskGb = 0.12
+  await tick(h.deps)
+  assert.equal(await main(['status'], s.io), 1)
+  assert.match(s.out.join('\n'), /no worker starts: free disk 0\.12 GB is below the limit of 10 GB/)
+  s.out.length = 0
+  h.host.freeDiskGb = 50
+  await tick(h.deps)
   const finished = Date.parse(/** @type {any} */ (readHeartbeat(join(s.home, 'state.json'))).tick.finishedAt)
   assert.equal(await main(['status'], { ...s.io, now: () => finished + 5000 }), 0)
+  assert.doesNotMatch(s.out.join('\n'), /no worker starts/)
   const text = s.out.join('\n')
   assert.match(text, /last tick #0 5s ago/)
   assert.match(text, /queues: intake 0 · task 1 · human 0 · blocked 1/)

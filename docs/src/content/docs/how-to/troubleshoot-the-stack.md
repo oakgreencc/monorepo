@@ -31,6 +31,7 @@ Start with `oakgreen doctor`. Each failing line names its fix.
 | Workers fail with `claude: command not found` | The agent captured `PATH` before Claude Code was installed. Run `cambium install`, then `oakgreen reload cambium`. |
 | Every task fails and none go to `q:human` | The base branch is red; cambium waits for it to go green. Look for the issue labelled `red-base`. |
 | A repository's tasks never start | Its base reads red because no `ci` check runs on it. Set `"requiredCheck": null`, or the real check name, in its project's `cambium` subsection. |
+| `no worker starts: …` in `cambium status` | The host is over a [`starts` limit](/reference/cambium/configuration/#starts). Free the disk, memory or CPU it names, or change the limit. Starts resume on the next tick with room. |
 | A task is requeued as `spawn-failed` | The worktree's install, hydrate or prepare step failed. The stderr tail is in the issue's state comment and the worker's `err.log`. |
 | `q:intake` issues are never triaged | Triage needs `phases.dispatch.cap` above 0. |
 | `GraphQL budget spent; reads paused until …` in the heartbeat | The App installation's hourly GraphQL budget ran low, so cambium stops reading that repository until the reset. Workers keep running. |

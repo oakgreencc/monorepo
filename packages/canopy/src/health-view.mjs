@@ -16,7 +16,7 @@ import { intakeBadge } from './intake-view.mjs'
 
 /**
  * The page's one health word: the worst of no heartbeat, a failed step, a killed worker, a red watched workflow
- * (all `err`), then a stale tick, a mode other than running, a paused read, no usable queue view, a failed GitHub read
+ * (all `err`), then a stale tick, a mode other than running, worker starts held for want of room on the host, a paused read, no usable queue view, a failed GitHub read
  * (cambium's), an error event in the last 15 minutes (`warn`).
  * @param {any} s /api/state
  * @returns {[tone: 'ok' | 'warn' | 'err', why: string]}
@@ -34,6 +34,7 @@ export function healthOf(s) {
   if (red.length) return ['err', red.join(', ') + ' red']
   if (hb.stale) return ['warn', 'no recent tick']
   if (d.mode !== 'running') return ['warn', 'cambium is ' + d.mode]
+  if ((d.startsHeld || []).length) return ['warn', 'no worker starts: ' + d.startsHeld.join('; ')]
   const paused = d.repos.filter((/** @type {any} */ r) => r.pausedUntil).map((/** @type {any} */ r) => r.slug)
   if (paused.length) return ['warn', 'reads paused for ' + paused.join(', ')]
   if (s.github && s.github.problem && !(s.github.repos || []).some((/** @type {any} */ r) => r.fetchedAt))
@@ -98,7 +99,7 @@ export function headerOf(s, now) {
 }
 
 /**
- * The banners over every tab, worst first: the heartbeat, a missing or old queue view, a failed read, each repo cambium could
+ * The banners over every tab, worst first: the heartbeat, worker starts held for want of room on the host, a missing or old queue view, a failed read, each repo cambium could
  * not read (or paused), each red watched workflow, and any notes.
  * @param {any} s @param {number} now
  * @returns {Banner[]}
@@ -120,6 +121,13 @@ export function bannersOf(s, now) {
       parts: [hb.message],
     })
   else if (hb.stale) out.push({ tone: 'warn', lead: 'cambium may have stopped: ', parts: [hb.message] })
+  const held = (hb.data && hb.data.startsHeld) || []
+  if (held.length && !hb.stale)
+    out.push({
+      tone: 'warn',
+      lead: 'cambium is starting no workers: ',
+      parts: [held.join('; ') + '. Running workers carry on; it checks again every tick.'],
+    })
   if (s.github.problem)
     out.push({ tone: 'warn', lead: "cambium's queue view: ", parts: [s.github.problem], queues: true })
   // A repo cambium never read is already explained by the queue-view banner when there is one.

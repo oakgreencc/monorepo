@@ -29,6 +29,7 @@ import { RUNNING } from './labels.mjs'
  *   tickNumber?: number,
  *   telemetry?: import('./tracing.mjs').Telemetry,
  *   updater?: import('./update.mjs').Updater,
+ *   host?: () => Promise<import('./host.mjs').HostReading>,
  *   gc?: () => Promise<unknown>,
  *   briefs?: { dir: string, fs?: import('./briefs.mjs').BriefFs },
  *   daemonStartedAt?: number,
@@ -36,14 +37,17 @@ import { RUNNING } from './labels.mjs'
  * }} Deps
  *   `queues`: writes the queue view canopy reads (queue-view.mjs); `prev` is the last one written, whose boards a repo
  *   not read this tick keeps. `snapshots`: writes each repo's full snapshot (snapshot-file.mjs), for followers.
+ *   `host`: this machine's readings, which gate worker starts and the self-update (host.mjs); absent: no gate.
  *   `daemonFeed`: a follower's view of a live daemon's snapshots (graph-engine.mjs `runIssue`); the tick ignores it.
  * @typedef {{ name: string, ok: boolean, ms: number, error: string | null }} StepResult
  * @typedef {{
  *   now: number, mode: import('./store.mjs').Mode, snaps: Map<string, Snapshot>,
  *   readErrors: Map<string, string>, touched: Set<string>, steps: StepResult[],
  *   reads: Map<string, import('./read.mjs').ReadKind>,
+ *   host: { reading: import('./host.mjs').HostReading, held: import('./host.mjs').Hold[] } | null, started: number,
  * }} Ctx
  *   `reads`: per repo read this tick, whether it probed and reused the last snapshot or read it in full.
+ *   `host`: the host's readings and the limits they are over (null: not read). `started`: workers started this tick.
  * @typedef {(deps: Deps, ctx: Ctx) => Promise<void>} StepFn
  */
 
@@ -57,6 +61,8 @@ export function newCtx(deps) {
     reads: new Map(),
     touched: new Set(),
     steps: [],
+    host: null,
+    started: 0,
   }
 }
 

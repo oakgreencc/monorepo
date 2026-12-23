@@ -117,7 +117,7 @@ A worker with no `result` event (killed, or its log truncated) adds nothing. A m
 
 ### History outcomes
 
-`submitted`, `failed`, `killed`, `lost`, `spawn-failed`, `ci-red`, `dequeued`, `stalled`, `merged`, `budget`, `branch-updated`, `merge-armed`, `merge-refused`, `pr-closed`, `base-red`, `human-reply`, `rescued`, `graph-changed`.
+`submitted`, `failed`, `killed`, `lost`, `spawn-failed`, `ci-red`, `dequeued`, `stalled`, `merged`, `budget`, `branch-updated`, `merge-armed`, `merge-refused`, `pr-closed`, `base-red`, `host-failure`, `human-reply`, `rescued`, `graph-changed`.
 
 ### Trust
 
@@ -140,6 +140,8 @@ While the decision is `leased` or `paused`, a reply on the issue does not send i
 ## Requeue
 
 A requeue sets `q:task` with `attempt + 1`. Once `maxAttempts` are spent: `q:human` + `why:budget`. A worker that posted a hand-off comment (first line `<!-- cambium:hand-off -->`) and published no PR goes to `q:human` + `why:budget` at once. During a [red base](/explanation/merging-and-red-base/) a failure requeues at the same attempt (`base-red`).
+
+A worker that fails because the host ran out of disk or memory also requeues at the same attempt (`host-failure`), in `q:task` or `q:intake`, and never goes to `q:human` for spent attempts. It starts again once the host is within its [limits](/reference/cambium/configuration/#starts).
 
 ## Worker
 
