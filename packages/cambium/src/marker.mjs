@@ -45,6 +45,7 @@
  *   blockedBy?: number[] | null,
  *   reply?: { since: string, question: string | null } | null,
  *   ask?: import('./ask.mjs').AskT | null,
+ *   hold?: import('./approval.mjs').Hold | null,
  *   fingerprint?: { hash: string, at: string } | null,
  *   cost?: import('./cost.mjs').Cost | null,
  * }} Marker
@@ -59,12 +60,15 @@
  *   `reply`: while triage is pending or running, what a human reply answers (human-reply.mjs): human comments after
  *   `since` are quoted in the triage prompt as the answer to `question`. Cleared when triage lands a verdict.
  *   `ask`: at a `to-human` node, what the person is asked to do (ask.mjs); the comment renders it.
+ *   `hold`: at the PR graph's `to-human`, the PR and head a person is asked to approve (or finish: a draft) before it
+ *   merges (approval.mjs).
  *   `fingerprint`: the triage inputs (triage-inputs.mjs) the last triage saw, taken at `start-triage` and kept by
  *   `to-human` only for a needs-human verdict; the stall fallback re-triages it only once they change.
  *   `triage`: what the dispatch graph's triage added when it handed the issue to `q:task`; the task prompt shows it.
  * @typedef {{ graph: string, entryNode: string, nodes?: Iterable<string> }} QueueOwner
  */
 import { renderAsk } from './ask.mjs'
+import { holdAnswer, holdOf } from './approval.mjs'
 
 const PREFIX = '<!-- cambium:state '
 const RE = /<!-- cambium:state (.*?) -->/s
@@ -206,8 +210,10 @@ export function renderMarker(input, { maxAttempts, ref } = {}) {
         ? ` · re-triage once ${marker.blockedBy.map((n) => `#${n}`).join(', ')} close`
         : ''),
   ]
-  if (marker.ask && marker.node === 'to-human' && marker.status !== 'done')
-    lines.push('', ...renderAsk(marker.ask, ref))
+  if (marker.ask && marker.node === 'to-human' && marker.status !== 'done') {
+    const hold = holdOf(marker)
+    lines.push('', ...renderAsk(marker.ask, ref, hold ? holdAnswer(hold, ref) : undefined))
+  }
   if (marker.lastFailure)
     lines.push(
       '',

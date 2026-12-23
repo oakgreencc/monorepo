@@ -17,6 +17,7 @@ import { openStore } from './store.mjs'
 import { REPO_GRAPHS, runIssue } from './graph-engine.mjs'
 import { advanceDecision, describePosition, load as loadDecision } from './decide-session.mjs'
 import { graftGitHub } from './github.mjs'
+import { holdOf, meaningOf } from './approval.mjs'
 import { renderAnswerMarker, replyContextOf } from './human-reply.mjs'
 import { WHY } from './labels.mjs'
 import { heartbeatFresh } from './snapshot-file.mjs'
@@ -52,7 +53,9 @@ export const HELP = `cambium ${VERSION} — the scheduler daemon
                                         follow the edge, write the cambium:decide marker, print the next node
   cambium answer <owner/repo#n> [--as <login>] (<text> | --body <text> | --body-file <file|->)
                                         record a person's reply to a q:human ask from a session: posts it with a
-                                        cambium:answer marker, so the next tick sends the issue back to triage
+                                        cambium:answer marker, so the next tick sends the issue back to triage.
+                                        On a PR waiting for approval (needs:approval): yes approves the head the
+                                        issue asks about, anything else sends it back to a worker as the reason
   cambium gc [--dry-run] [--repo <owner/name>]
                                         remove worktrees GitHub holds all of; archive (to ~/.oakgreen/cambium/gc) then
                                         remove stale ones; skip live workers and live Claude Code sessions
@@ -285,8 +288,11 @@ const ANSWER_FLAGS = new Set(['--as', '--body', '--body-file', '--config'])
  * `q:human` ask from a session. The reply is posted through graft (so as the App) with an answer marker naming
  * the person, which `humanReplies` counts whoever posts it; the next tick's `wake` (or `replied`, for a parked
  * issue) sends the issue back to triage with the reply quoted. The person runs it themselves (`! cambium answer …`
- * in Claude Code), so the answer is visibly theirs. Refused when the issue waits on no reply, and on `why:approve`,
- * which `wake` never wakes.
+ * in Claude Code), so the answer is visibly theirs. Refused when the issue waits on no reply.
+ *
+ * On `why:approve`, only a PR held for a person (approval.mjs) takes an answer: a plain yes is recorded as their
+ * approval of the head the issue asked about (`graft pr approve`), anything else is posted and sends the PR back to a
+ * worker. Any other `why:approve` is a merge GitHub itself must clear, and is refused.
  * @param {import('./config.mjs').Config} config @param {string[]} argv @param {IO} io
  */
 async function answerCmd(config, argv, io) {
@@ -313,9 +319,30 @@ async function answerCmd(config, argv, io) {
   const github = io.deps ? io.deps(config).github : graftGitHub({ config })
   const issue = (await github.readIssues(slug, [number])).get(number)
   if (!issue) return fail(io, `${name}: no such issue`)
-  if (issue.labels.includes(WHY.approve))
-    return fail(io, `${name} is why:approve: cambium does not wake it on a reply; approve or change the PR on GitHub`)
   const m = issue.stateComment?.marker
+  const hold = issue.state === 'OPEN' ? holdOf(m) : null
+  if (hold) {
+    const meaning = meaningOf(text)
+    if (meaning === 'unclear')
+      return fail(io, `is that a yes? Say only "yes" to approve PR #${hold.pr}, or only what to change`)
+    if (meaning === 'approve') {
+      if (hold.kind === 'draft' || !hold.sha)
+        return fail(io, `PR #${hold.pr} is a draft: mark it ready for review on GitHub, or say what is left to do`)
+      try {
+        await github.approvePull(slug, hold.pr, { login: answerer, head: hold.sha })
+      } catch (err) {
+        return fail(io, `not approved: ${/** @type {Error} */ (err).message}`)
+      }
+      io.out(
+        `${name}: @${answerer} approved PR #${hold.pr} at ${hold.sha.slice(0, 7)}; cambium merges it once CI is green`,
+      )
+      return 0
+    }
+  } else if (issue.labels.includes(WHY.approve))
+    return fail(
+      io,
+      `${name} is why:approve for a merge GitHub itself must clear, which no answer does: approve, merge or change the PR on GitHub`,
+    )
   if (issue.state !== 'OPEN' || !replyContextOf(m))
     return fail(
       io,
@@ -328,7 +355,7 @@ async function answerCmd(config, argv, io) {
   })
   const body = `${marker}\n${text}\n\n_— @${answerer}, answered in a session (\`cambium answer\`)_`
   await github.comment(slug, number, body)
-  io.out(`${name}: answer from @${answerer} posted; the next tick sends it back to triage`)
+  io.out(`${name}: answer from @${answerer} posted; the next tick sends it back to ${hold ? 'a worker' : 'triage'}`)
   return 0
 }
 

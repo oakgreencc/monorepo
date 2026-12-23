@@ -607,6 +607,26 @@ test('graft client: behindBase compares the base branch to the PR head, live; up
   ])
 })
 
+test('graft client: approval, approvePull and disarmPull are graft pr verbs', async () => {
+  /** @type {string[][]} */
+  const calls = []
+  const gh = graftGitHub({
+    config: resolveConfig({ repos: [{ slug: 'o/r', path: '/src/r' }] }),
+    exec: async (_cmd, args) => {
+      calls.push(args)
+      return '{ "held": true, "approved": false }'
+    },
+  })
+  assert.deepEqual(await gh.approval('o/r', 9), { held: true, approved: false })
+  await gh.approvePull('o/r', 9, { login: 'james', head: 'abc' })
+  await gh.disarmPull('o/r', 9)
+  assert.deepEqual(calls, [
+    ['pr', 'approval', '9', '--repo', 'o/r'],
+    ['pr', 'approve', '9', '--as', 'james', '--head', 'abc', '--repo', 'o/r'],
+    ['pr', 'disarm', '9', '--repo', 'o/r'],
+  ])
+})
+
 test('graft client: more queued issues than the first page → it follows the cursor until every one is read', async () => {
   const issue = (/** @type {number} */ n) => ({
     number: n,

@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { jobFailed, jobLines, runIdFrom, runLine } from '../actions-jobs.mjs'
 import { flag, has, positionals } from '../context.mjs'
 import { PublishError } from '../errors.mjs'
+import { refuseForgedApproval } from '../human-approval.mjs'
 import { reasonFor } from '../hooks/guard-pr-writes.mjs'
 import { retryServerErrors } from '../github/app.mjs'
 import { graphqlMergeField, hasMutation, restMergeTarget } from '../raw-merge.mjs'
@@ -86,6 +87,15 @@ const toStderr = (line) => console.error(line)
 /** The output modes; each replaces the others, so asking for two is a mistake. */
 const OUTPUT_MODES = ['--raw', '--paginate', '--out']
 
+/** A request body as JSON; as the text it is when it is not. @param {string} body */
+const parsed = (body) => {
+  try {
+    return JSON.parse(body)
+  } catch {
+    return body
+  }
+}
+
 /** @param {string[]} argv @param {Deps} [deps] */
 export async function runApi(argv, { client: given = null, sleep, report = toStderr } = {}) {
   const [method, path] = positionals(argv, [...COMMON_VALUE_FLAGS, '--body', '--body-file', '--out', '--header'])
@@ -105,9 +115,10 @@ export async function runApi(argv, { client: given = null, sleep, report = toStd
   // before any client, so a runner without the hook is held to it too.
   const merge = restMergeTarget({ method, path })
   if (merge) throw new PublishError(reasonFor([merge], 'call'))
-  const { client } = await clientForPath(argv, path, given)
   const bodyFile = flag(argv, '--body-file')
   const body = bodyFile ? readFileSync(resolve(bodyFile), 'utf8') : flag(argv, '--body')
+  if (body) refuseForgedApproval(parsed(body))
+  const { client } = await clientForPath(argv, path, given)
   const init = {
     method: method.toUpperCase(),
     headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...extra },
@@ -164,14 +175,16 @@ export async function runGraphql(argv, { client: given = null, sleep, report = t
   }
   const field = graphqlMergeField(query)
   if (field) throw new PublishError(reasonFor([{ kind: 'graphql', field }], 'call'))
-  const { client } = await clientForPath(argv, '', given)
   const varsFile = flag(argv, '--vars-file')
   const varsRaw = varsFile ? readFileSync(resolve(varsFile), 'utf8') : flag(argv, '--vars')
+  const vars = varsRaw ? JSON.parse(varsRaw) : {}
+  // Inline in the document (`body: "<!-- graft:approval …"`), or in a variable.
+  refuseForgedApproval([vars, ...query.split('"')])
+  const { client } = await clientForPath(argv, '', given)
   // client.graphql throws on an `errors` array: GraphQL answers 200 even when
   // the call failed entirely, and printing `null` would read as success.
   // A document with no mutation only reads: a 5xx or a dropped connection is
   // retried. A mutation may have written before it failed, so it is not.
-  const vars = varsRaw ? JSON.parse(varsRaw) : {}
   const call = () => client.graphql(query, vars)
   const data = hasMutation(query) ? await call() : await retryServerErrors('graphql', call, { sleep, report })
   console.log(JSON.stringify(data, null, 2))

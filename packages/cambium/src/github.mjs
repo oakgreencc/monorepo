@@ -88,6 +88,12 @@ import { bodyCloses, snapshotGitHub, UNQUEUED } from './snapshot.mjs'
  *   number: number, title: string, url: string, branch: string, closedAt: string | null,
  *   closes: { number: number, title: string, url: string, state: string, createdAt: string | null, updatedAt: string | null }[],
  * }} ClosedPull
+ * @typedef {{
+ *   held: boolean, approved: boolean, by: string | null, at: string | null, changesRequested: string | null,
+ *   why: string | null,
+ * }} Approval
+ *   graft/src/human-approval.mjs `ApprovalState`: `at` is when `by` approved, `changesRequested` who asked for changes
+ *   on this head, `why` why it is not approved.
  * @typedef {{ sha: string, behind: number, url: string | null }} GreenCommit
  *   `behind`: how many first-parent commits the ref's tip is past it. `url`: the green run.
  * @typedef {{
@@ -119,6 +125,9 @@ import { bodyCloses, snapshotGitHub, UNQUEUED } from './snapshot.mjs'
  *   branches(slug: string, prefix: string): Promise<string[]>,
  *   createBranch(slug: string, name: string, sha: string): Promise<void>,
  *   mergePull(slug: string, number: number): Promise<void>,
+ *   approval(slug: string, number: number): Promise<Approval>,
+ *   approvePull(slug: string, number: number, by: { login: string, head: string }): Promise<void>,
+ *   disarmPull(slug: string, number: number): Promise<void>,
  *   behindBase(slug: string, number: number): Promise<{ behind: number, base: string }>,
  *   updatePull(slug: string, number: number): Promise<void>,
  *   linkIssue(slug: string, pr: number, issue: number): Promise<void>,
@@ -141,6 +150,9 @@ import { bodyCloses, snapshotGitHub, UNQUEUED } from './snapshot.mjs'
  *   names starting with `prefix`. `createBranch`: a new branch at `sha`.
  *   `behindBase`: how many commits of its base the PR's head lacks, read live (not from the tick's snapshot), so a
  *   merge earlier in the same tick counts. `updatePull`: merge the base into the PR (`graft pr update`).
+ *   `approval`: whether a person must approve the PR before it merges (`needs:approval`), and has: graft's verdict,
+ *   the one its merge goes by. `approvePull`: record `login`'s approval of commit `head`. `disarmPull`: turn
+ *   auto-merge off.
  *   `linkIssue`: put `Closes #<issue>` at the top of the PR's body, so the PR names the issue it closes.
  *   `addBlockedBy`: record GitHub's "blocked by" dependency of issue `number` on `blocker`; resolves the blocker's state.
  *   `closedPulls`: the newest {@link CLOSED_PULLS} `agent/*` PRs closed without merging (the rescue graph finds the
@@ -676,6 +688,16 @@ export function graftGitHub({ config, exec: run = exec, now = Date.now }) {
     async mergePull(slug, number) {
       touch(slug, number)
       await graft(slug, ['pr', 'merge', String(number), '--auto'])
+    },
+    async approval(slug, number) {
+      return json(graft(slug, ['pr', 'approval', String(number)]))
+    },
+    async approvePull(slug, number, { login, head }) {
+      touch(slug, number)
+      await graft(slug, ['pr', 'approve', String(number), '--as', login, '--head', head])
+    },
+    async disarmPull(slug, number) {
+      await graft(slug, ['pr', 'disarm', String(number)])
     },
     async behindBase(slug, number) {
       const pr = await json(graft(slug, ['api', 'GET', `/repos/${slug}/pulls/${number}`]))

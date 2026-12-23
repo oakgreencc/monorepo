@@ -2,7 +2,8 @@
 /**
  * `cambium answer` (#258): a person answers a `q:human` ask from a session. The CLI posts the reply with an answer
  * marker (as the App, through graft); the next tick wakes the issue to triage, which quotes the reply as theirs.
- * Refused when the issue waits on no reply, and on `why:approve`.
+ * Refused when the issue waits on no reply, and on a `why:approve` no answer clears (approval.test.mjs has the one it
+ * does: a PR held for a person's approval).
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -137,11 +138,11 @@ test('answer refuses an issue that waits on no reply, and posts nothing', async 
   assert.equal(none.posted().length, 0)
 })
 
-test('answer refuses why:approve, which wake never wakes, and posts nothing', async () => {
+test('answer refuses a why:approve only GitHub can clear, and posts nothing', async () => {
   const c = cli([humanIssue({ labels: ['q:human', 'why:approve'] })])
   const r = await c.run([REF, 'yes'])
   assert.equal(r.code, 1)
-  assert.match(r.errs, /why:approve/)
+  assert.match(r.errs, /is why:approve for a merge GitHub itself must clear/)
   assert.equal(c.posted().length, 0)
 })
 

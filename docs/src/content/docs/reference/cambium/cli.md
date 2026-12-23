@@ -38,7 +38,7 @@ The mode is stored in the SQLite database (`paths.db`, table `control`).
 
 | Command | Effect |
 | --- | --- |
-| `cambium answer <o/n#n> [--as <login>] (<text> \| --body <text> \| --body-file <file\|->)` | Post your reply to a `q:human` ask, or to a deferred or blocked issue, from a terminal or a Claude Code session (`! cambium answer …`). It goes through graft as the App, with an answer marker naming you, so cambium counts it as your reply and triages the issue again on the next tick. Refused (exit 1, nothing posted) when the issue waits on no reply, and on `why:approve`. `--as` defaults to `$GITHUB_USER`, then `$USER`. |
+| `cambium answer <o/n#n> [--as <login>] (<text> \| --body <text> \| --body-file <file\|->)` | Post your reply to a `q:human` ask, or to a deferred or blocked issue, from a terminal or a Claude Code session (`! cambium answer …`). It goes through graft as the App, with an answer marker naming you, so cambium counts it as your reply and triages the issue again on the next tick. Refused (exit 1, nothing posted) when the issue waits on no reply. On a PR waiting for [approval](/reference/cambium/labels-and-state/#needsapproval), a plain yes records your approval of the commit the issue asks about, and anything else sends the PR back to a worker with your words. Any other `why:approve` is refused: only GitHub can clear it. `--as` defaults to `$GITHUB_USER`, then `$USER`. |
 
 ## Decisions
 

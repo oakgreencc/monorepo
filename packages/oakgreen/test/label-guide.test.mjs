@@ -19,6 +19,7 @@ test('the queue labels cover every label cambium writes', () => {
   const written = [
     ...[...labels.matchAll(/'((?:q|why|wait):[a-z-]+)'/g)].map((m) => m[1]),
     /RUNNING = '([a-z-]+)'/.exec(labels)?.[1],
+    /NEEDS_APPROVAL = '([a-z:-]+)'/.exec(labels)?.[1],
     /REPAIR_LABEL = '([a-z-]+)'/.exec(health)?.[1],
     // A needs-human ask adds `ask:<kind>` (plus `ask:session`); graft refuses a label the repo lacks.
     ...[...kinds.matchAll(/'([a-z-]+)'/g)].map((m) => `ask:${m[1]}`),
@@ -46,6 +47,15 @@ test('the guide tells agents to hand the person the cambium answer line, never t
   assert.match(md, /! cambium answer <owner\/repo>#<n> "<their answer>"/)
   assert.match(md, /Never record the answer yourself: a comment you post through graft is the App's/)
   assert.match(md, /Never write a `cambium:answer` marker/)
+})
+
+test('the guide says when to use needs:approval, who may set it, and that agents never lift it', () => {
+  const md = labelGuide()
+  assert.match(md, /## `needs:approval`\n\nA person must approve the PR before it merges\. It is not a queue label/)
+  assert.match(md, /\*\*When\.\*\*/)
+  assert.match(md, /Anyone may add it, when filing or later\. Only a person takes it off/)
+  assert.match(md, /never take the label off to get a merge through/)
+  assert.doesNotMatch(md, /\| `needs:approval`/, 'not in the table of labels nobody touches by hand')
 })
 
 test('the pointer joins an existing Agent skills block, else ends the file, once', () => {

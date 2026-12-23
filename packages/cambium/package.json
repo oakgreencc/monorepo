@@ -25,6 +25,7 @@
     "cambium": "bin/cambium.mjs"
   },
   "exports": {
+    "./approval": "./src/approval.mjs",
     "./graph": "./src/graph/index.mjs",
     "./graph/langgraph": "./src/graph/langgraph.mjs",
     "./labels": "./src/labels.mjs",

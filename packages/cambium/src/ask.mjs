@@ -109,9 +109,10 @@ const SAMPLE = Object.freeze({
 /**
  * The ask as markdown for the state comment: the question, the options, the recommendation, and how to answer:
  * one comment, or, given the issue's `ref` (`owner/repo#n`), the `cambium answer` line to run in a session (cli.mjs).
- * @param {AskT} ask @param {string} [ref] @returns {string[]} lines
+ * `how` replaces that last line where a comment is not the answer (approval.mjs `holdAnswer`).
+ * @param {AskT} ask @param {string} [ref] @param {string} [how] @returns {string[]} lines
  */
-export function renderAsk(ask, ref) {
+export function renderAsk(ask, ref, how) {
   const one = (/** @type {string} */ s) => s.replace(/\n+/g, ' ')
   return [
     `**${HEAD[ask.kind]}:** ${one(ask.question)}`,
@@ -121,12 +122,13 @@ export function renderAsk(ask, ref) {
     ...(ask.recommendation ? ['', `**Recommendation:** ${one(ask.recommendation)}`] : []),
     ...(ask.lens ? ['', `**Lens:** ${ask.lens}`] : []),
     '',
-    `_${
-      ask.kind === 'decide' && ask.options?.length
-        ? 'Answer with one comment naming your choice'
-        : ask.kind === 'approve'
-          ? 'Answer with one comment: yes, or what to change'
-          : 'Comment when it is done, with anything the work needs'
-    }${ref ? `, or in a session: \`! cambium answer ${ref} "${SAMPLE[ask.kind]}"\`` : ''}; cambium triages the issue again on your reply.${ask.interactive ? ' A live session with the code would help here.' : ''}_`,
+    how ??
+      `_${
+        ask.kind === 'decide' && ask.options?.length
+          ? 'Answer with one comment naming your choice'
+          : ask.kind === 'approve'
+            ? 'Answer with one comment: yes, or what to change'
+            : 'Comment when it is done, with anything the work needs'
+      }${ref ? `, or in a session: \`! cambium answer ${ref} "${SAMPLE[ask.kind]}"\`` : ''}; cambium triages the issue again on your reply.${ask.interactive ? ' A live session with the code would help here.' : ''}_`,
   ]
 }

@@ -51,6 +51,8 @@
  *   - run `graft maintainer grant` — a grant the agent issues itself is not a
  *     human's decision. The human types it with Claude Code's `!` prefix,
  *     which is not a tool call and never reaches this hook.
+ *   - approve a PR held for a person: `graft pr approve`, and `cambium answer`,
+ *     which records a person's word as theirs.
  *   - write into `.git/graft/` — the grants and their log live there.
  *   - write an `impossible` path — the App cannot, so no grant can help.
  *
@@ -263,6 +265,28 @@ export function grantsItself(command) {
   })
 }
 
+/** `cambium` as a command word, as {@link GRAFT_WORD}. */
+const CAMBIUM_WORD = /^(?:[\w./~-]*\/)?cambium(?:\.mjs)?$/
+
+/**
+ * Does this command speak for a person: `graft pr approve`, or `cambium answer`? Read as {@link grantsItself} reads.
+ *
+ * @param {string} command
+ */
+export function answersForPerson(command) {
+  return executedCommands(command).some(({ raw, masked }) =>
+    segments(masked).some((seg) => {
+      const toks = tokens(seg, raw)
+      return toks.some((t, i) => {
+        const rest = toks.slice(i + 1).map((x) => unquote(x.raw))
+        if (CAMBIUM_WORD.test(t.masked)) return rest[0] === 'answer'
+        const at = GRAFT_WORD.test(t.masked) ? rest.indexOf('pr') : -1
+        return at >= 0 && at <= 2 && rest.slice(at + 1).includes('approve')
+      })
+    }),
+  )
+}
+
 /** Inside a clone's `.git/graft/` — the grants and their log. */
 const GRAFT_STATE = /(?:^|\/)\.git\/(?:graft|agit)(?:\/|$)/
 export const isGraftState = (path) => GRAFT_STATE.test(String(path).replace(/\\/g, '/'))
@@ -465,6 +489,12 @@ export function bashVerdict({ command, cwd, lookup }) {
       '`!` prefix in Claude Code, which is not a tool call:\n\n' +
       '    ! graft maintainer grant "<why this session needs it>" --scope <scope>\n\n' +
       'Say which scope you need (protected, no-verify, merge) and why.'
+    )
+  if (answersForPerson(command))
+    return (
+      "That records a person's answer, so only they run it. Hand them the line to type, with the\n" +
+      '`!` prefix in Claude Code, which is not a tool call:\n\n' +
+      '    ! cambium answer <owner/repo>#<issue> "<their answer>"'
     )
   for (const { path, dir } of writeTargetsIn(command)) {
     const at = dir === null ? cwd : resolve(cwd, dir)

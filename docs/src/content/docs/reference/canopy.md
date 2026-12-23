@@ -206,13 +206,13 @@ Only for a loopback `Host` (or the `--host` given, or the `--public-url` host). 
 
 ## Actions
 
-Each is one `graft` call as the App, for an issue in a watched repository. A request needs a loopback `Origin`, the `--public-url` origin, or none (`*.localhost` names such as `canopy.localhost` from `oakgreen proxy` count as loopback), `content-type: application/json` and the `x-canopy-token` header from `/api/session`. Body: `{ repo, number, kind, text?, pr? }`.
+Each is one `graft` call as the App, for an issue in a watched repository. A request needs a loopback `Origin`, the `--public-url` origin, or none (`*.localhost` names such as `canopy.localhost` from `oakgreen proxy` count as loopback), `content-type: application/json` and the `x-canopy-token` header from `/api/session`. Body: `{ repo, number, kind, text?, pr?, head? }`; `head` is the PR commit the page showed.
 
 | `kind`    | Effect                                                                                                                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `answer`  | Comments `text` with an answer marker naming you, so cambium counts it as your reply.                                                      |
 | `done`    | The same, with `text` or `Done.`.                                                                                                          |
-| `approve` | `graft pr merge` on `pr`, else the open agent PR that closes the issue. With no PR, an answer saying `Approved.`.                           |
+| `approve` | `graft pr merge` on `pr`, else the open agent PR that closes the issue. With no PR, an answer saying `Approved.`. On an issue labelled `needs:approval`: `graft pr approve` on `pr` at `head` for you, and cambium merges once CI is green. |
 | `requeue` | Removes `q:human` and the issue's `why:*` labels, adds `q:task`.                                                                           |
 | `close`   | Closes the issue as not planned, commenting `text` or a default line.                                                                      |
 

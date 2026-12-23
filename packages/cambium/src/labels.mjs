@@ -28,6 +28,12 @@ export const WHY = /** @type {const} */ ({
   rescue: 'why:rescue',
 })
 
+/**
+ * On an issue whose PR a person must approve before it merges. Not a queue label: every queue move leaves it on, and
+ * graft enforces it (graft/src/human-approval.mjs `APPROVAL_LABEL`), so taking it off as the App lifts nothing.
+ */
+export const NEEDS_APPROVAL = 'needs:approval'
+
 /** Marks a root-cause ticket the rescue graph filed (graphs/rescue.mjs). Not a `why:` label: those leave with `q:human`. */
 export const RESCUE_LABEL = 'rescue'
 

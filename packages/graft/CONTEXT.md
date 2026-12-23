@@ -21,6 +21,9 @@ A path a human must approve: owned in CODEOWNERS, listed in `protected.extra`, o
 A review GitHub itself would count toward merging a Protected path: an individual `@login` from the base's CODEOWNERS approving every such path (on the head, or earlier when the base's ruleset keeps stale approvals), with no owner requesting changes. It lets `graft pr merge` through without a Grant; team-only and `protected.extra` paths have none.
 _Avoid_: control file, owned file
 
+**Person's approval**:
+What a PR needs when an open issue it closes is labelled `needs:approval`: a person with write access approving the commit they saw, by review or through `graft pr approve`. It covers later heads that only merge the base. Not a Code-owner approval (that is about paths), and no Grant replaces it.
+
 **Impossible path**:
 A path the App cannot write at all (by default `.github/workflows/**`), so no Grant unlocks it.
 
