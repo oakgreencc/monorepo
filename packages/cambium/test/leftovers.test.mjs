@@ -146,6 +146,9 @@ else process.exitCode = Number(process.env.HOW)
       buildPrompt: () => 'p',
       env: { HOW: how },
     })
+    // The worker is unref'd: hold the event loop open until it exits, as the daemon's tick timer does.
+    const hold = setInterval(() => {}, 1e3)
+    s.exited.then(() => clearInterval(hold))
     await until(() => left().length === 2, 'the worker started its processes')
     return s
   }
