@@ -522,6 +522,8 @@ Every tick, Watch starts one turn of the `pr` graph (`src/graphs/pr.mjs`) at `as
 - the PR is merged and its issue still open (→ `close-out`), or
 - the PR is open, its CI has settled (not `PENDING`/`EXPECTED`), and its issue has no Task queued or running: no `q:task`, `q:intake` or `q:promote`, no `running`, no tracked worker.
 
+An **advisory issue** needs no closing reference and no state comment. Its title or body holds an advisory id (`GHSA-xxxx-xxxx-xxxx` or `CVE-YYYY-NNNN…`, any case; the bare words do not count). The first tick that sees a PR from `agent/<n>-…` merged into the repo's `baseBranch` takes issue `<n>` to `close-out`, from any queue, so what it blocks resumes on the next tick. An issue in no queue is found only among the unqueued ones the snapshot reads for Adopt. No other issue closes by branch name alone: its PR may cover only part of it. Without a closing reference the closed issue does not gain `q:promote`.
+
 `assess` decides from the PR as the snapshot reads it, one step acts, and the turn ends. There are no waits: the next tick assesses again.
 
 ```mermaid

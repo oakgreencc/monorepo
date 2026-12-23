@@ -8,13 +8,16 @@
  * - Reconcile: every tracked worker's issue at `worker-running` (task graph, which ends at `submit`).
  * - Watch: first, what waited on a blocker that has closed resumes (unblock.mjs). Then every agent PR paired with a
  *   cambium-owned issue, at the PR graph's `assess`: a merged one (its issue open) to close out, an open one once its
- *   CI has settled and its issue has no Task queued or running.
+ *   CI has settled and its issue has no Task queued or running. A merged PR is also paired with the advisory issue its
+ *   branch names.
  * - Sweep: a stale `running` lease runs its node's `recover` (default: `requeue`).
  * - Schedule: the gate on the task entry. Caps and priority pick the issues; each starts at `start-worker`.
  *
  * A turn ({@link drive}) is turn.mjs `driveTurn`'s: it owns the stop rules and the worker's teardown.
  */
 import { issueRefs, openBlockers } from './blockers.mjs'
+import { projectOf } from './config.mjs'
+import { branchIssue } from './snapshot.mjs'
 import { resumeUnblocked } from './unblock.mjs'
 import { upkeep } from './upkeep.mjs'
 import { deleteMergedBranch, prGraph } from './graphs/pr.mjs'
@@ -148,18 +151,42 @@ export const assessable = (deps, slug, pr, issue) =>
   !issue.labels.some((l) => BUSY.has(l) || l === RUNNING) &&
   !deps.store.worker(slug, issue.number)
 
+/** A GitHub or CVE advisory id. The bare words "CVE" and "advisory" are not one. */
+const ADVISORY_ID = /\b(?:GHSA(?:-[0-9a-z]{4}){3}|CVE-\d{4}-\d{4,})\b/i
+
+/** An advisory issue: its title or body holds an advisory id. @param {Pick<Issue, 'title' | 'body'>} issue */
+export const isAdvisory = (issue) => ADVISORY_ID.test(issue.title) || ADVISORY_ID.test(issue.body)
+
 /**
- * Watch's work list: every (PR, issue it closes) pair where cambium already owns the issue's state comment.
- * @param {Snapshot} snap
+ * The advisory issue a merged PR fixes by its branch name alone (`agent/<n>-…`), whether or not the PR says
+ * `Closes #n` or cambium has a state comment there. Advisory issues only: any other PR may cover just part of the
+ * issue its branch names.
+ * @param {Snapshot} snap @param {import('./github.mjs').PullRequest} pr @param {string | undefined} base the integration branch
  */
-export function watchPairs(snap) {
+function advisoryFixedBy(snap, pr, base) {
+  if (pr.state !== 'MERGED' || !base || pr.base !== base) return null
+  const n = branchIssue(pr.branch)
+  if (n === null) return null
+  const issue = snap.issues.get(n) ?? snap.unqueued?.find((i) => i.number === n)
+  return issue && isAdvisory(issue) ? issue : null
+}
+
+/**
+ * Watch's work list: every (PR, issue it closes) pair where cambium already owns the issue's state comment, and every
+ * advisory issue with the PR that fixed it ({@link advisoryFixedBy}).
+ * @param {Snapshot} snap @param {string} [base] the repo's integration branch
+ */
+export function watchPairs(snap, base) {
   /** @type {[import('./github.mjs').PullRequest, Issue][]} */
   const pairs = []
-  for (const pr of snap.prs)
+  for (const pr of snap.prs) {
+    const advisory = advisoryFixedBy(snap, pr, base)
+    if (advisory) pairs.push([pr, advisory])
     for (const n of pr.closes) {
       const issue = snap.issues.get(n)
-      if (issue?.stateComment) pairs.push([pr, issue])
+      if (issue?.stateComment && issue !== advisory) pairs.push([pr, issue])
     }
+  }
   return pairs
 }
 
@@ -188,7 +215,7 @@ async function watch(deps, ctx) {
     const deleted = new Set()
     await each(
       deps,
-      watchPairs(snap),
+      watchPairs(snap, projectOf(deps.config, slug)?.baseBranch),
       async ([pr, issue]) => {
         await disarmHeld(deps, slug, pr, issue)
         if (ctx.touched.has(key(slug, issue.number))) return

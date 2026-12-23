@@ -53,6 +53,8 @@ to-human       → end
 
 One turn per tick for each agent PR (head `agent/*`) closing a cambium-owned issue, when the PR is merged and the issue open, or the PR is open, CI has settled and the issue has no Task queued or running. No waits.
 
+An advisory issue also closes without a closing reference. Its title or body holds an advisory id (`GHSA-…` or `CVE-<year>-<number>`). When a PR from `agent/<n>-…` merges into `baseBranch`, the next tick takes issue `<n>` to `close-out`, whichever queue it is in and whether or not cambium owns it. Any other issue needs `Closes #n`, as a PR may cover only part of it.
+
 | Node        | Action                                                                                                                                         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `assess`    | Picks the next node (order below).                                                                                                             |
