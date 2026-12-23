@@ -290,6 +290,7 @@ test('boardOf: blockers, awaiting promotion, PR detail and stranded issues from 
       title: 'Fix it',
       url: 'p/20',
       branch: 'agent/2-fix',
+      head: null,
       draft: true,
       checks: 'PENDING',
       tally: { passed: 3, failed: 1, pending: 1 },

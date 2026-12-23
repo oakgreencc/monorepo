@@ -33,7 +33,7 @@ export const VERBS = {
  * @type {Readonly<Record<string, readonly string[]>>}
  */
 export const SUBVERBS = Object.freeze({
-  pr: ['merge', 'update'],
+  pr: ['merge', 'update', 'ready', 'draft', 'approve', 'approval', 'disarm'],
   issue: ['read', 'create', 'comment', 'close', 'edit', 'assign', 'label', 'block', 'unblock'],
   ci: ['wait'],
   worktree: ['done'],

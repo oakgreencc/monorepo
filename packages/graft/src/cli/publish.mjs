@@ -342,7 +342,10 @@ export async function runPublish(argv, { client: given = null } = {}) {
     console.log(`NOT closing (quoted or negated): ${notClosing.join(', ')} — use --closes if you meant it`)
   if (!prTitle && !existing) console.log(noPrNote({ branch, base }))
 
-  if (prTitle && existing) console.log(`pr: ${existing} (already open)`)
+  if (prTitle && existing)
+    console.log(
+      `pr: ${existing} (already open${has(argv, '--draft') ? '; --draft only opens one: use graft pr draft <n>' : ''})`,
+    )
   else if (prTitle) {
     // The body falls back to the commit message, not a bare "automated work"
     // line, which told a reviewer nothing.

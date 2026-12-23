@@ -10,7 +10,7 @@ sidebar:
    - **Needs a session**: open the code and work it through.
    - **Answer in a comment**: the state comment lists the options and a recommendation; reply with your choice.
    - **Offline chores**: checks and chores away from the keyboard; comment when each is done.
-   - **Approvals**: review and merge.
+   - **Approvals**: look at the PR, then approve or merge it.
 3. Read what you are asked, above the answer box in the reading pane. A decision shows its question, the options and cambium's recommendation. A chore shows what to do under **What to do**, and a check what to check under **Check this**. When cambium gave no specific question, open **cambium's full reason** there. The `why:*` label and the last failure are in cambium's state comment below.
 4. Act on it from the reading pane, or on GitHub:
 
@@ -18,7 +18,8 @@ sidebar:
    | --- | --- | --- | --- |
    | `why:triage` | triage could not decide, or needs an answer | reply on the issue | **Send answer**, or **Mark done** for a chore or check |
    | `why:budget` | attempts or reworks ran out | fix the cause, then reply or requeue | **Start session**, **Send answer** or **Requeue** |
-   | `why:approve` | the PR needs a merge only a person may make | review and approve or merge the PR | **Approve** merges the PR |
+   | `why:approve` + `ask:approve` | the PR waits for your approval, or is a draft | [approve it, or say what to change](#approve-or-reject-a-pr) | **Approve**, or **Send answer** with what to change |
+   | `why:approve` alone | the PR needs a merge only a person may make | review and approve or merge the PR | **Approve** merges the PR |
    | `why:rescue` | the rescue graph could not unstick it | read rescue's report comment, fix by hand | **Send answer** once fixed |
    | **PR closed** | the agent PR closed unmerged; no queue holds the issue | requeue it, or close it | **Requeue** or **Close** |
 
@@ -34,7 +35,22 @@ cambium answer owner/repo#42 "yes"
 
 In Claude Code, type it as `! cambium answer owner/repo#42 "yes"`. Pass `--as <login>` when `$GITHUB_USER` is not your GitHub login. cambium triages the issue again on the next tick, with your reply quoted. An agent hands you this line rather than posting your answer itself: a comment the agent posts counts as cambium's, not yours.
 
-It does not work on `why:approve`: approve or merge the PR instead.
+On a PR that waits for your approval, `"yes"` approves it and anything else sends it back. On any other `why:approve` it is refused: approve or merge the PR on GitHub instead.
+
+## Approve or reject a PR
+
+An issue labelled `needs:approval` comes to you once its PR is green, before it merges.
+
+- **Approve** in any one of these ways. cambium then merges the PR once CI is green, updating the branch first if it is behind.
+  - Approve the PR in a GitHub review.
+  - Select **Approve** in canopy.
+  - Run `cambium answer owner/repo#42 "yes"`.
+- **Reject** by commenting on the issue with what to change, or by requesting changes in a review. A worker gets your words as the reason for its rework.
+- **Lift the hold** by taking the label off yourself.
+
+You need write access to the repository. A plain "approved" comment on the issue does nothing: it does not say which commit you saw. If new commits arrive after your approval, you are asked again; a merge of the base branch does not count as new.
+
+If the state comment says the PR is still a draft, mark it ready for review on GitHub, or comment with what is left to do.
 
 ## Work it in an interactive session
 
@@ -81,7 +97,7 @@ This needs mycelium's broker: `MYCELIUM_DECISIONS_CHANNEL` set to the decisions 
 
 ## Reply to send it back
 
-With triage on, comment on the issue. A comment from a person (not a bot, not the App) wakes it: cambium moves it back to `q:intake`, and triage reads your reply with the original question. This works for every `why:*` except `why:approve`.
+With triage on, comment on the issue. A comment from a person (not a bot, not the App) wakes it: cambium moves it back to `q:intake`, and triage reads your reply with the original question. This works for every `why:*` except `why:approve`, where a comment only counts on [a PR waiting for you](#approve-or-reject-a-pr).
 
 The same applies to issues parked as deferred or blocked: a reply gets them triaged now.
 

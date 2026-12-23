@@ -3,7 +3,7 @@
  * When an agent may merge a pull request itself — the decision behind
  * `graft pr merge`, as a pure function of facts read from GitHub.
  *
- * Three rules, each with the incident that made it a rule in the harness graft
+ * Five rules, base, protected and red base each with the incident that made it a rule in the harness graft
  * was ported from:
  *
  *   BASE        only into `mergeableBases` (default: the base branch agent PRs
@@ -21,6 +21,10 @@
  *               (src/code-owner-approval.mjs), the boundary would pass the
  *               merge, so the tripwire does too — and says so. Otherwise the
  *               human had to act twice on one decision: approve, then merge.
+ *   DRAFT       never. A draft says its author is not done.
+ *   APPROVAL    not when an issue it closes needs a person's approval
+ *               (`needs:approval`), until one approved this head
+ *               (src/human-approval.mjs). No grant lifts either.
  *   RED BASE    not onto a base whose required check is failing — stacking a
  *               change on a known break buries it. With ONE way out, because
  *               the rule once deadlocked a repo: the PR that fixed the break
@@ -28,7 +32,7 @@
  *               CONTAINS the base's head and is green on it is direct evidence
  *               the break is fixed, and goes through.
  *
- * A maintainer grant with the `merge` scope lifts all three, and the lift is
+ * A maintainer grant with the `merge` scope lifts those three, and the lift is
  * printed, never silent; so is a code-owner approval. The grant lifts graft's
  * opinion only: GitHub's rulesets still apply. An `impossible` path in the diff is not liftable — no grant gives the
  * App a permission it does not hold.
@@ -41,12 +45,14 @@
  */
 
 import { RUN_FAILED } from './github/checks.mjs'
+import { approvalRefusal } from './human-approval.mjs'
 import { dropUnchangedKeysAsync, judge } from './protected.mjs'
 
 /**
- * @typedef {{ number: number, base: string, headSha: string }} PrFacts
+ * @typedef {{ number: number, base: string, headSha: string, draft?: boolean }} PrFacts
  * @typedef {{ text: string, liftable: boolean }} Refusal
  * @typedef {{
+ *   held?: () => Promise<import('./human-approval.mjs').ApprovalState>,
  *   files: () => Promise<string[]>,
  *   keyChanged?: (path: string, key: string) => Promise<boolean>,
  *   baseRed?: () => Promise<{ conclusion: string, url?: string } | false | null>,
@@ -64,7 +70,8 @@ import { dropUnchangedKeysAsync, judge } from './protected.mjs'
  * @param {string | null} input.requiredCheck
  * @param {boolean} input.granted                            an active `merge` grant
  * @param {Lookups} input.lookups
- * @returns {Promise<{ ok: boolean, refusals: Refusal[], lifted: Refusal[], notes: string[] }>}
+ * @returns {Promise<{ ok: boolean, refusals: Refusal[], lifted: Refusal[], notes: string[], held: boolean }>}
+ *   `held`: an issue it closes needs a person's approval, given or not
  */
 export async function mergeVerdict({
   pr,
@@ -80,6 +87,29 @@ export async function mergeVerdict({
   /** @type {string[]} */
   const notes = []
   const label = `#${pr.number}`
+
+  // --- draft ------------------------------------------------------------------
+  if (pr.draft)
+    found.push({
+      liftable: false,
+      text: `${label} is a draft, and a draft is never merged. Once its acceptance checks are done: graft pr ready ${pr.number}`,
+    })
+
+  // --- a person's approval ------------------------------------------------------
+  let held = false
+  if (lookups.held) {
+    try {
+      const state = await lookups.held()
+      held = state.held
+      if (held && !state.approved) found.push({ liftable: false, text: approvalRefusal(state, pr.number) })
+      else if (held) notes.push(`${label} needs a person's approval, and @${state.by} approved it.`)
+    } catch (err) {
+      found.push({
+        liftable: false,
+        text: `cannot read whether ${label} needs a person's approval, or has it (${/** @type {Error} */ (err).message}); not merging on a guess.`,
+      })
+    }
+  }
 
   // --- base -----------------------------------------------------------------
   if (!allowedBases.includes(pr.base)) {
@@ -105,7 +135,7 @@ export async function mergeVerdict({
   } catch (err) {
     found.push({
       liftable: false,
-      text: `cannot read the files ${label} changes (${/** @type {Error} */ (err).message}); a merge whose contents cannot be seen cannot be cleared.`,
+      text: `cannot read the files ${label} changes (${/** @type {Error} */ (err).message}); a merge whose contents cannot be seen cannot be cleared. A human merges it.`,
     })
   }
   if (policyProblem) {
@@ -198,7 +228,7 @@ export async function mergeVerdict({
 
   const blocking = found.filter((r) => !r.liftable || !granted)
   const lifted = granted ? found.filter((r) => r.liftable) : []
-  return { ok: blocking.length === 0, refusals: blocking, lifted, notes }
+  return { ok: blocking.length === 0, refusals: blocking, lifted, notes, held }
 }
 
 /**

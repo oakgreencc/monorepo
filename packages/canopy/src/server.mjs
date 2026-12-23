@@ -386,7 +386,7 @@ async function act(opts, req, loginOf) {
   const item = view ? [...Object.values(view.columns ?? {}).flat(), ...(view.stranded ?? [])].find(same) : null
   const pr =
     a.pr ??
-    (a.kind === 'approve'
+    (a.kind === 'approve' || a.kind === 'answer'
       ? (view?.prs ?? []).find((/** @type {any} */ p) => p.repo === a.repo && p.closes?.includes(a.number))?.number
       : undefined)
   const at = new Date(now()).toISOString()
@@ -394,7 +394,13 @@ async function act(opts, req, loginOf) {
   try {
     message = await runAction(
       { ...a, ...(pr ? { pr } : {}) },
-      { graft: opts.writer, login: await loginOf(), at, labels: item ? item.labels : null },
+      {
+        graft: opts.writer,
+        login: await loginOf(),
+        at,
+        labels: item ? item.labels : null,
+        waits: Boolean(item?.approval),
+      },
     )
   } catch (err) {
     const error = /** @type {Error} */ (err).message

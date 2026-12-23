@@ -11,7 +11,8 @@ export { COLUMNS, columnOf }
  * @typedef {{ repo: string, number: number, title: string, url: string, createdAt: string | null,
  *   updatedAt: string | null, labels: string[], why: string | null, priority: string | null, wait?: Wait | null,
  *   brief?: { path: string, command: string }, decide?: import('./decide.mjs').DecideSummary,
- *   decideCommand?: string, closedAt?: string }} Item
+ *   decideCommand?: string, closedAt?: string, approval?: boolean }} Item
+ *   `approval`: cambium waits for a person's approval of its PR, so Approve records one (actions.mjs).
  *   `closedAt`: when a closed `promote` issue closed (its merge), when the queue view carries it.
  *   `brief`: added by the server (server.mjs `briefOf`) to a `q:human` item cambium wrote a session brief for.
  *   `decide`: how far a decision has got, from cambium's queue view (cambium queue-view.mjs `decideOf`): on an
@@ -24,7 +25,7 @@ export { COLUMNS, columnOf }
  *   comment, its open `blockedBy` issues, and `on`: the GitHub Actions run a defer waits on (its `wakeOn`), if any.
  * @typedef {{ passed: number, failed: number, pending: number }} CheckCounts
  *   Checks on the PR's head commit, check runs and commit statuses together; skipped and neutral count as passed.
- * @typedef {{ repo: string, number: number, title: string, url: string, branch: string, draft: boolean,
+ * @typedef {{ repo: string, number: number, title: string, url: string, branch: string, head?: string | null, draft: boolean,
  *   checks: string | null, tally: CheckCounts | null, inMergeQueue: boolean, autoMerge: boolean,
  *   queue: { position: number | null, state: string | null } | null, mergeState: string | null,
  *   additions: number | null, deletions: number | null, files: number | null,

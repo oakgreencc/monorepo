@@ -13,7 +13,7 @@ An issue lands in `q:human` for a reason, recorded as a `why:*` label:
 
 - `why:budget` — attempts or reworks were used up.
 - `why:triage` — triage judged it needs a person, or triage itself failed.
-- `why:approve` — a PR waits on a merge only a person may make.
+- `why:approve` — a PR waits on a merge only a person may make or approve.
 - `why:rescue` — cambium could not work out how to unstick it.
 
 Every other outcome is something a machine can act on, and cambium is built to prefer those.
@@ -42,13 +42,13 @@ A person answers by commenting on the issue on GitHub, or from canopy's inbox, w
 
 A decision made in a `decide` session is the one exception. graft posts it as the App, so it carries an answer marker naming the person who decided: `<!-- cambium:answer {"graph":"decide","decideAt":"…","answerer":"<login>"} -->`. That comment counts as a reply, and triage sees it as from the answerer. A decision that comes with acceptance checks normally becomes a task with those checks.
 
-A `q:human` issue with a reply goes back to triage (except `why:approve`, which needs a merge, not an answer). A parked issue with a reply is triaged straight away, whatever its timer or blockers — the person may be saying it is not waiting on anything. Triage sees the replies quoted next to the question that prompted them, and usually turns the issue into a task.
+A `q:human` issue with a reply goes back to triage (except `why:approve`: there a reply counts only on a PR waiting for approval, and goes to a worker as what to change). A parked issue with a reply is triaged straight away, whatever its timer or blockers — the person may be saying it is not waiting on anything. Triage sees the replies quoted next to the question that prompted them, and usually turns the issue into a task.
 
 There are no loops. cambium's own comments never count (except an answer comment), and a new verdict starts a new state, so a triage that asks again simply rests until the next reply.
 
 ## The human queue belongs to the human
 
-Once an issue is in `q:human`, cambium stops acting on it. It will not rework or close its PR. There are two exceptions. An issue that ran out of budget while it was blocked gets a fresh budget once its blockers close. And if a worker's PR is green and clean, cambium may still merge it, because finishing finished work helps everyone.
+Once an issue is in `q:human`, cambium stops acting on it. It will not rework or close its PR. There are three exceptions. A PR that waits for a person's approval, or is still a draft, moves on by itself once the person has spoken. An issue that ran out of budget while it was blocked gets a fresh budget once its blockers close. And if a worker's PR is green and clean, cambium may still merge it, because finishing finished work helps everyone.
 
 ## Looking again
 
@@ -58,6 +58,8 @@ Two mechanisms keep `q:human` from becoming a graveyard.
 - **Rescue** looks for items stuck in states that should not persist — two queue labels at once, a merged PR with an open issue, a task passed over for half a day. A read-only agent works out how it happened; cambium checks the plan, carries it out, files tickets for the root causes, and reports on the issue. An item rescued twice in a week goes to a person instead of a third diagnosis.
 
 ## Approval, once
+
+For an issue labelled `needs:approval`, the person's single act is approving the PR, wherever they are: GitHub, canopy or a terminal. cambium merges it from there. Agents cannot approve, and an agent taking the label off changes nothing.
 
 For changes to protected files, the person's single act is approving the PR on GitHub. graft then lets the agent merge it. See [The boundary and the tripwires](/explanation/boundary-and-tripwires/).
 

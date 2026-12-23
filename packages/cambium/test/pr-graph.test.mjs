@@ -366,7 +366,7 @@ test('q:human is the human’s for anything but a green merge: red is not rework
 })
 
 test('the worker prompt says who merges', () => {
-  const issue = /** @type {any} */ ({ number: 1, title: 't', url: 'u', body: 'b' })
+  const issue = /** @type {any} */ ({ number: 1, title: 't', url: 'u', body: 'b', labels: [] })
   const base = { repo: SLUG, issue, marker: newMarker(), branch: 'b', pr: null, agentsMd: null, maxAttempts: 3 }
   assert.match(taskPrompt({ ...base, merge: 'green' }), /Green: stop; cambium merges the PR once CI is green\./)
   assert.match(taskPrompt({ ...base, merge: 'none' }), /Green: stop; the PR is merged outside this session\./)

@@ -38,6 +38,7 @@ Every verb takes `-C <dir>` and `--repo <owner/repo>` (default: the `origin` rem
 | Merge conflict                                   | `git fetch origin <base>`, `git merge --no-commit origin/<base>`, resolve, `git add`, then `graft merge <branch>` (no local commit) |
 | Merge a PR                                       | `graft pr merge <n>` (`--auto` to queue)                                                                                            |
 | Update a PR from its base                        | `graft pr update <n>`                                                                                                               |
+| Leave a PR unfinished / finish it                | `graft publish … --draft` or `graft pr draft <n>`; `graft pr ready <n>` once every acceptance check is done                         |
 | Read an issue                                    | `graft issue read <n>` — JSON with every comment, `blockedBy`, `blocking`, and the `etag` an edit needs                             |
 | Open an issue                                    | `graft issue create --title "<t>" --body-file <f> [--labels a,b]`                                                                   |
 | Comment on an issue or PR                        | `graft issue comment <n> --body-file <f>`                                                                                           |

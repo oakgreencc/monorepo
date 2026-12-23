@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseAnswer } from '../../cambium/src/human-reply.mjs'
-import { answerBody, graftWriter, parseAction, resolveLogin } from '../src/actions.mjs'
+import { answerBody, graftWriter, parseAction, resolveLogin, runAction } from '../src/actions.mjs'
 import { historyStore } from '../src/history.mjs'
 import { createApp } from '../src/server.mjs'
 import { boardQueues } from './board.mjs'
@@ -26,6 +26,7 @@ function fakeGraft() {
     comment: async (...a) => void calls.push(['comment', ...a]),
     label: async (...a) => void calls.push(['label', ...a]),
     close: async (...a) => void calls.push(['close', ...a]),
+    approve: async (...a) => void calls.push(['approve', ...a]),
     merge: async (...a) => {
       if (fail) throw new Error(fail)
       calls.push(['merge', ...a])
@@ -180,6 +181,39 @@ test('approve merges the agent PR that closes the issue (or the one given); with
   })
 })
 
+test('approve on a needs:approval issue records the person and the head shown; cambium merges', async () => {
+  const head = 'a'.repeat(40)
+  const { writer, calls, failWith } = fakeGraft()
+  const ctx = { graft: writer, login: 'jl', at: iso(T0), labels: ['q:human', 'why:approve', 'needs:approval'] }
+  const approve = /** @type {const} */ ({ repo: REPO, number: 3, kind: 'approve', pr: 20, head })
+  const said = await runAction(approve, { ...ctx, waits: true })
+  assert.equal(said, `recorded your approval of ${REPO}#20 at aaaaaaa; cambium merges it once CI is green`)
+  assert.deepEqual(calls, [['approve', REPO, 20, { login: 'jl', head }]], 'nothing merged from here')
+
+  // "Yes" in the answer box is the same; anything else goes to the worker as a comment.
+  await runAction({ ...approve, kind: 'answer', text: 'Yes' }, { ...ctx, waits: true })
+  assert.equal(calls[1][0], 'approve')
+  const no = await runAction({ ...approve, kind: 'answer', text: 'Halve the header' }, { ...ctx, waits: true })
+  assert.match(no, /back to a worker/)
+  assert.equal(calls[2][0], 'comment')
+
+  // Held by cambium though the label is gone (an App took it off).
+  await runAction(approve, { ...ctx, labels: ['q:human'], waits: true })
+  assert.equal(calls[3][0], 'approve')
+
+  await assert.rejects(runAction({ ...approve, head: undefined }, { ...ctx, waits: true }), /which commit you saw/)
+  await assert.rejects(runAction(approve, { ...ctx, login: null, waits: true }), /does not know your GitHub login/)
+
+  // Labelled, but cambium waits on something else: record it, then try the merge.
+  assert.match(await runAction(approve, ctx), /and merged it$/)
+  assert.deepEqual(calls.at(-1), ['merge', REPO, 20, { auto: true }])
+  failWith("the code owners' to approve")
+  await assert.rejects(
+    runAction(approve, ctx),
+    /recorded your approval .* but it did not merge: the code owners' to approve/,
+  )
+})
+
 test('requeue swaps q:human and its why:* for q:task; close closes as not planned', async () => {
   await serve({}, async (call, { calls }) => {
     await call('/api/action', post({ repo: REPO, number: 4, kind: 'requeue' }))
@@ -226,11 +260,15 @@ test('the writer: one graft call per action, bodies on stdin', async () => {
   await w.label(REPO, 4, { add: ['q:task'], remove: ['q:human', 'why:budget'] })
   await w.close(REPO, 4, 'bye')
   await w.merge(REPO, 20)
+  await w.merge(REPO, 20, { auto: true })
+  await w.approve(REPO, 20, { login: 'jl', head: 'abc' })
   assert.deepEqual(seen, [
     ['g', ['issue', 'comment', '4', '--body-file', '-', '--repo', REPO], 'hi'],
     ['g', ['issue', 'label', '4', '--add', 'q:task', '--remove', 'q:human,why:budget', '--repo', REPO], undefined],
     ['g', ['issue', 'close', '4', '--body-file', '-', '--reason', 'not_planned', '--repo', REPO], 'bye'],
     ['g', ['pr', 'merge', '20', '--repo', REPO], undefined],
+    ['g', ['pr', 'merge', '20', '--auto', '--repo', REPO], undefined],
+    ['g', ['pr', 'approve', '20', '--as', 'jl', '--head', 'abc', '--repo', REPO], undefined],
   ])
 })
 
@@ -256,6 +294,7 @@ test('parseAction and answerBody', () => {
   })
   assert.match(String(parseAction({ repo: REPO, number: 0, kind: 'close' }, [REPO])), /positive/)
   assert.match(String(parseAction([], [REPO])), /object/)
+  assert.match(String(parseAction({ repo: REPO, number: 1, kind: 'approve', head: '--x' }, [REPO])), /commit sha/)
   // `--` inside the marker would end the HTML comment early.
   const b = answerBody('x', 'a--b', iso(T0))
   assert.doesNotMatch(b.slice(b.indexOf('<!--') + 4, b.lastIndexOf('-->')), /--/)

@@ -199,6 +199,10 @@ export function fakeGitHub(bare) {
         state: pr.merged ? 'closed' : 'open',
         merged: !!pr.merged,
         node_id: `PR_${pr.number}`,
+        body: pr.body ?? '',
+        draft: !!pr.draft,
+        mergeable_state: pr.state ?? 'clean',
+        user: { login: 'sektor-agents[bot]', type: 'Bot' },
         base: { ref: pr.base },
         head: { ref: pr.head, sha: headSha },
       }
@@ -215,7 +219,56 @@ export function fakeGitHub(bare) {
         throw err(404, path) // either side unknown to GitHub
       }
       const status = ahead && behind ? 'diverged' : ahead ? 'ahead' : behind ? 'behind' : 'identical'
-      return { status, ahead_by: ahead, behind_by: behind }
+      return { status, ahead_by: ahead, behind_by: behind, files: changed(b, h) }
+    }
+    const oneCommit = /^GET \/repos\/o\/r\/commits\/([0-9a-f]{40})$/.exec(key)
+    if (oneCommit) {
+      const parents = g(['rev-parse', `${oneCommit[1]}^@`])
+        .split('\n')
+        .filter(Boolean)
+      return { sha: oneCommit[1], parents: parents.map((sha) => ({ sha })) }
+    }
+    // --- a person's approval: what the PR closes, and who said what -----------
+    if (key === 'POST /graphql' && /closingIssuesReferences/.test(body.query))
+      return { data: { repository: { pullRequest: { closingIssuesReferences: { nodes: [] } } } } }
+    const commitsOf = /^GET \/repos\/o\/r\/pulls\/(\d+)\/commits\?/.exec(key)
+    if (commitsOf) {
+      const pr = pulls.get(Number(commitsOf[1]))
+      if (!pr) throw err(404, path)
+      const shas = g(['rev-list', '--reverse', `refs/heads/${pr.base}..${pullHead(pr)}`])
+        .split('\n')
+        .filter(Boolean)
+      return shas.map((sha) => ({ sha, commit: { message: g(['log', '-1', '--format=%B', sha]) } }))
+    }
+    const reviewsOf = /^GET \/repos\/o\/r\/pulls\/(\d+)\/reviews\?/.exec(key)
+    if (reviewsOf) return pulls.get(Number(reviewsOf[1]))?.reviews ?? []
+    const permission = /^GET \/repos\/o\/r\/collaborators\/([^/]+)\/permission$/.exec(key)
+    if (permission) {
+      const p = people.get(decodeURIComponent(permission[1]))
+      if (!p) throw err(404, path)
+      return { permission: p, user: { login: decodeURIComponent(permission[1]), type: 'User' } }
+    }
+    const issuePath = /^(GET|POST) \/repos\/o\/r\/issues\/(\d+)(?:\/(comments|events))?(?:\?.*)?$/.exec(key)
+    if (issuePath) {
+      const issue = issues.get(Number(issuePath[2]))
+      if (!issue) throw err(404, path)
+      if (issue.unreadable) throw err(403, path)
+      if (issuePath[1] === 'POST') {
+        const user = { login: 'sektor-agents[bot]', type: 'Bot' }
+        issue.comments.push({ id: issue.comments.length + 1, body: body.body, user, created_at: tickTock() })
+        return { id: issue.comments.length, html_url: 'https://github.com/o/r/issues/comment' }
+      }
+      if (issuePath[3] === 'comments') return issue.comments
+      if (issuePath[3] === 'events') return issue.events
+      return { number: Number(issuePath[2]), state: issue.state, labels: issue.labels.map((name) => ({ name })) }
+    }
+    const flip = key === 'POST /graphql' && /(ReadyForReview|ToDraft|disablePullRequestAutoMerge)/.exec(body.query)
+    if (flip) {
+      const pr = pulls.get(Number(String(body.variables.id).replace(/^PR_/, '')))
+      if (!pr) throw err(404, path)
+      if (flip[1] === 'disablePullRequestAutoMerge') delete pr.autoMerge
+      else pr.draft = flip[1] === 'ToDraft'
+      return { data: {} }
     }
     const commitPulls = /^GET \/repos\/o\/r\/commits\/([0-9a-f]{40})\/pulls(\?.*)?$/.exec(key)
     if (commitPulls) {
@@ -268,7 +321,33 @@ export function fakeGitHub(bare) {
     throw err(404, path)
   }
 
-  /** @type {Map<number, { number: number, head: string, base: string, headSha: string, merged?: boolean, armRefusal?: string, autoMerge?: string }>} */
+  /** @type {Map<number, { state: string, labels: string[], comments: any[], events: any[], unreadable?: boolean }>} */
+  const issues = new Map()
+  /** What each login may do on the repo: `admin`, `write` or `read`. @type {Map<string, string>} */
+  const people = new Map()
+  /** Every call is a second later than the last. */
+  let clock = Date.parse('2026-12-01T00:00:00Z')
+  const tickTock = () => {
+    clock += 1000
+    return new Date(clock).toISOString()
+  }
+  /** The files of GitHub's compare `b...h`: from their merge base to `h`, each with its patch (none for a binary). */
+  const changed = (/** @type {string} */ b, /** @type {string} */ h) => {
+    const from = g(['merge-base', b, h]).trim()
+    const rows = g(['diff', '--no-renames', '--raw', '--abbrev=40', from, h]).split('\n').filter(Boolean)
+    return rows.map((/** @type {string} */ row) => {
+      const [, , before, after, letter, filename] = row.split(/[ \t]+/)
+      const diff = g(['diff', '--no-renames', from, h, '--', filename])
+      const at = diff.indexOf('@@')
+      return {
+        filename,
+        status: { A: 'added', D: 'removed' }[letter] ?? 'modified',
+        sha: letter === 'D' ? before : after,
+        ...(at < 0 ? {} : { patch: diff.slice(at) }),
+      }
+    })
+  }
+  /** @type {Map<number, { number: number, head: string, base: string, headSha: string, merged?: boolean, armRefusal?: string, autoMerge?: string, body?: string, draft?: boolean, state?: string, reviews?: any[] }>} */
   const pulls = new Map()
   /** A PR's head: its branch while it exists, else the sha GitHub keeps as refs/pull/N/head. */
   const pullHead = (pr) => {
@@ -296,6 +375,9 @@ export function fakeGitHub(bare) {
     /** The required check's latest run on `ref` (a branch name or a sha). */
     setCheck: (ref, conclusion) => checks.set(ref, { conclusion }),
     pulls,
+    issues,
+    people,
+    now: tickTock,
   })
 }
 

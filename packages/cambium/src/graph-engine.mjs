@@ -24,7 +24,8 @@ import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { effectivePosition, graphVersionDecision, withHistory } from './marker.mjs'
 import { startsLeft } from './host.mjs'
 import { each, eachWorker, newCtx, staleLeases } from './tick-ctx.mjs'
-import { byPriorityThenAge, move, Q, RUNNING } from './labels.mjs'
+import { holdOf } from './approval.mjs'
+import { byPriorityThenAge, move, NEEDS_APPROVAL, Q, RUNNING } from './labels.mjs'
 import { isRepair, trackBaseHealth } from './base-health.mjs'
 import { driveTurn } from './turn.mjs'
 import { DISPATCH_STEPS, driveDispatch } from './dispatch-engine.mjs'
@@ -162,6 +163,24 @@ export function watchPairs(snap) {
   return pairs
 }
 
+/**
+ * Auto-merge armed on a PR a person must still approve (armed before the label, or by hand): GitHub would merge it
+ * without asking anyone, so it is turned off, whatever its CI says. Also when graft cannot say.
+ * @param {Deps} deps @param {string} slug @param {import('./github.mjs').PullRequest} pr @param {Issue} issue
+ */
+async function disarmHeld(deps, slug, pr, issue) {
+  if (pr.state !== 'OPEN' || !pr.autoMerge) return
+  if (!issue.labels.includes(NEEDS_APPROVAL) && holdOf(issue.stateComment?.marker)?.kind !== 'approval') return
+  const said = await deps.github.approval(slug, pr.number).catch(() => null)
+  if (said && (!said.held || said.approved)) return
+  await deps.github.disarmPull(slug, pr.number)
+  pr.autoMerge = false
+  deps.log('info', `PR #${pr.number} waits for a person's approval: auto-merge turned off`, {
+    repo: slug,
+    issue: issue.number,
+  })
+}
+
 /** @param {Deps} deps @param {Ctx} ctx */
 async function watch(deps, ctx) {
   for (const [slug, snap] of ctx.snaps) {
@@ -171,6 +190,7 @@ async function watch(deps, ctx) {
       deps,
       watchPairs(snap),
       async ([pr, issue]) => {
+        await disarmHeld(deps, slug, pr, issue)
         if (ctx.touched.has(key(slug, issue.number))) return
         /** @type {Subject} */
         const subject = { slug, number: issue.number, snap, issue, pr, deleted }

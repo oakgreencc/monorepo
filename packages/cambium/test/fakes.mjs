@@ -25,9 +25,12 @@ export const BOT_LOGIN = 'cambium[bot]'
  *   `blockedBy`: a blocker that is also an issue here reads with that issue's state, as on GitHub. `comment`: the
  *   state comment, written by the bot; `comments`: the other comments (the newest 20 are the issue's recent ones).
  * @typedef {Partial<import('../src/github.mjs').PullRequest> & { number: number, closes?: number[], behind?: number,
+ *   approval?: { sha: string, by: string, at: string }, held?: boolean, changesBy?: string,
  *   labels?: string[], approved?: boolean, body?: string, comment?: { id: number, body: string } | null,
  *   comments?: import('../src/github.mjs').Comment[] }} FakePr
  *   `behind`: commits of its base the head lacks (`behindBase`); `updatePull` zeroes it and moves the head.
+ *   `approval`: the approval graft would find, `{ sha, by, at }`; `held`: held though its issue has no label (an App
+ *   took it off); `changesBy`: who requested changes on this head.
  *   `labels`, `comment` (its state comment), `comments`: a PR is an issue too. `approved`: one approving review
  *   (`approvals` counts them).
  */
@@ -142,13 +145,14 @@ export function fakeGitHub({
   /**
    * `missingLabels`: labels the repo lacks; adding one is refused as graft refuses it. `probe`: the probe throws it.
    * `probeErrors`: the probe requests that fail (a 502).
-   * @type {{ readError: Error | null, labelError: Error | null, hang: boolean, mergeError: Error | null, updateError: Error | null, runsError: Error | null, rulesError: Error | null, probe: Error | null, probeErrors: Set<string>, missingLabels: Set<string> }}
+   * @type {{ readError: Error | null, labelError: Error | null, hang: boolean, mergeError: Error | null, approvalError: Error | null, updateError: Error | null, runsError: Error | null, rulesError: Error | null, probe: Error | null, probeErrors: Set<string>, missingLabels: Set<string> }}
    */
   const faults = {
     readError: null,
     labelError: null,
     hang: false,
     mergeError: null,
+    approvalError: null,
     updateError: null,
     runsError: null,
     rulesError: null,
@@ -304,6 +308,24 @@ export function fakeGitHub({
       labels: labelNodes(p.labels),
       comments: commentsOf(p),
       commits: conn([{ commit: { statusCheckRollup: rollup } }]),
+    }
+  }
+
+  /** graft's verdict on a PR (graft/src/human-approval.mjs): `updatePull` appends `+base`, which an approval covers. */
+  const approvalOf = (/** @type {number} */ number) => {
+    const p = /** @type {ReturnType<typeof newPull>} */ (pulls.find((x) => x.number === number))
+    const held =
+      Boolean(p.held) ||
+      p.closes.some((n) => store.get(n)?.state === 'OPEN' && store.get(n)?.labels.includes('needs:approval'))
+    const covered = Boolean(p.approval && String(p.headSha).replace(/(\+base)+$/, '') === p.approval.sha)
+    const approved = held && covered && !p.changesBy
+    return {
+      held,
+      approved,
+      by: approved ? (p.approval?.by ?? null) : null,
+      at: approved ? (p.approval?.at ?? null) : null,
+      changesRequested: held ? (p.changesBy ?? null) : null,
+      why: held && !approved ? 'nobody has approved it yet' : null,
     }
   }
 
@@ -513,6 +535,24 @@ export function fakeGitHub({
     async mergePull(slug, number) {
       calls.push({ op: 'mergePull', args: [slug, number] })
       if (faults.mergeError) throw faults.mergeError
+      const said = approvalOf(number)
+      if (said.held && !said.approved)
+        throw new Error(`graft pr exited 1: a person must approve #${number} before it merges: ${said.why}`)
+      if (pulls.find((p) => p.number === number)?.draft) throw new Error(`graft pr exited 1: #${number} is a draft`)
+    },
+    async approval(slug, number) {
+      calls.push({ op: 'approval', args: [slug, number] })
+      if (faults.approvalError) throw faults.approvalError
+      return approvalOf(number)
+    },
+    async approvePull(slug, number, { login, head }) {
+      calls.push({ op: 'approvePull', args: [slug, number, { login, head }] })
+      const p = /** @type {ReturnType<typeof newPull>} */ (pulls.find((x) => x.number === number))
+      p.approval = { sha: head, by: login, at: new Date(commentClock.now()).toISOString() }
+    },
+    async disarmPull(slug, number) {
+      calls.push({ op: 'disarmPull', args: [slug, number] })
+      Object.assign(/** @type {object} */ (pulls.find((x) => x.number === number)), { autoMerge: false })
     },
     async workflowRuns(slug, workflow, branch) {
       calls.push({ op: 'workflowRuns', args: [slug, workflow, branch] })

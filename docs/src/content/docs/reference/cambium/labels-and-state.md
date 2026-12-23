@@ -18,7 +18,7 @@ GitHub holds cambium's state. Only cambium moves these labels; workers have `gra
 | `running`                                     | A worker holds the lease (with `q:task` or `q:intake`).                                         |
 | `why:budget`                                  | Attempts or reworks spent.                                                                      |
 | `why:triage`                                  | Sent to `q:human` by triage.                                                                    |
-| `why:approve`                                 | A merge only a human may make.                                                                  |
+| `why:approve`                                 | A merge only a human may make or approve.                                                       |
 | `why:reject`                                  | Rejected.                                                                                       |
 | `why:rescue`                                  | The rescue graph could not unstick it.                                                          |
 | `ask:decide`                                  | With `q:human`: a choice only a person can make; the state comment lists the options.           |
@@ -28,6 +28,7 @@ GitHub holds cambium's state. Only cambium moves these labels; workers have `gra
 | `ask:session`                                 | With an `ask:*` kind: a live session with the code would help answer it.                        |
 | `wait:deferred`                               | Parked by a `defer` verdict until `deferUntil`, a human reply, its blockers closing, or its `wakeOn` run completing. |
 | `wait:blocked`                                | Parked until its GitHub "blocked by" issues close.                                              |
+| `needs:approval`                              | Not a queue label. A person must approve the issue's PR [before it merges](#needsapproval).     |
 | `red-base`                                    | A repair issue cambium opened for a red base branch.                                            |
 | `watch`                                       | An issue cambium opened for a failing [watched workflow](/reference/cambium/configuration/#watched-workflows). |
 | `rescue`                                      | A root-cause ticket filed by the rescue graph.                                                  |
@@ -36,6 +37,20 @@ GitHub holds cambium's state. Only cambium moves these labels; workers have `gra
 | _no `q:` label_, open `agent/*` PR            | Submitted: the PR is in review or the merge queue.                                              |
 
 An open issue carries at most one `q:*` label. `why:*` and `ask:*` labels leave with `q:human`; a new hand-off into `q:human` replaces the `ask:*` labels. Rescue reports `why:*` or `ask:*` without `q:human` as `why-outside-human`. `oakgreen setup` creates every label except the priorities. In a repo without the `ask:*` labels, a hand-off to `q:human` adds `why:*` alone and logs a warning; the ask is still in the state comment.
+
+## needs:approval
+
+Set by anyone, when filing or later. It stays on through every queue move. Only the merge waits: triage, workers, rework and branch updates go on as usual.
+
+| Question | Answer |
+| --- | --- |
+| What holds a PR | An open issue it closes carries the label, or an App took the label off. A person taking it off lifts the hold. |
+| Who may approve | A person with write access to the repository. Never a bot or the App. |
+| What counts | An approving GitHub review; canopy's **Approve**; `cambium answer` with a plain yes. |
+| What it covers | The commit the person saw, and later heads that only merge the base branch. Any other new commit, or one that cannot be told apart, needs a new approval. |
+| Where it is enforced | `graft pr merge`, so wherever a merge starts. |
+
+A draft PR never merges, with or without the label.
 
 ## State comment
 
@@ -68,6 +83,7 @@ Each issue cambium touches gets one comment it owns and edits in place. The firs
 | `wakeOn`                    | At `deferred`, optional: the GitHub Actions run it waits on, `{ workflow, branch, sha? }`. A completed run for `sha`, or one that finished after `enteredAt`, wakes it before `deferUntil`. Cleared on leaving `deferred`. |
 | `blockedBy`                 | Open blocking issues, set at `blocked`.                              |
 | `reply`                     | Human replies quoted to the next triage, until it lands a verdict.   |
+| `hold`                      | At the `pr` graph's `to-human`: the PR waiting for a person (`kind`: `approval` or `draft`, `pr`, `sha`). |
 | `ask`                       | At `to-human`: what the person is asked (`kind`, `question`, `options`, `recommendation`, `interactive`, `lens`). |
 | `traceparent`               | W3C traceparent of the issue's trace; `null` with tracing off.       |
 
