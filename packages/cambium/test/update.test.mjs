@@ -188,6 +188,21 @@ test('autoUpdate: off, not due, not launchd, not global, up to date, a failure â
   assert.equal(underLaunchd({}), false)
 })
 
+test('autoUpdate: held while free disk is below the limit, logged once; it goes ahead as soon as there is room', async () => {
+  const h = harness({ config: { update: { auto: true, checkMinutes: 60 } } })
+  const { updater, installs } = fakeUpdater()
+  const run = (/** @type {number} */ now) => autoUpdate(h.deps, { updater, env: LAUNCHD, now })
+  h.host.freeDiskGb = 0.2
+  assert.equal(await run(T0), null)
+  assert.equal(await run(T0 + 30_000), null)
+  assert.deepEqual(installs, [])
+  const held = h.events.filter((e) => /auto-update held: free disk 0\.2 GB is below the limit of 10 GB/.test(e.msg))
+  assert.equal(held.length, 1)
+  h.host.freeDiskGb = 50
+  h.host.loadPerCpu = 99
+  assert.equal(await run(T0 + 60_000), '0.0.16', 'the next tick, not checkMinutes later; load does not hold it')
+})
+
 test('the daemon stops after an auto-update installs, so launchd restarts it on the new version', async () => {
   const h = harness({ config: { update: { auto: true } } })
   const { updater, installs } = fakeUpdater()

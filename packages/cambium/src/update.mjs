@@ -8,12 +8,13 @@
  *   finishes its tick, exits, and KeepAlive starts it again).
  * - With `update.auto`, the daemon checks every `update.checkMinutes`; on a newer version it installs it and
  *   exits between ticks, and launchd's KeepAlive starts it again on the new code. Only under launchd: anywhere
- *   else nothing would bring it back.
+ *   else nothing would bring it back. Not while free disk is below `starts.minFreeDiskGb` (host.mjs).
  */
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { holdsOf, takeReading } from './host.mjs'
 import { LABEL } from './launchd.mjs'
 
 export const PACKAGE = '@oakgreencc/cambium'
@@ -124,6 +125,16 @@ export async function autoUpdate(deps, { updater, env, now }) {
   if (!auto) return null
   const last = Number(deps.store.get('update.lastCheck')) || 0
   if (now - last < checkMinutes * MIN) return null
+  // Before the check counts as made, so it is due again next tick, and goes ahead once there is room.
+  const reading = await takeReading(deps)
+  const full = reading && holdsOf(reading, deps.config.starts).find((h) => h.limit === 'minFreeDiskGb')
+  const wasFull = deps.store.get('update.diskHeld') === '1'
+  if (full) {
+    if (!wasFull) deps.log('warn', `auto-update held: ${full.message}`)
+    deps.store.set('update.diskHeld', '1')
+    return null
+  }
+  if (wasFull) deps.store.set('update.diskHeld', '0')
   deps.store.set('update.lastCheck', String(now))
   const skip = (/** @type {string} */ why) => {
     if (deps.store.get('update.skipped') !== why) deps.log('warn', `auto-update skipped: ${why}`)

@@ -189,3 +189,11 @@ test('an older heartbeat without watch or rateLimit still reads: none watched, b
   assert.equal(r.rateLimit, null)
   assert.equal(r.pausedUntil, null)
 })
+
+test('starts held by the host: the messages pass through; an older heartbeat has none', () => {
+  const held = [{ limit: 'minFreeDiskGb', value: 0.1, threshold: 10, message: 'free disk 0.1 GB' }, {}]
+  assert.deepEqual(judge(heartbeat({ starts: { perTick: 2, held } }), { now: T0 }).data.startsHeld, [
+    'free disk 0.1 GB',
+  ])
+  assert.deepEqual(judge(heartbeat(), { now: T0 }).data.startsHeld, [])
+})

@@ -59,6 +59,27 @@ test('healthOf: the worst of heartbeat, failed step, killed worker, red workflow
   ])
 })
 
+test('worker starts held by the host: a health word and a banner naming the limit, gone once it clears', () => {
+  const why = 'load per CPU 58 is above the limit of 2 (starts.maxLoadPerCpu)'
+  const s = withState((x) => {
+    const d = x.heartbeat.data
+    d.steps = []
+    d.workers = []
+    d.repos = []
+    d.startsHeld = [why]
+  })
+  assert.deepEqual(healthOf(s), ['warn', `no worker starts: ${why}`])
+  const lead = 'cambium is starting no workers: '
+  const banner = bannersOf(s, T0).find((b) => b.lead === lead)
+  assert.equal(banner?.tone, 'warn')
+  assert.ok(String(banner?.parts[0]).startsWith(why))
+  s.heartbeat.data.startsHeld = []
+  assert.equal(
+    bannersOf(s, T0).some((b) => b.lead === lead),
+    false,
+  )
+})
+
 test('headerOf: mode, host, the last and next tick, and who read the queues', () => {
   const m = headerOf(viewState(), T0)
   assert.deepEqual(m.cambium, {

@@ -21,6 +21,7 @@ import { PREPARE_FAILED_LINE } from '../prepare.mjs'
 import { traceWorker } from '../tracing.mjs'
 import { recordCost } from '../cost.mjs'
 import { baseRed, isRepair } from '../base-health.mjs'
+import { HOST_FAILED, hostFailure, workerHostFailure } from '../host.mjs'
 import { stopOverdue } from '../workers.mjs'
 
 /**
@@ -214,13 +215,15 @@ const startWorker = declare(
         })
       } catch (err) {
         // The claim already put the marker at worker-running; the failure is this node's.
+        const reason = `could not start the worker: ${/** @type {Error} */ (err)?.message ?? err}`
         return {
           to: 'requeue',
-          reason: `could not start the worker: ${/** @type {Error} */ (err)?.message ?? err}`,
-          outcome: 'spawn-failed',
+          reason,
+          outcome: hostFailure(reason) ? HOST_FAILED : 'spawn-failed',
           at: 'start-worker',
         }
       }
+      ctx.tick.started++
       store.addWorker({
         repo: slug,
         issue: issue.number,
@@ -308,12 +311,13 @@ const workerRunning = declare(
           },
         }
       const tail = spawner.tail(w.stderr, 15)
+      const hostError = workerHostFailure(spawner, w)
       return {
         ready: true,
         output: {
           exit: 'failed',
-          reason: `${'reason' in verdict ? verdict.reason : 'worker failed'}${tail ? `\n--- stderr (last lines, ${w.stderr})\n${tail}` : ''}`,
-          outcome: w.killedReason ? 'killed' : prepFailed ? 'spawn-failed' : 'failed',
+          reason: `${'reason' in verdict ? verdict.reason : 'worker failed'}${hostError ? ` (${hostError})` : ''}${tail ? `\n--- stderr (last lines, ${w.stderr})\n${tail}` : ''}`,
+          outcome: hostError ? HOST_FAILED : w.killedReason ? 'killed' : prepFailed ? 'spawn-failed' : 'failed',
           pr: pr?.number,
           log: w.stdout,
         },
@@ -387,10 +391,10 @@ const requeue = declare(
     ]),
     /**
      * Back to `q:task` with attempt + 1, or to the Human Queue once the attempts are spent or the worker handed
-     * the issue off. While the issue has an open blocker (blockers.mjs, read now: the worker may have linked it), or
-     * the base is red (base-health.mjs), a failure is not the work's own: it requeues at the same attempt, never to
-     * the Human Queue, and Schedule holds it until the blockers close or the base is green. The repair issue itself
-     * is charged for a red base as usual.
+     * the issue off. While the issue has an open blocker (blockers.mjs, read now: the worker may have linked it), when
+     * the host ran out of disk or memory (host.mjs), or while the base is red (base-health.mjs), a failure is not the
+     * work's own: it requeues at the same attempt, never to the Human Queue, and Schedule holds it until the blockers
+     * close, the host has room or the base is green. The repair issue itself is charged for a red base as usual.
      * @param {z.infer<typeof Failure>} what @param {TaskCtx} ctx
      */
     run: async (what, ctx) => {
@@ -400,17 +404,20 @@ const requeue = declare(
       const blockers = await freshOpenBlockers(ctx, ctx.subject.slug, issue)
       const blocked = blockers.length > 0
       if (what.handOff && !blocked) return { ...what, to: 'human' }
-      const free = blocked || (baseRed(ctx.subject.snap) && !isRepair(issue))
+      const hostFailed = what.outcome === HOST_FAILED
+      const free = blocked || hostFailed || (baseRed(ctx.subject.snap) && !isRepair(issue))
       if (m.attempt >= max && !free)
         return { ...what, to: 'human', reason: `${max} attempts spent. Last: ${what.reason}` }
       const { pr, log, failedSha } = what
       const base = ctx.subject.snap?.base
-      const outcome = blocked ? 'blocked' : free ? 'base-red' : what.outcome
+      const outcome = blocked ? 'blocked' : free && !hostFailed ? 'base-red' : what.outcome
       const reason = blocked
         ? `blocked by ${issueRefs(blockers)}; not charged. ${what.reason}`
-        : free
-          ? `${base?.branch} is red at ${(base?.red?.sha ?? '').slice(0, 7)}; not charged. ${what.reason}`
-          : what.reason
+        : hostFailed
+          ? `the host was out of disk or memory; not charged. ${what.reason}`
+          : free
+            ? `${base?.branch} is red at ${(base?.red?.sha ?? '').slice(0, 7)}; not charged. ${what.reason}`
+            : what.reason
       const next = free ? m.attempt : m.attempt + 1
       await land(ctx, 'start-worker', {
         ...withHistory(m, { ...nodeAt(what), at: iso(ctx.tick.now), attempt: m.attempt, outcome, reason, pr, log }),
@@ -432,7 +439,7 @@ const requeue = declare(
     queue: Q.task,
     running: false,
     about:
-      'Back to q:task with attempt + 1, or to a human once the attempts are spent. Not charged while the issue is blocked or the base is red.',
+      'Back to q:task with attempt + 1, or to a human once the attempts are spent. Not charged while the issue is blocked or the base is red, or when the host ran out of disk or memory.',
   },
 )
 

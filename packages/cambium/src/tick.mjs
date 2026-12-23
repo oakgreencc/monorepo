@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * One tick: Read → Reconcile → Watch → Sweep → Adopt → Schedule → Decide → Release → Workflows → Stalls → Upkeep →
+ * One tick: Read → Reconcile → Watch → Sweep → Adopt → Host → Schedule → Decide → Release → Workflows → Stalls → Upkeep →
  * GC → Briefs, then the queue view, the snapshots file and the heartbeat. Every collaborator is injected
  * (tick-ctx.mjs `Deps`); the daemon is a loop around this function. Each step is bounded by `stepTimeoutSeconds`;
  * a step that throws or times out is recorded and the tick moves on. Nothing here waits on a worker.
@@ -16,6 +16,7 @@ import { driveDecisions } from './decide-driver.mjs'
 import { releaseGraphs } from './graphs/release.mjs'
 import { watchWorkflows } from './watch.mjs'
 import { watchStalls } from './merge-stall.mjs'
+import { hostStep } from './host.mjs'
 import { gcStep } from './gc.mjs'
 import { briefsStep } from './briefs.mjs'
 import { heartbeatState, writeQueueView, writeSnapshotsFile } from './heartbeat.mjs'
@@ -27,7 +28,7 @@ import { heartbeatState, writeQueueView, writeSnapshotsFile } from './heartbeat.
  */
 
 /**
- * The steps this tick runs, in order. Paused: Read (and Briefs) only. Draining: everything but Schedule.
+ * The steps this tick runs, in order. Paused: Read, Host (and Briefs) only. Draining: everything but Schedule.
  * @param {Deps} deps @param {Ctx} ctx @returns {[string, StepFn][]}
  */
 export function steps(deps, ctx) {
@@ -39,6 +40,8 @@ export function steps(deps, ctx) {
     ['watch', !paused && GRAPH_STEPS.watch],
     ['sweep', !paused && GRAPH_STEPS.sweep],
     ['adopt', !paused && adopt],
+    // Right before the first step that starts workers, so the readings are fresh. Paused too: the heartbeat shows them.
+    ['host', Boolean(deps.host) && hostStep],
     ['schedule', ctx.mode === 'running' && GRAPH_STEPS.schedule],
     ['decide', !paused && driveDecisions],
     ['release', !paused && releaseGraphs],

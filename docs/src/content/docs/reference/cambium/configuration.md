@@ -43,6 +43,13 @@ The defaults below are the section's contents.
   "reaper": { "everyMinutes": 60, "staleMinutes": 30, "orphanDays": 3 },
   "stall": { "everyMinutes": 15, "starvedHours": 6, "graceMinutes": 60, "overdueMinutes": 60 },
   "intake": { "adopt": true, "ignoreLabels": [] },
+  "starts": {
+    "perTick": 2,
+    "minFreeDiskGb": 10,
+    "minFreeMemoryPercent": 10,
+    "maxSwapPercent": 50,
+    "maxLoadPerCpu": 2
+  },
   "rescue": {
     "everyMinutes": 60,
     "staleHours": 12,
@@ -98,6 +105,24 @@ A file that does not load, or has no project for cambium, keeps the running conf
 | --------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
 | `intake.adopt`        | `true`  | An open issue in no queue gains `q:intake`, so it is triaged without anyone adding the label. Skipped: issues cambium has handled (they have a state comment), issues an agent PR names, and issues labelled `watch`, `red-base`, `rescue` or `stall`. Those are opened with their own queue (a `watch` issue in `q:task` or `q:human`, per [`watch`](#watched-workflows)). |
 | `intake.ignoreLabels` | `[]`    | Issues with any of these labels are never adopted, such as tracking or parent issues.                     |
+
+## `starts`
+
+cambium reads the host once per tick. While any limit is crossed, no worker of any phase starts. Running workers carry on, and starts resume on the first tick with room.
+
+| Key                           | Default | Meaning                                                                                                   |
+| ----------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| `starts.perTick`              | `2`     | Most workers started in one tick, all phases together. The rest start on later ticks. A whole number, at least 1. |
+| `starts.minFreeDiskGb`        | `10`    | Least free disk, in GB, on the fullest volume holding `paths.home` or a project's `path`. Below it, a due self-update waits too. |
+| `starts.minFreeMemoryPercent` | `10`    | Least free memory, as a percentage of RAM. Below 100.                                                     |
+| `starts.maxSwapPercent`       | `50`    | Most swap in use, as a percentage of RAM.                                                                 |
+| `starts.maxLoadPerCpu`        | `2`     | Highest 1-minute load average, divided by the number of CPUs.                                             |
+
+- `0` turns a limit off. It is not allowed for `starts.perTick`.
+- `cambium status`, the [heartbeat](/reference/cambium/heartbeat/#starts) and canopy show the limit crossed, the measured value and the threshold.
+- A reading that cannot be taken is logged and holds nothing. Memory and swap are read on macOS and Linux only.
+- `cambium run` in the foreground and `cambium update` by hand are not held.
+- A worker that fails because the host ran out of disk or memory is [not charged an attempt](/reference/cambium/labels-and-state/#requeue).
 
 ## Projects
 
@@ -235,7 +260,7 @@ Hosted decisions: cambium walks a person through a `q:human` issue labelled `ask
 | `rescue.maxRescues`      | `2`       | Rescues per item per week before it goes straight to `q:human` + `why:rescue`.  |
 | `rescue.causeRepo`       | `null`    | Repository for root-cause tickets, and where triage's `upstream` verdict files tooling bugs; `null` files root causes in the item's own repo and turns `upstream` off. |
 | `update.auto`            | `false`   | Self-update between ticks.                                                      |
-| `update.checkMinutes`    | `360`     | Check interval; minimum 5.                                                      |
+| `update.checkMinutes`    | `360`     | Check interval; minimum 5. A due check waits while free disk is below [`starts.minFreeDiskGb`](#starts). |
 
 `retriage` is removed: the stall fallback replaced the daily re-triage. A `retriage` key in an old file is ignored.
 

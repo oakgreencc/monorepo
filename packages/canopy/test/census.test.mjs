@@ -102,6 +102,17 @@ test('census verdict: down, warn, working, waiting, idle', () => {
   )
 })
 
+test('census verdict: held while the host has no room for another worker', () => {
+  const why = 'free disk 0.12 GB is below the limit of 10 GB (starts.minFreeDiskGb)'
+  const v = census(
+    calm((s) => (s.heartbeat.data.startsHeld = [why])),
+    T0,
+  ).verdict
+  assert.equal(v.tone, 'warn')
+  assert.match(v.text, /^Held/)
+  assert.ok(v.detail.includes(why))
+})
+
 test('census tracing: on while a cambium span landed in the last 24 hours', () => {
   const s = calm((x) => (x.traces.lastCambiumAt = T0 - 3_600_000))
   assert.deepEqual(census(s, T0).tracing, { on: true, lastSpanAt: iso(T0 - 3_600_000) })

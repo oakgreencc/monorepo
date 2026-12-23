@@ -20,6 +20,7 @@ import { readTriage, TriageResult, triageComment, triagePrompt, WakeOn } from '.
 import { humanReplies, quoted, replyContextOf } from '../human-reply.mjs'
 import { traceWorker } from '../tracing.mjs'
 import { fingerprintOf } from '../triage-inputs.mjs'
+import { HOST_FAILED, hostFailure, workerHostFailure } from '../host.mjs'
 import { recordCost } from '../cost.mjs'
 import { stopOverdue } from '../workers.mjs'
 import { task } from './task.mjs'
@@ -219,10 +220,11 @@ const startTriage = declare(
         return {
           to: 'retry',
           reason: `could not start triage: ${errText(err)}`,
-          outcome: 'spawn-failed',
+          outcome: hostFailure(errText(err)) ? HOST_FAILED : 'spawn-failed',
           // The claim already put the marker at triaging; the failure is this node's.
         }
       }
+      ctx.tick.started++
       store.addWorker({
         repo: slug,
         issue: issue.number,
@@ -292,13 +294,14 @@ const triaging = declare(
       const read = w.killedReason ? { ok: false, error: w.killedReason } : readTriage(spawner.readLog(w.stdout), number)
       if (read.ok && 'result' in read)
         return { ready: true, output: { exit: 'triaged', result: read.result, log: w.stdout } }
+      const hostError = workerHostFailure(spawner, w)
       const tail = 'error' in read && !read.error.startsWith('invalid') ? spawner.tail(w.stderr, 15) : ''
       return {
         ready: true,
         output: {
           exit: 'invalid',
-          reason: `${'error' in read ? read.error : 'no verdict'}${tail ? `\n--- stderr (last lines, ${w.stderr})\n${tail}` : ''}`,
-          outcome: w.killedReason ? 'killed' : 'invalid',
+          reason: `${'error' in read ? read.error : 'no verdict'}${hostError ? ` (${hostError})` : ''}${tail ? `\n--- stderr (last lines, ${w.stderr})\n${tail}` : ''}`,
+          outcome: hostError ? HOST_FAILED : w.killedReason ? 'killed' : 'invalid',
           log: w.stdout,
         },
       }
@@ -320,32 +323,40 @@ const retryTriage = declare(
       z.object({ to: z.literal('start'), attempt: z.number().int() }),
       z.object({ to: z.literal('human'), ...failure }),
     ]),
-    /** Back to `q:intake` with attempt + 1, or to a human once the attempts are spent. @param {z.infer<typeof Failure>} what @param {DispatchCtx} ctx */
+    /**
+     * Back to `q:intake` with attempt + 1, or to a human once the attempts are spent. A run the host failed (out of
+     * disk or memory, host.mjs) goes back at the same attempt, never to a human.
+     * @param {z.infer<typeof Failure>} what @param {DispatchCtx} ctx
+     */
     run: async (what, ctx) => {
       const issue = issueOf(ctx)
       const m = intakeMarker(issue)
       const max = ctx.config.phases.dispatch.maxAttempts
-      if (m.attempt >= max)
+      const free = what.outcome === HOST_FAILED
+      if (m.attempt >= max && !free)
         return { ...what, to: 'human', reason: `${max} triage attempts spent. Last: ${what.reason}` }
+      const next = free ? m.attempt : m.attempt + 1
+      const reason = free ? `the host was out of disk or memory; not charged. ${what.reason}` : what.reason
       await land(ctx, 'start-triage', {
-        ...withHistory(m, { at: iso(ctx.tick.now), attempt: m.attempt, ...what }),
-        attempt: m.attempt + 1,
-        lastFailure: what.reason,
+        ...withHistory(m, { at: iso(ctx.tick.now), attempt: m.attempt, ...what, reason }),
+        attempt: next,
+        lastFailure: reason,
         host: null,
         start: null,
         input: null,
       })
-      ctx.log('info', `triage retried (attempt ${m.attempt + 1}/${max}): ${what.reason.split('\n')[0]}`, {
+      ctx.log('info', `triage retried (attempt ${next}/${max}): ${reason.split('\n')[0]}`, {
         repo: ctx.subject.slug,
         issue: issue.number,
       })
-      return { to: 'start', attempt: m.attempt + 1 }
+      return { to: 'start', attempt: next }
     },
   }),
   {
     queue: Q.intake,
     running: false,
-    about: 'Back to q:intake with attempt + 1, or to a human once the attempts are spent.',
+    about:
+      'Back to q:intake with attempt + 1, or to a human once the attempts are spent. Not charged when the host ran out of disk or memory.',
   },
 )
 

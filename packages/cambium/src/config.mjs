@@ -85,6 +85,7 @@ import { cambiumLayout } from './layout.mjs'
  *   reaper: { everyMinutes: number, staleMinutes: number, orphanDays: number },
  *   stall: import('./stall.mjs').StallConfig,
  *   intake: { adopt: boolean, ignoreLabels: string[] },
+ *   starts: import('./host.mjs').StartLimits,
  *   rescue: RescueConfig,
  *   paths: { home: string, db: string, heartbeat: string, queues: string, snapshots: string, logs: string },
  *   logs: { keepPerIssue: number, daemonMaxBytes: number },
@@ -161,6 +162,7 @@ export function defaults(home) {
     reaper: { everyMinutes: 60, staleMinutes: 30, orphanDays: 3 },
     stall: { everyMinutes: 15, starvedHours: 6, graceMinutes: 60, overdueMinutes: 60 },
     intake: { adopt: true, ignoreLabels: [] },
+    starts: { perTick: 2, minFreeDiskGb: 10, minFreeMemoryPercent: 10, maxSwapPercent: 50, maxLoadPerCpu: 2 },
     rescue: { everyMinutes: 60, staleHours: 12, graceMinutes: 30, cooldownHours: 24, maxRescues: 2, causeRepo: null },
     paths,
     logs: { keepPerIssue: 20, daemonMaxBytes: 10 * 1024 * 1024 },
@@ -320,6 +322,17 @@ export function resolveConfig(raw = {}) {
   if (typeof config.intake.adopt !== 'boolean') throw new Error(`config: intake.adopt must be true or false`)
   if (!Array.isArray(config.intake.ignoreLabels) || config.intake.ignoreLabels.some((l) => typeof l !== 'string'))
     throw new Error(`config: intake.ignoreLabels must be a list of label names`)
+  if (!(Number.isInteger(config.starts.perTick) && config.starts.perTick >= 1))
+    throw new Error(
+      `config: starts.perTick must be a whole number, at least 1, got ${JSON.stringify(config.starts.perTick)}`,
+    )
+  for (const k of /** @type {const} */ (['minFreeDiskGb', 'minFreeMemoryPercent', 'maxSwapPercent', 'maxLoadPerCpu']))
+    if (!(typeof config.starts[k] === 'number' && config.starts[k] >= 0))
+      throw new Error(`config: starts.${k} must be a number, at least 0, got ${JSON.stringify(config.starts[k])}`)
+  if (config.starts.minFreeMemoryPercent >= 100)
+    throw new Error(
+      `config: starts.minFreeMemoryPercent must be below 100, got ${config.starts.minFreeMemoryPercent}: nothing would ever start`,
+    )
   config.decide = decideConfig('decide', config.decide)
   if (!MERGE_POLICIES.includes(config.merge))
     throw new Error(`config: merge must be "none" or "green", got ${JSON.stringify(config.merge)}`)

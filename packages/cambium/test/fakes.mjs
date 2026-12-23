@@ -699,10 +699,13 @@ export function harness({ issues, prs, config: raw = {}, store } = {}) {
   const events = []
   /** @type {import('../src/heartbeat.mjs').HeartbeatState[]} */
   const beats = []
+  /** This host's readings, all within the default limits; a test changes them in place. @type {import('../src/host.mjs').HostReading} */
+  const host = { freeDiskGb: 100, freeMemoryPercent: 80, swapPercent: 0, loadPerCpu: 0.5, errors: [] }
   /** @type {import('../src/tick-ctx.mjs').Deps} */
   const deps = {
     config,
     clock,
+    host: async () => structuredClone(host),
     github: gh.github,
     store: store ?? openStore(':memory:'),
     spawner,
@@ -713,7 +716,7 @@ export function harness({ issues, prs, config: raw = {}, store } = {}) {
       beats.push(structuredClone(s))
     },
   }
-  return { deps, gh, clock, procs, spawner, events, beats, config }
+  return { deps, gh, clock, procs, spawner, events, beats, config, host }
 }
 
 /** Task and PR graph nodes by the coarse stage a scenario asserts on. @type {Record<string, string>} */

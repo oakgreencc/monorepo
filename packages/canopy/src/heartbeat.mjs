@@ -78,6 +78,10 @@ function normalize(/** @type {any} */ hb) {
     })),
     counts: obj(hb.counts),
     caps: obj(hb.caps),
+    // Why no worker starts: the host limits cambium says are crossed. None, too, before cambium checked its host.
+    startsHeld: arr(hb.starts?.held)
+      .map((h) => str(h?.message))
+      .filter((m) => m !== null),
     repos: arr(hb.repos).map((r) => ({
       slug: r?.slug ?? null,
       ok: Boolean(r?.ok),

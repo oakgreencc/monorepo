@@ -40,6 +40,7 @@ import { costDays, costOf, dayOf, overBudget } from './cost.mjs'
  *   steps: StepResult[],
  *   counts: Counts & { workers: number },
  *   caps: { task: number, dispatch: number },
+ *   starts: { perTick: number, held: import('./host.mjs').Hold[], host: import('./host.mjs').HostReading | null },
  *   repos: {
  *     slug: string, ok: boolean, error: string | null, read: ReadKind | null, counts: Counts | null,
  *     base: import('./base-health.mjs').BaseHealth | null,
@@ -59,6 +60,8 @@ import { costDays, costOf, dayOf, overBudget } from './cost.mjs'
  *   graphs: import('./graph/describe.mjs').GraphDescription[],
  *   costFlagUsd: number,
  * }} HeartbeatState
+ *   `starts.held`: the host limits (host.mjs) that keep every new worker from starting; empty: none. `starts.host`: the
+ *   readings behind them, null when not read this tick.
  * @typedef {{
  *   number: number, title: string, url: string, labels: string[], cost: import('./cost.mjs').Cost, flagged: boolean,
  * }} IssueCost
@@ -199,6 +202,7 @@ export function heartbeatState(deps, ctx) {
     steps: [...ctx.steps],
     counts: { ...total, workers: workers.length },
     caps: { task: config.phases.task.cap, dispatch: config.phases.dispatch.cap },
+    starts: { perTick: config.starts.perTick, held: ctx.host?.held ?? [], host: ctx.host?.reading ?? null },
     repos,
     workers,
     events: deps.events?.() ?? [],
