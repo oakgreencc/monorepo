@@ -4,6 +4,10 @@
  *
  *   graft pr merge <n> [--method merge|squash|rebase] [--auto] [--repo o/r]
  *   graft pr update <n> [--repo o/r]
+ *   graft pr ready|draft <n>            mark it ready for review, or a draft (a draft never merges)
+ *   graft pr approval <n>               whether a person must approve it, and has, as JSON
+ *   graft pr approve <n> --as <login> --head <sha>   record that person's approval of that commit
+ *   graft pr disarm <n>                 turn auto-merge off
  *
  * `merge` applies src/pr-policy.mjs before it asks GitHub to merge; the raw
  * API forms are refused by `graft hook guard-pr-writes` so this is the one way
@@ -12,6 +16,11 @@
  * approval exists is refused like the merge. (Its green therefore ages until
  * the merge lands; the base's own post-merge CI is the backstop.) A PR that is
  * already mergeable, which GitHub will not arm, is merged on the spot.
+ *
+ * A PR held for a person's approval (`needs:approval`, src/human-approval.mjs)
+ * is never armed: auto-merge would land whatever is pushed after the approval.
+ * `--auto` merges it now, pinned to the approved head, when GitHub calls it
+ * clean, and says so when it does not.
  *
  * `update` brings a PR up to date with its base (`update-branch`). It lands
  * nothing on the base, so it carries no policy — and it is the first step of
@@ -29,15 +38,20 @@ import { codeOwnerApproval, stalePolicy, strict } from '../code-owner-approval.m
 import { mergeableBases } from '../config.mjs'
 import { flag, has, positionals } from '../context.mjs'
 import { allows, grantAdvice } from '../maintainer.mjs'
+import { APPROVAL_LABEL, approvalState, canApprove, covers, renderApproval } from '../human-approval.mjs'
+import { commentOnIssue } from '../github/issues.mjs'
 import { baseHealth, mergeVerdict, rescueFacts } from '../pr-policy.mjs'
 import { keyDiffers, policyFrom, snapshot } from '../protected.mjs'
 import { PublishError } from '../errors.mjs'
 import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
+import { SUBVERBS } from './verbs.mjs'
 import { finishAfterMerge } from './worktree.mjs'
 
 const USAGE = `usage: graft pr merge <n> [--method merge|squash|rebase] [--auto] [--repo <owner/repo>]
-       graft pr update <n> [--repo <owner/repo>]`
+       graft pr update|ready|draft|approval|disarm <n> [--repo <owner/repo>]
+       graft pr approve <n> --as <login> --head <sha> [--repo <owner/repo>]`
 
+const SUBS = SUBVERBS.pr
 const METHODS = ['merge', 'squash', 'rebase']
 
 /**
@@ -82,14 +96,67 @@ export async function approvalOnBase({ client, owner, repo, base, number, head, 
   return codeOwnerApproval({ paths, codeowners, head, reviews, policy })
 }
 
+/** The GraphQL mutations behind `ready`, `draft` and `disarm`, and what each prints. */
+const SWITCHES = /** @type {Record<string, { field: string, done: string }>} */ ({
+  ready: { field: 'markPullRequestReadyForReview', done: 'is ready for review' },
+  draft: { field: 'convertPullRequestToDraft', done: 'is a draft: nothing merges it until `graft pr ready`' },
+  disarm: { field: 'disablePullRequestAutoMerge', done: 'has auto-merge off' },
+})
+
+/**
+ * Record `--as`'s approval of `--head` on the issues that hold the PR. Refused when it would not count, so the
+ * person hears it now: no write access, or a head that has new work since the one they saw.
+ *
+ * @param {{ client: import('../github/app.mjs').Client, owner: string, repo: string, pr: any, argv: string[] }} input
+ */
+async function approve({ client, owner, repo, pr, argv }) {
+  // cambium's workers carry this; a person's shell, canopy and the daemon do not.
+  if (process.env.CAMBIUM_PHASE)
+    throw new PublishError("refusing: a cambium worker cannot approve a PR. Approving is a person's to do.")
+  const by = flag(argv, '--as')
+  const head = flag(argv, '--head')
+  if (!by || !head || !/^[0-9a-f]{40}$/.test(head)) throw new PublishError(USAGE)
+  const at = { client, owner, repo }
+  const name = `${owner}/${repo}#${pr.number}`
+  const { issues } = await approvalState({ ...at, pr })
+  if (!issues.length)
+    throw new PublishError(
+      `${name} closes no open issue held by \`${APPROVAL_LABEL}\`: there is no approval to record.`,
+    )
+  if (!(await canApprove({ ...at, login: by })))
+    throw new PublishError(
+      `@${by} is not a person with write access to ${owner}/${repo}: their approval does not count.`,
+    )
+  if (!(await covers({ ...at, base: pr.base.ref, approved: head, head: pr.head.sha })))
+    throw new PublishError(
+      `${name} has changed since ${head.slice(0, 7)}: its head is ${pr.head.sha.slice(0, 7)}. Look at that, then approve it.`,
+    )
+  const body = renderApproval({ pr: pr.number, head, by })
+  for (const number of issues) await commentOnIssue({ ...at, number, body })
+  console.log(`recorded @${by}'s approval of ${name} at ${head.slice(0, 7)}`)
+}
+
+/**
+ * GitHub's word on whether the PR can merge now. It is computed on demand, so `unknown` is asked again twice.
+ * @param {import('../github/app.mjs').Client} client @param {string} path @param {any} pr
+ */
+async function mergeableState(client, path, pr) {
+  let state = pr.mergeable_state
+  for (let i = 0; state === 'unknown' && i < 2; i++) {
+    await new Promise((done) => setTimeout(done, 2_000))
+    state = (await client.api(path)).mergeable_state
+  }
+  return state
+}
+
 /**
  * @param {string[]} argv
  * @param {{ client?: import('../github/app.mjs').Client }} [deps]
  */
 export async function run(argv, { client: given } = {}) {
-  const [sub, numberArg] = positionals(argv, [...COMMON_VALUE_FLAGS, '--method'])
+  const [sub, numberArg] = positionals(argv, [...COMMON_VALUE_FLAGS, '--method', '--as', '--head'])
   const number = Number(numberArg)
-  if (!['merge', 'update'].includes(sub) || !Number.isInteger(number) || number <= 0) throw new PublishError(USAGE)
+  if (!SUBS.includes(sub) || !Number.isInteger(number) || number <= 0) throw new PublishError(USAGE)
   const ctx = contextFrom(argv, { needRoot: false, client: given })
   const { owner, repo, full } = ctx.repo()
   const client = await ctx.client()
@@ -106,6 +173,18 @@ export async function run(argv, { client: given } = {}) {
     return
   }
 
+  if (Object.hasOwn(SWITCHES, sub)) {
+    const { field, done } = SWITCHES[sub]
+    await client.graphql(`mutation($id:ID!){${field}(input:{pullRequestId:$id}){clientMutationId}}`, { id: pr.node_id })
+    console.log(`${full}#${number} ${done}`)
+    return
+  }
+  if (sub === 'approval') {
+    console.log(JSON.stringify(await approvalState({ client, owner, repo, pr }), null, 2))
+    return
+  }
+  if (sub === 'approve') return approve({ client, owner, repo, pr, argv })
+
   const method = flag(argv, '--method') ?? 'merge'
   if (!METHODS.includes(method)) throw new PublishError(`--method must be one of ${METHODS.join(', ')}`)
 
@@ -118,7 +197,7 @@ export async function run(argv, { client: given } = {}) {
   const granted = allows(grant, 'merge')
 
   const out = await mergeVerdict({
-    pr: { number, base, headSha: pr.head.sha },
+    pr: { number, base, headSha: pr.head.sha, draft: pr.draft },
     // The base's own `baseBranch`, else GitHub's default — never the worktree's.
     allowedBases: mergeableBases(baseConfig, baseConfig.baseBranch ?? (await ctx.defaultBranch())),
     policy,
@@ -126,6 +205,7 @@ export async function run(argv, { client: given } = {}) {
     requiredCheck: check,
     granted,
     lookups: {
+      held: () => approvalState({ client, owner, repo, pr }),
       files: async () =>
         (await client.paginate(`/repos/${owner}/${repo}/pulls/${number}/files?per_page=100`)).map((f) => f.filename),
       keyChanged: async (path, key) =>
@@ -154,7 +234,7 @@ export async function run(argv, { client: given } = {}) {
     const liftable = out.refusals.every((r) => r.liftable)
     throw new PublishError(
       `refusing to merge ${full}#${number}:\n\n${out.refusals.map((r) => r.text).join('\n\n')}\n\n` +
-        (liftable ? grantAdvice(grant, 'merge') : 'No grant lifts this; a human merges it.'),
+        (liftable ? grantAdvice(grant, 'merge') : 'No grant lifts this.'),
     )
   }
   for (const r of out.lifted)
@@ -163,7 +243,14 @@ export async function run(argv, { client: given } = {}) {
     )
   for (const n of out.notes) console.log(n)
 
-  if (has(argv, '--auto')) {
+  if (has(argv, '--auto') && out.held) {
+    const state = await mergeableState(client, `/repos/${owner}/${repo}/pulls/${number}`, pr)
+    if (!['clean', 'has_hooks'].includes(state))
+      throw new PublishError(
+        `${full}#${number} is approved, but GitHub does not call it ready to merge (${state}). Auto-merge is not armed on a PR held ` +
+          'for approval, since it would land commits nobody saw: run this again once its checks are green.',
+      )
+  } else if (has(argv, '--auto')) {
     try {
       await client.graphql(
         'mutation($id:ID!,$m:PullRequestMergeMethod!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$m}){clientMutationId}}',
@@ -180,10 +267,22 @@ export async function run(argv, { client: given } = {}) {
     }
   }
   // `sha` pins the head the policy judged: a push in between is refused (409).
-  const merged = await client.json(`/repos/${owner}/${repo}/pulls/${number}/merge`, 'PUT', {
-    merge_method: method,
-    sha: pr.head.sha,
-  })
+  let merged
+  try {
+    merged = await client.json(`/repos/${owner}/${repo}/pulls/${number}/merge`, 'PUT', {
+      merge_method: method,
+      sha: pr.head.sha,
+    })
+  } catch (err) {
+    // A base with a merge queue takes no direct merge. The queue pins the head too: a push takes the PR out of it.
+    if (!out.held || !/merge queue/i.test(String(/** @type {Error} */ (err)?.message))) throw err
+    await client.graphql(
+      'mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){clientMutationId}}',
+      { id: pr.node_id, head: pr.head.sha },
+    )
+    console.log(`queued ${full}#${number} for merge into ${base} at ${pr.head.sha.slice(0, 7)}`)
+    return
+  }
   console.log(`merged ${full}#${number} into ${base}: ${merged.sha?.slice(0, 7) ?? '?'} (${method})`)
   await finishAfterMerge({
     git: ctx.git,

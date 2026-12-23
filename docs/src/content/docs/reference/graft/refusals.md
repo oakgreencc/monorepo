@@ -29,12 +29,15 @@ A retry after a lost response finds the content already on the branch: `nothing 
 
 ## `graft pr merge` refusals
 
-The policy is read from the base branch only, never from the worktree. A `merge` grant lifts these locally; GitHub's rulesets still apply.
+The policy is read from the base branch only, never from the worktree. A `merge` grant lifts these locally, except the approval and draft rules; GitHub's rulesets still apply.
 
 | Refusal | Meaning | Cleared by |
 | --- | --- | --- |
 | base not in `mergeableBases` | Agents may not merge into this base. "has no graft policy yet": the base has no `.graft.json`, so only the default branch is mergeable. | A human merge, or a protected change to `mergeableBases`. |
 | touches protected paths | No code-owner approval GitHub would count. The refusal's "No code-owner approval clears it: …" names what is missing. | An individual `@login` owner of every protected path approving on GitHub. Team-owned and `protected.extra` paths are never cleared this way. |
+| a person must approve | An open issue the PR closes is labelled `needs:approval`, and no person with write access has approved this head. | A GitHub review, canopy's **Approve**, or `cambium answer`. No grant lifts it. |
+| cannot read whether it needs a person's approval | GitHub did not answer, so the merge is refused. | Running it again. |
+| is a draft | A draft is never merged. | `graft pr ready <n>`, or **Ready for review** on GitHub. |
 | base is red | `requiredCheck` is failing on the base. | A PR that contains the broken head and passes: `graft pr update`, wait for green, merge. |
 | the policy on the base does not parse | The base's `.graft.json` is broken. | A protected fix to `.graft.json`. |
 

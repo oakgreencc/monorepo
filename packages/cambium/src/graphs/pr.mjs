@@ -6,6 +6,10 @@
  *
  * - merge: green and clean. Behind its base → update the branch (the new head's CI is the next tick's question);
  *   otherwise `graft pr merge --auto`. A refusal a human must clear → `q:human` + `why:approve`.
+ * - approval: the issue is labelled `needs:approval` and no person approved this head (graft says: `GitHub.approval`)
+ *   → `q:human` + `why:approve` + `ask:approve` instead of a merge. The issue waits there with a `hold` on its marker
+ *   (approval.mjs): approved, or the label taken off by a person, it merges; a comment saying what to change is a
+ *   rework. A green draft waits the same way, labelled or not: a draft never merges.
  * - rework: red CI, a conflict, or changes requested → back to the task graph through `q:task`, with the PR's
  *   state as the reason (a fresh attempt budget, at most `phases.task.maxReworks` reworks). Red CI while the base
  *   is red (base-health.mjs) holds instead, except on the repair issue. So does any rework while the issue has an open
@@ -21,16 +25,19 @@
  * A merged PR (its issue still open) goes to `close-out`: the issue is closed and the branch deleted. The PR graph's state is the issue's
  * marker (graph `pr`), like the task graph's.
  *
- * An issue already in `q:human` is the human's: the PR graph only takes it back to merge a PR that is green and
- * clean (a worker's PR that landed after its issue was handed over), never to rework or close it.
+ * An issue already in `q:human` for anything but such a hold is the human's: the PR graph only takes it back to merge a
+ * PR that is green and clean (a worker's PR that landed after its issue was handed over), never to rework or close it.
  */
 import { freshOpenBlockers, lastUnblockedAt, openBlockers, unblockedSince } from '../blockers.mjs'
-import { projectOf } from '../config.mjs'
+import { projectOf, settingsOf } from '../config.mjs'
 import { z } from 'zod'
 import { defineGraph, defineNode, END } from '../graph/index.mjs'
-import { failureSummary, iso, markerOf, MIN, setMarker } from '../issue-state.mjs'
-import { Q, WHY } from '../labels.mjs'
+import { failureSummary, iso, key, markerOf, MIN, setMarker } from '../issue-state.mjs'
+import { NEEDS_APPROVAL, Q, WHY } from '../labels.mjs'
+import { changesAsked, holdAsk, holdOf } from '../approval.mjs'
+import { withAskLabels } from '../ask.mjs'
 import { withHistory } from '../marker.mjs'
+import { quoted } from '../human-reply.mjs'
 import { baseRed, isRepair } from '../base-health.mjs'
 import { blockedMinutes, readRules, stallReason } from '../merge-stall.mjs'
 import { serverError } from '../read.mjs'
@@ -51,7 +58,12 @@ const NEEDS_HUMAN =
 
 const Empty = z.object({})
 const PrRef = z.object({ pr: z.number().int(), branch: z.string() })
-const Human = z.object({ ...failure, why: z.string() })
+/** What a person is asked before the PR merges (approval.mjs `Hold`). */
+const HoldS = z.object({ kind: z.enum(['approval', 'draft']), pr: z.number().int(), sha: z.string().nullable() })
+const Human = z.object({ ...failure, why: z.string(), hold: HoldS.optional() })
+
+/** graft's words for a merge that waits for a person's approval (graft/src/human-approval.mjs `approvalRefusal`). */
+const NEEDS_APPROVAL_REFUSAL = /a person must approve/i
 
 /** The PR this turn is about. @param {TaskCtx} ctx */
 function prOf(ctx) {
@@ -74,6 +86,39 @@ function supersededBy(ctx, pr) {
   return newer.at(-1) ?? null
 }
 
+/**
+ * Into `q:human` to wait for a person's approval of this head, or for a draft to be finished.
+ * @param {'approval' | 'draft'} kind @param {PullRequest} pr @param {string} why
+ */
+const askPerson = (kind, pr, why) => ({
+  to: /** @type {const} */ ('human'),
+  outcome: kind === 'draft' ? 'draft' : 'needs-approval',
+  reason: why,
+  pr: pr.number,
+  why: WHY.approve,
+  hold: { kind, pr: pr.number, sha: pr.headSha },
+})
+
+/**
+ * Whether a person must approve the PR, and has, as graft reads it from GitHub; null when the person was asked about
+ * this head and neither the issue nor the PR has changed since graft last said no.
+ * @param {TaskCtx} ctx @param {PullRequest} pr @param {boolean} asked
+ */
+async function approvalOf(ctx, pr, asked) {
+  const { slug, number } = ctx.subject
+  const at = `approval:${key(slug, number)}`
+  const { updatedAt, labels } = issueOf(ctx)
+  const seen = pr.updatedAt && updatedAt ? [pr.headSha, pr.updatedAt, updatedAt, ...labels].join(' ') : null
+  if (asked && seen && ctx.store.get(at) === seen) return null
+  const said = await ctx.github.approval(slug, pr.number)
+  if (seen) ctx.store.set(at, said.held && !said.approved ? seen : '')
+  return said
+}
+
+/** @param {PullRequest} pr */
+const changesRequested = (pr) =>
+  `A reviewer requested changes on PR #${pr.number}: read the reviews (\`graft pr view ${pr.number} --comments\`) and address them.`
+
 /** Why this PR needs a worker again, or null. @param {PullRequest} pr */
 function reworkReason(pr) {
   if (pr.checks === 'FAILURE' || pr.checks === 'ERROR') return { outcome: 'ci-red', reason: failureSummary(pr) }
@@ -85,7 +130,7 @@ function reworkReason(pr) {
   if (pr.reviewDecision === 'CHANGES_REQUESTED')
     return {
       outcome: 'changes-requested',
-      reason: `A reviewer requested changes on PR #${pr.number}: read the reviews (\`graft pr view ${pr.number} --comments\`) and address them.`,
+      reason: changesRequested(pr),
     }
   return null
 }
@@ -113,7 +158,7 @@ const Assessed = z.discriminatedUnion('to', [
   ReworkIn.extend({ to: z.literal('rework') }),
   UpdateIn.extend({ to: z.literal('update') }),
   z.object({ to: z.literal('close'), pr: z.number().int(), reason: z.string() }),
-  z.object({ to: z.literal('human'), ...failure, why: z.string() }),
+  Human.extend({ to: z.literal('human') }),
   z.object({ to: z.literal('hold') }),
 ])
 
@@ -129,7 +174,9 @@ const assess = declare(
       const issue = issueOf(ctx)
       const pr = prOf(ctx)
       const m = markerOf(issue)
-      const human = issue.labels.includes(Q.human)
+      // Asked to approve this PR, or to finish a draft: still the PR graph's, unlike the rest of q:human.
+      const waiting = holdOf(m)
+      const human = issue.labels.includes(Q.human) && !waiting
       const hold = /** @type {const} */ ({ to: 'hold' })
       const ref = { pr: pr.number, branch: pr.branch }
       const blocked = openBlockers(issue).length > 0
@@ -143,6 +190,23 @@ const assess = declare(
       if (!human) {
         const newer = supersededBy(ctx, pr)
         if (newer) return { to: 'close', pr: pr.number, reason: `Superseded by #${newer.number} for #${issue.number}.` }
+        const asked = waiting && !blocked ? changesAsked(issue, settingsOf(ctx.config, ctx.subject.slug).botLogin) : []
+        if (asked.length) {
+          // An approval after the comment settles it.
+          const said = waiting?.kind === 'approval' ? await ctx.github.approval(ctx.subject.slug, pr.number) : null
+          const since = said?.approved && said.at ? Date.parse(said.at) : 0
+          const open = asked.filter((c) => Date.parse(c.createdAt) > since)
+          if (open.length)
+            return {
+              to: 'rework',
+              outcome: 'changes-requested',
+              reason: `A person looked at PR #${pr.number} and asked for changes:\n${quoted(open)
+                .map((q) => `@${q.author}: ${q.body.replace(/<!--.*?-->/gs, '').trim()}`)
+                .join('\n\n')}`,
+              pr: pr.number,
+              failedSha: pr.headSha,
+            }
+        }
         const why = reworkReason(pr)
         // Red CI on a red base is most likely the base's (base-health.mjs): no rework is charged for it, and the PR
         // is assessed again once the base is green. The repair issue's own PR is reworked as usual.
@@ -168,11 +232,31 @@ const assess = declare(
       // In q:human because of a refusal on this head: the human's, until the head changes.
       if (human && (!green || (refusedHere && m.graph === prGraph.name))) return hold
       const merges = repoOf(ctx)?.merge === 'green'
-      if (green && merges && !pr.autoMerge && !pr.inMergeQueue) {
-        if (!refusedHere || retryDue) return { to: 'merge', ...ref }
+      if (green && merges && pr.draft) {
+        if (human || blocked || waiting) return hold
+        return askPerson('draft', pr, holdAsk({ kind: 'draft', pr: pr.number, sha: pr.headSha }).question)
       }
+      const due = !refusedHere || retryDue
+      if (green && merges && due && (issue.labels.includes(NEEDS_APPROVAL) || waiting?.kind === 'approval')) {
+        const asked = waiting?.kind === 'approval' && waiting.sha === pr.headSha
+        const said = await approvalOf(ctx, pr, asked)
+        if (!said || (said.held && !said.approved)) {
+          if (blocked) return hold
+          if (said?.changesRequested && !human)
+            return {
+              to: 'rework',
+              outcome: 'changes-requested',
+              reason: changesRequested(pr),
+              pr: pr.number,
+              failedSha: pr.headSha,
+            }
+          if (asked) return hold
+          return askPerson('approval', pr, `PR #${pr.number} is green and needs a person's approval: ${said?.why}`)
+        }
+      }
+      if (green && merges && due && !pr.autoMerge && !pr.inMergeQueue) return { to: 'merge', ...ref }
       // A blocked issue waits for its blockers, not for a person.
-      if (human || blocked) return hold
+      if (human || blocked || waiting) return hold
 
       // Armed, green, and still BLOCKED: a rule its checks do not show (a ruleset review, a code owner's review, a
       // required check that never reports) holds it, and nothing on cambium's side will change that. The base's
@@ -211,7 +295,8 @@ const assess = declare(
   {
     queue: null,
     running: false,
-    about: 'Reads the PR and decides, in order: merged, close, update, rework, merge, stall or hold. Writes nothing.',
+    about:
+      "Reads the PR and decides, in order: merged, close, update, rework, a person's approval, merge, stall or hold. Writes nothing.",
   },
 )
 
@@ -219,10 +304,7 @@ const merge = declare(
   defineNode({
     name: 'merge',
     input: PrRef,
-    output: z.discriminatedUnion('to', [
-      z.object({ to: z.literal('done') }),
-      z.object({ to: z.literal('human'), ...failure, why: z.string() }),
-    ]),
+    output: z.discriminatedUnion('to', [z.object({ to: z.literal('done') }), Human.extend({ to: z.literal('human') })]),
     /**
      * Behind its base (read live, so a merge earlier in this tick counts): update the branch instead; its green was
      * earned on an older base, and two PRs green on the same base can be red together. Otherwise merge through
@@ -265,9 +347,12 @@ const merge = declare(
         // An update holds like a refusal on the head it replaced: the new head is due as soon as it is green.
         mergeRefusal: hold ? { sha: pr.headSha ?? null, at, reason: hold } : null,
         lastFailure: refused ?? m.lastFailure ?? null,
+        // The time it waited for a person does not count toward `mergeQueueMinutes`.
+        ...(holdOf(m) ? { submittedAt: at } : {}),
         input: null,
       })
       const where = { repo: slug, issue: issue.number }
+      if (refused && NEEDS_APPROVAL_REFUSAL.test(refused)) return askPerson('approval', pr, refused)
       if (refused && NEEDS_HUMAN.test(refused))
         return { to: 'human', reason: refused, outcome: 'needs-approval', pr: input.pr, why: WHY.approve }
       if (refused) ctx.log('warn', refused.split('\n')[0], where)
@@ -487,29 +572,35 @@ const toHuman = declare(
     output: Empty,
     /** Into the Human Queue with a reason label. @param {z.infer<typeof Human>} what @param {TaskCtx} ctx */
     run: async (what, ctx) => {
-      const { reason, outcome, pr, why } = what
+      const { reason, outcome, pr, why, hold = null } = what
       const issue = issueOf(ctx)
       const m = markerOf(issue)
-      await landAt(
-        prGraph,
-        ctx,
-        'to-human',
-        {
-          ...withHistory(m, { ...nodeAt(what), at: iso(ctx.tick.now), attempt: m.attempt, outcome, reason, pr }),
-          phase: 'task',
-          lastFailure: reason,
-          ...(m.ask ? { ask: null } : {}),
-          host: null,
-          start: null,
-          input: null,
-        },
-        { extra: [why] },
+      const ask = hold ? holdAsk(hold) : null
+      const marker = {
+        ...withHistory(m, { ...nodeAt(what), at: iso(ctx.tick.now), attempt: m.attempt, outcome, reason, pr }),
+        phase: /** @type {const} */ ('task'),
+        // Waiting for a person's word is not a failure.
+        lastFailure: hold ? null : reason,
+        ...(ask || m.ask ? { ask } : {}),
+        ...(hold || m.hold ? { hold } : {}),
+        ...(hold ? { pr: hold.pr, mergeRefusal: null } : {}),
+        host: null,
+        start: null,
+        input: null,
+      }
+      await withAskLabels(ctx, { repo: ctx.subject.slug, issue: issue.number }, ask, (labels) =>
+        landAt(prGraph, ctx, 'to-human', marker, { extra: [why, ...labels] }),
       )
       ctx.log('warn', `→ q:human (${why}): ${reason.split('\n')[0]}`, { repo: ctx.subject.slug, issue: issue.number })
       return {}
     },
   }),
-  { queue: Q.human, running: false, about: 'Into q:human with a why:* reason label.' },
+  {
+    queue: Q.human,
+    running: false,
+    about:
+      'Into q:human with a why:* reason label; ask:approve too when a person must approve the PR or finish a draft.',
+  },
 )
 
 /** The PR graph. Bump `version` when a node is removed or renamed. */

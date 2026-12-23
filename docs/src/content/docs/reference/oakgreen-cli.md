@@ -166,7 +166,7 @@ Repositories checked: `--repo`, else every entry of `forest.json`'s `projects`.
 
 Heartbeat file: `paths.heartbeat`, else `<paths.home>/state.json`, else `~/.oakgreen/cambium/state.json`.
 
-Queue labels checked: `q:intake q:task q:human q:promote running why:budget why:reject why:approve why:triage why:rescue ask:decide ask:verify ask:chore ask:approve ask:session wait:deferred wait:blocked red-base rescue`.
+Queue labels checked: `q:intake q:task q:human q:promote running why:budget why:reject why:approve why:triage why:rescue ask:decide ask:verify ask:chore ask:approve ask:session wait:deferred wait:blocked needs:approval red-base rescue watch`.
 
 ## Setup steps
 

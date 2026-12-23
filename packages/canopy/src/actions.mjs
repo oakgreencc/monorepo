@@ -4,9 +4,13 @@
  * Everything else canopy does is a read. An answer is a comment carrying cambium's answer marker
  * (cambium human-reply.mjs `renderAnswerMarker`) naming the person, because a comment the App posts counts as a
  * human reply only with it; cambium then wakes the issue for triage.
+ *
+ * On an issue labelled `needs:approval` (or whose PR cambium holds for a person), approve records the person's approval
+ * of the head they were shown (`graft pr approve`) instead of merging; cambium merges once CI is green.
  */
 import { execFile } from 'node:child_process'
-import { WHY } from '@oakgreencc/cambium/labels'
+import { meaningOf } from '@oakgreencc/cambium/approval'
+import { NEEDS_APPROVAL, WHY } from '@oakgreencc/cambium/labels'
 
 export const KINDS = /** @type {const} */ (['answer', 'done', 'approve', 'requeue', 'close'])
 /** Longest comment canopy posts. */
@@ -18,9 +22,11 @@ export const MAX_TEXT = 60_000
  *   comment(slug: string, number: number, body: string): Promise<unknown>,
  *   label(slug: string, number: number, change: { add: string[], remove: string[] }): Promise<unknown>,
  *   close(slug: string, number: number, body: string): Promise<unknown>,
- *   merge(slug: string, pr: number): Promise<unknown>,
+ *   merge(slug: string, pr: number, o?: { auto?: boolean }): Promise<unknown>,
+ *   approve(slug: string, pr: number, by: { login: string, head: string }): Promise<unknown>,
  * }} GraftWriter
- * @typedef {{ repo: string, number: number, kind: typeof KINDS[number], text?: string, pr?: number }} ActionRequest
+ * @typedef {{ repo: string, number: number, kind: typeof KINDS[number], text?: string, pr?: number, head?: string }} ActionRequest
+ *   `head`: the commit of the PR the page showed, for an approval.
  */
 
 /** @type {Exec} */
@@ -56,7 +62,10 @@ export function graftWriter({ exec = defaultExec, bin = 'graft' } = {}) {
       exec(bin, ['issue', 'close', String(number), '--body-file', '-', '--reason', 'not_planned', '--repo', slug], {
         input: body,
       }),
-    merge: (slug, pr) => exec(bin, ['pr', 'merge', String(pr), '--repo', slug]),
+    merge: (slug, pr, { auto = false } = {}) =>
+      exec(bin, ['pr', 'merge', String(pr), ...(auto ? ['--auto'] : []), '--repo', slug]),
+    approve: (slug, pr, { login, head }) =>
+      exec(bin, ['pr', 'approve', String(pr), '--as', login, '--head', head, '--repo', slug]),
   }
 }
 
@@ -107,6 +116,7 @@ export function parseAction(body, watched) {
   if (typeof b.text === 'string' && b.text.length > MAX_TEXT) return `text is over ${MAX_TEXT} characters`
   if (b.pr !== undefined && b.pr !== null && (!Number.isInteger(b.pr) || b.pr <= 0))
     return 'pr must be a positive integer'
+  if (b.head !== undefined && b.head !== null && !/^[0-9a-f]{40}$/.test(b.head)) return 'head must be a commit sha'
   if (b.kind === 'answer' && !(typeof b.text === 'string' && b.text.trim())) return 'an answer needs text'
   return {
     repo: b.repo,
@@ -114,6 +124,7 @@ export function parseAction(body, watched) {
     kind: b.kind,
     ...(typeof b.text === 'string' && b.text.trim() ? { text: b.text } : {}),
     ...(b.pr ? { pr: b.pr } : {}),
+    ...(b.head ? { head: b.head } : {}),
   }
 }
 
@@ -122,22 +133,40 @@ export function parseAction(body, watched) {
  * Returns the line the page shows; throws with graft's own error.
  *
  * @param {ActionRequest} a
- * @param {{ graft: GraftWriter, login: string | null, at: string, labels: string[] | null }} ctx
+ * `waits`: cambium holds the issue's PR for a person's approval (its queue view's `approval`).
+ * @param {{ graft: GraftWriter, login: string | null, at: string, labels: string[] | null, waits?: boolean }} ctx
  */
-export async function runAction(a, { graft, login, at, labels }) {
+export async function runAction(a, { graft, login, at, labels, waits = false }) {
   const ref = `${a.repo}#${a.number}`
   const needLogin = () => {
     if (!login) throw new Error('canopy does not know your GitHub login: set "login" in forest.json\'s canopy section')
     return login
   }
+  const approve = async () => {
+    const { pr, head } = a
+    if (!pr || !head) throw new Error('canopy did not say which commit you saw: reload the page and approve again')
+    await graft.approve(a.repo, pr, { login: needLogin(), head })
+    const done = `recorded your approval of ${a.repo}#${pr} at ${head.slice(0, 7)}`
+    if (waits) return `${done}; cambium merges it once CI is green`
+    // Not waiting on this approval alone (a merge refused for another reason): try the merge too.
+    try {
+      await graft.merge(a.repo, pr, { auto: true })
+    } catch (err) {
+      throw new Error(`${done}, but it did not merge: ${/** @type {Error} */ (err).message}`)
+    }
+    return `${done} and merged it`
+  }
   switch (a.kind) {
     case 'answer':
+      // "Yes" typed in the answer box is the same yes as the button's.
+      if (waits && meaningOf(a.text ?? '') === 'approve') return approve()
       await graft.comment(a.repo, a.number, answerBody(a.text ?? '', needLogin(), at))
-      return `answered ${ref}; cambium sends it back to triage on its next tick`
+      return `answered ${ref}; cambium sends it back to ${waits ? 'a worker' : 'triage'} on its next tick`
     case 'done':
       await graft.comment(a.repo, a.number, answerBody(a.text ?? 'Done.', needLogin(), at))
       return `marked ${ref} done; cambium sends it back to triage on its next tick`
     case 'approve':
+      if (a.pr && (waits || labels?.includes(NEEDS_APPROVAL))) return approve()
       if (a.pr) {
         await graft.merge(a.repo, a.pr)
         return `merged ${a.repo}#${a.pr} for ${ref}`

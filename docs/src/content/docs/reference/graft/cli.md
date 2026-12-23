@@ -36,7 +36,7 @@ Lands the worktree's changes to the named paths as one commit on `<branch>`.
 | `--base <b>` | Branch to create `<branch>` from and open the PR against. Default: `baseBranch`, else the repository's default branch. Must be in `mergeableBases` when the publish creates the branch or opens the PR; a maintainer grant with the `merge` scope lifts this. |
 | `--pr <title>` | Open a PR with this title. |
 | `--pr-body`, `--pr-body-file` | PR body, inline or from a file. |
-| `--draft` | Open the PR as a draft. |
+| `--draft` | Open the PR as a draft. For an open PR, use `graft pr draft`. |
 | `--closes <n,…>` | Issues the PR closes. |
 | `--no-advance` | Leave the worktree's HEAD where it is after publishing. |
 | `--no-verify` | Skip the repository's git hooks. Needs a `no-verify` grant. |
@@ -67,13 +67,20 @@ Moves HEAD onto the branch head on GitHub without discarding uncommitted work.
 
 ```
 graft pr merge <n> [--method merge|squash|rebase] [--auto]
-graft pr update <n>
+graft pr update|ready|draft|approval|disarm <n>
+graft pr approve <n> --as <login> --head <sha>
 ```
 
 | Verb | Behaviour |
 | --- | --- |
 | `pr merge` | Merges the PR if the [merge policy](/reference/graft/refusals/#graft-pr-merge-refusals) allows. `--auto` arms auto-merge; a PR that is already mergeable is merged at once. After a merge, run inside the PR's own worktree, it runs `graft worktree done` there. A failure there is reported and does not fail the merge. |
 | `pr update` | Brings the PR up to date with its base. |
+| `pr ready`, `pr draft` | Marks the PR ready for review, or turns it into a draft. A draft is never merged. |
+| `pr approval` | Prints, as JSON, whether an issue labelled `needs:approval` holds the PR, and whether a person has approved its head: `{ held, issues, head, approved, by, at, changesRequested, why }`. |
+| `pr approve` | Records `<login>`'s approval of commit `<sha>` as a comment on the issues holding the PR. canopy and `cambium answer` run it for you. Refused for a login without write access, for a PR with new work since `<sha>`, and in a cambium worker. |
+| `pr disarm` | Turns auto-merge off. |
+
+`pr merge --auto` never arms a PR held by `needs:approval`. Once approved, it merges the approved commit if GitHub calls the PR clean, or adds it to the base's merge queue; otherwise it is refused, to be run again when CI is green.
 
 ### `graft issue`
 

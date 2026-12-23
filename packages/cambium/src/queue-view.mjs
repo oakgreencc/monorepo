@@ -7,6 +7,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { openBlockers } from './blockers.mjs'
+import { holdOf } from './approval.mjs'
 import { columnOf, Q, queueOf, WAIT } from './labels.mjs'
 
 export const QUEUES_VERSION = 1
@@ -18,9 +19,11 @@ export const QUEUES_VERSION = 1
  * @typedef {{
  *   repo: string, number: number, title: string, url: string, createdAt: string | null, updatedAt: string | null,
  *   labels: string[], why: string | null, priority: string | null, wait?: Wait, decide?: DecideSummary,
- *   closedAt?: string,
+ *   closedAt?: string, approval?: true,
  * }} Item
  *   `closedAt`: on a closed Promote issue, when it closed (its merge). `decide`: on an `ask:decide` issue, or one with a `cambium:decide` marker; absent on any other.
+ *   `approval`: cambium waits for a person's approval of its PR (approval.mjs), so canopy's Approve records one rather
+ *   than merging.
  * @typedef {{ kind: 'deferred' | 'blocked', reason: string | null, until: string | null,
  *   blockers: { number: number, title: string, url: string }[],
  *   on?: { workflow: string, branch: string, sha: string | null } }} Wait
@@ -139,6 +142,7 @@ function itemOf(repo, i, col) {
   if (col === 'promote' && i.closedAt) item.closedAt = i.closedAt
   const decide = decideOf(i)
   if (decide) item.decide = decide
+  if (holdOf(i.stateComment?.marker)?.kind === 'approval') item.approval = true
   if (col !== 'waiting') return item
   const marker = /** @type {any} */ (i.stateComment?.marker ?? null)
   const kind = i.labels.includes(WAIT.blocked) || isBlocked(i) ? 'blocked' : 'deferred'
@@ -229,6 +233,7 @@ export function boardOf(repo, snap) {
       title: p.title ?? '',
       url: p.url || `https://github.com/${repo}/pull/${p.number}`,
       branch: p.branch,
+      head: p.headSha,
       draft: Boolean(p.draft),
       checks: p.checks,
       tally: tallyOf(p.counts),

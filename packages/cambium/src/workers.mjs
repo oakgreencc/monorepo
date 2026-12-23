@@ -74,9 +74,15 @@ import { lockHolds, lockOf, real } from './worktree-lock.mjs'
  * @typedef {import('./processes.mjs').WorktreeSys} WorktreeSys
  */
 
-/** The workers' tools. Labels and the issue body are cambium's, so those graft verbs are denied. */
+/** The workers' tools. Labels and the issue body are cambium's, and approvals and answers a person's: those are denied. */
 export const WORKER_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash']
-export const WORKER_DENIED = ['Bash(graft issue label:*)', 'Bash(graft issue edit:*)', 'Bash(gh:*)']
+export const WORKER_DENIED = [
+  'Bash(graft issue label:*)',
+  'Bash(graft issue edit:*)',
+  'Bash(graft pr approve:*)',
+  'Bash(cambium answer:*)',
+  'Bash(gh:*)',
+]
 
 /** A read-only worker's tools: it reads code and issues; cambium makes every write on its verdict. */
 export const READONLY_TOOLS = ['Read', 'Glob', 'Grep', 'Bash']

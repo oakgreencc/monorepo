@@ -13,6 +13,12 @@ By default, not cambium. With `merge: "none"`, a green PR is left to whatever th
 
 With `merge: "green"`, cambium merges a PR once its CI is green and it has no conflicts. It does so through `graft pr merge`, so graft's merge policy still decides: a PR touching protected paths needs a code owner's approval, a base branch agents may not merge into is refused, and a red base stops the line. A refusal only a person can clear goes to `q:human`.
 
+Some changes need a person's eye for reasons no path rule knows, such as a redesign. The label `needs:approval` on the issue says so. The work goes on, and only the merge waits. The rule sits in `graft pr merge`, not in cambium, so an agent that runs the merge itself meets it too.
+
+An approval is of what the person saw. New work after it asks again. A merge of the base does not, or a busy repository would ask forever. The two are told apart by content: the change since the approval must be exactly what the base brought. For the same reason such a PR is never left on auto-merge, which would land whatever is pushed next.
+
+A draft never merges. It is how a worker says that an acceptance check is still open, where a sentence in the PR body would be read by nobody.
+
 The default is conservative for a reason. An earlier scheduler merged one PR per tick and could never drain a backlog. Leaving merging to dedicated machinery avoided that; letting cambium merge is an opt-in for repositories that have none.
 
 ## Update, then merge

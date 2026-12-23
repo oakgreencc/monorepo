@@ -56,12 +56,12 @@ One turn per tick for each agent PR (head `agent/*`) closing a cambium-owned iss
 | Node        | Action                                                                                                                                         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `assess`    | Picks the next node (order below).                                                                                                             |
-| `merge`     | Behind base: `graft pr update` (`branch-updated`). Else `graft pr merge --auto` (`merge-armed`). A refusal is recorded (`merge-refused`) and retried on a new head or after 10 min; a human-only refusal goes to `to-human` (`why:approve`). |
+| `merge`     | Behind base: `graft pr update` (`branch-updated`). Else `graft pr merge --auto` (`merge-armed`). A refusal is recorded (`merge-refused`) and retried on a new head or after 10 min; a human-only refusal goes to `to-human` (`why:approve`). A PR held for approval is merged directly, never armed. |
 | `update-branch` | `graft pr update` on a red branch behind its base, once its issue is unblocked (`branch-updated`). A refusal, such as a conflict, goes to `rework`. |
 | `rework`    | Back to the task graph at `start-worker` in `q:task`: attempt 1 of a fresh `maxAttempts`, `reworks + 1`, reason as `lastFailure`, head as `failedSha`. Past `maxReworks`: `to-human` (`why:budget`). |
 | `close-pr`  | Closes the PR with the reason and `Closed by cambium.`                                                                                         |
 | `close-out` | Marker done, out of every queue, issue closed (`Merged in #n. Closed by cambium.`), branch deleted.                                            |
-| `to-human`  | `q:human` with the `why:` label and the reason.                                                                                                |
+| `to-human`  | `q:human` with the `why:` label and the reason. Waiting for an approval or on a draft: also `ask:approve`, and a `hold` on the marker.          |
 
 `assess` order:
 
@@ -69,10 +69,13 @@ One turn per tick for each agent PR (head `agent/*`) closing a cambium-owned iss
 2. Issue closed → `close-pr`.
 3. A newer open agent PR closes the same issue → `close-pr` (superseded).
 4. Red CI, `mergeable: CONFLICTING` or `CHANGES_REQUESTED`: nothing while the issue is [blocked](#blocked-issues); `update-branch` when CI went red before the last blocker closed and the branch is behind its base; else `rework`.
-5. Green, clean, repo `merge` is `"green"`, nothing armed, no refusal on this head within 10 min → `merge`.
-6. Auto-merge armed, green, and GitHub reports `BLOCKED` `mergeStallMinutes` after arming → `to-human` (`why:approve`, outcome `merge-blocked`). The reason names the [blocker](#stalled-merges) where it can be read.
-7. Not merged `mergeQueueMinutes` after submission → `to-human` (`why:approve`).
-8. Otherwise nothing this tick.
+5. Green, clean, repo `merge` is `"green"`, and:
+   - the PR is a draft → `to-human` (`why:approve`, outcome `draft`);
+   - its issue is labelled [`needs:approval`](/reference/cambium/labels-and-state/#needsapproval) and nobody has approved this head → `to-human` (`why:approve`, `ask:approve`, outcome `needs-approval`). Both wait while the issue is blocked.
+6. Green, clean, repo `merge` is `"green"`, nothing armed, no refusal on this head within 10 min → `merge`.
+7. Auto-merge armed, green, and GitHub reports `BLOCKED` `mergeStallMinutes` after arming → `to-human` (`why:approve`, outcome `merge-blocked`). The reason names the [blocker](#stalled-merges) where it can be read.
+8. Not merged `mergeQueueMinutes` after submission → `to-human` (`why:approve`).
+9. Otherwise nothing this tick.
 
 ```text
 assess → close-out [merged] | merge [toMerge] | update-branch [toUpdate] | rework [toRework] | close-pr [toClose] | to-human [toHumanInbox] | end
@@ -82,6 +85,14 @@ rework → to-human [reworksSpent] | end
 ```
 
 For an issue in `q:human`, the PR graph only merges a green, clean PR (not on a head a human-only refusal sent there). It never reworks or closes one.
+
+An issue waiting for an approval or on a draft is the exception. The graph takes it on by itself:
+
+- approved, marked ready, or the label taken off by a person → `merge`;
+- a person's comment saying what to change, or a review requesting changes → `rework`, with the comment as the reason. A plain yes in a comment is neither an approval nor a rework;
+- red CI or a conflict → `rework`, as for any PR.
+
+Auto-merge armed on a PR that still needs an approval is turned off each tick, whatever its CI says.
 
 ### Blocked issues
 

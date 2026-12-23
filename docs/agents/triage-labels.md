@@ -8,7 +8,19 @@ Written by `oakgreen setup`. cambium runs this repo's issues as a queue of label
 - Put "blocked by #n" in a GitHub blocked-by link, not a label. cambium holds the issue until its blockers close.
 - A tracking parent (an epic with sub-issues) gets no `q:` label.
 - Priority, at most one: `priority:critical`, `priority:high`, `priority:medium`, `priority:low`.
+- A person must see the PR before it merges: add `needs:approval` too (below).
 - Topic labels the repo already has (area, type, platform) are fine. Create no new process labels.
+
+## `needs:approval`
+
+A person must approve the PR before it merges. It is not a queue label: it stays on through every queue move, and work goes on as usual. Only the merge waits.
+
+- **When.** The owner wants to look first: a redesign, wording users see, anything hard to undo. Protected paths need no label; CODEOWNERS covers them.
+- **Who.** Anyone may add it, when filing or later. Only a person takes it off; when an agent does, the PR still waits.
+- **What happens.** Once the PR is green, the issue goes to `q:human` with `why:approve` and `ask:approve`. A person approves with a GitHub review, canopy's Approve, or `cambium answer … "yes"`. New commits need a new approval; a merge of the base branch does not. A comment saying what to change sends the PR back to a worker.
+- **Agents** never approve, and never take the label off to get a merge through.
+
+A draft PR never merges, label or not. Leave a PR a draft while an acceptance check is open (`graft publish … --draft`, `graft pr draft <n>`), and mark it ready once all are done (`graft pr ready <n>`).
 
 ## Answering a `q:human` ask in a session
 

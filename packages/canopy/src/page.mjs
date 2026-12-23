@@ -983,7 +983,7 @@ const acted = new Map(), drafts = new Map()
 let sessionP = null
 const session = () => (sessionP ||= fetch('/api/session', { cache: 'no-store' }).then((r) => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).catch((e) => { sessionP = null; throw e }))
 const ACT_WORD = { answer: 'Answer sent', done: 'Marked done', approve: 'Approved', requeue: 'Requeued', close: 'Closed' }
-const ACT_NEXT = { answer: 'cambium reads it on its next tick and re-triages.', done: 'cambium wakes it on its next tick.', approve: 'cambium closes it out once the merge lands.', requeue: 'a worker picks it up from q:task.', close: 'it leaves the loop.' }
+const ACT_NEXT = { answer: 'cambium reads it on its next tick.', done: 'cambium wakes it on its next tick.', approve: 'cambium takes it from here.', requeue: 'a worker picks it up from q:task.', close: 'it leaves the loop.' }
 
 function actButton(a, it, primary) {
   const st = acted.get(it.key), busy = st && st.status === 'pending'
@@ -1027,12 +1027,14 @@ async function runAct(kind, key) {
   const text = kind === 'answer' ? (drafts.get(key) || '').trim() : ''
   if (kind === 'answer' && !text) { acted.set(key, { kind, status: 'err', message: 'Write an answer first.' }); if (last) render(last); return $('answer')?.focus() }
   acted.set(key, { kind, status: 'pending', message: 'Sending…' })
+  // The PR as this page shows it: an approval is of that commit.
+  const shown = (last && last.github && last.github.prs || []).find((p) => p.repo === it.repo && p.closes.includes(it.number))
   if (last) render(last)
   const [repo, n] = key.split('#')
   try {
     const { token } = await session()
     const r = await fetch('/api/action', { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-canopy-token': token },
-      body: JSON.stringify({ repo, number: Number(n), kind, text: text || undefined, pr: it.pr && it.pr.number ? it.pr.number : undefined }) })
+      body: JSON.stringify({ repo, number: Number(n), kind, text: text || undefined, pr: it.pr && it.pr.number ? it.pr.number : shown ? shown.number : undefined, head: shown && shown.head ? shown.head : undefined }) })
     const j = await r.json().catch(() => ({}))
     if (r.status === 403) sessionP = null
     if (!r.ok || j.ok === false) throw new Error(j.error || 'HTTP ' + r.status)

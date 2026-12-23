@@ -77,10 +77,16 @@ export function actionsOf(group, it) {
     compose: {
       kind: 'compose',
       label: 'Answer',
-      title: 'Reply on the issue; cambium reads it on its next tick and re-triages',
+      title: 'Reply on the issue; cambium reads it on its next tick',
     },
     done: { kind: 'done', label: 'Mark done', title: 'Comment that it is done; cambium wakes it next tick' },
-    approve: { kind: 'approve', label: 'Approve', title: 'Merge the PR (or comment approval when there is none)' },
+    approve: {
+      kind: 'approve',
+      label: 'Approve',
+      title: labels.includes('needs:approval')
+        ? 'Approve the commit shown; cambium merges it once CI is green'
+        : 'Merge the PR (or comment approval when there is none)',
+    },
     requeue: {
       kind: 'requeue',
       label: 'Requeue',

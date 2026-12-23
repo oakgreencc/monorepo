@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs'
 import { flag, has, positionals } from '../context.mjs'
 import { PublishError } from '../errors.mjs'
+import { refuseForgedApproval } from '../human-approval.mjs'
 import {
   assignIssue,
   closeIssue,
@@ -153,6 +154,7 @@ export async function run(
   const intent = /** @type {any} */ (parse(argv))
   // The body is read before any request: a missing file writes nothing.
   const body = intent.bodyFile ? (intent.bodyFile === '-' ? stdin() : readFile(intent.bodyFile)) : null
+  refuseForgedApproval(body)
   const ctx = contextFrom(argv, { needRoot: false, client: given })
   const { owner, repo } = ctx.repo()
   const client = await ctx.client()

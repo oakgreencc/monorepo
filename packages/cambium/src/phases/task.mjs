@@ -1,4 +1,6 @@
 // @ts-check
+import { NEEDS_APPROVAL } from '../labels.mjs'
+
 /**
  * @param {{
  *   repo: string, issue: import('../github.mjs').Issue, marker: import('../marker.mjs').Marker,
@@ -7,7 +9,13 @@
  * }} input
  */
 export function taskPrompt({ repo, issue, marker, branch, pr, agentsMd, maxAttempts, merge }) {
-  const merges = merge === 'green' ? 'cambium merges the PR once CI is green' : 'the PR is merged outside this session'
+  const approval = issue.labels.includes(NEEDS_APPROVAL)
+  const merges =
+    merge !== 'green'
+      ? 'the PR is merged outside this session'
+      : approval
+        ? 'cambium asks a person to approve the PR, then merges it'
+        : 'cambium merges the PR once CI is green'
   const history = marker.history
     .map(
       (h) =>
@@ -27,8 +35,13 @@ Rules:
 - Publish to exactly the branch \`${branch}\` and pass \`--closes ${issue.number}\`: that is how cambium finds your PR.
 - One PR per issue, into the default base: never \`--base\` another branch, and never a second, stacked PR. If the issue asks for staged PRs, do stage one only and say in the PR body what is left; cambium tracks one PR per issue and closes a second as a duplicate.
 - Do not touch labels or the issue body (\`graft issue label\` / \`graft issue edit\` are denied); cambium moves the queue.
+- An acceptance check still open when you stop (one you could not do or verify): leave the PR a draft and say in its body what is open. Open it with \`graft publish … --pr "<title>" --draft\`, or turn an open one into a draft with \`graft pr draft <n>\`. A draft is never merged. Every check done on a draft PR: \`graft pr ready <n>\`.
 - Exiting without a published PR counts as a failed attempt.
 ${
+  approval
+    ? `- This issue is labelled \`${NEEDS_APPROVAL}\`: only a person approves its PR. Never approve it, merge it or take the label off.\n`
+    : ''
+}${
   pr
     ? `\nA PR already exists: #${pr.number} (${pr.url}) on \`${pr.branch}\`. Start from it: \`graft advance ${pr.branch}\`, then fix what failed.\n`
     : ''

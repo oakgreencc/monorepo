@@ -1,6 +1,6 @@
 {
   "name": "@oakgreencc/cambium",
-  "version": "0.0.101",
+  "version": "0.0.102",
   "description": "The scheduler daemon: reads the q:* queues from GitHub every tick, runs headless claude workers in their own worktrees up to a cap, and makes every queue transition itself.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -25,6 +25,7 @@
     "cambium": "bin/cambium.mjs"
   },
   "exports": {
+    "./approval": "./src/approval.mjs",
     "./graph": "./src/graph/index.mjs",
     "./graph/langgraph": "./src/graph/langgraph.mjs",
     "./labels": "./src/labels.mjs",

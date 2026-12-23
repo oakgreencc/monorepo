@@ -4,6 +4,14 @@ import { dirname, join, resolve } from 'node:path'
 import { cambiumLayout } from '@oakgreencc/cambium/layout'
 import { loadForest } from '@oakgreencc/graft/forest'
 
+/** Not a queue label: whoever files or watches the issue sets it, and no queue move takes it off. */
+export const APPROVAL_LABEL = {
+  name: 'needs:approval',
+  color: 'd4c5f9',
+  description: 'A person must approve the PR before it merges',
+}
+
+/** Every label cambium needs on a repo: `oakgreen setup` creates them and `oakgreen doctor` checks them. */
 export const QUEUE_LABELS = [
   { name: 'q:intake', color: 'c5def5', description: 'Queue: intake, waiting for dispatch' },
   { name: 'q:task', color: '0e8a16', description: 'Queue: ready for a task worker' },
@@ -23,6 +31,7 @@ export const QUEUE_LABELS = [
   { name: 'ask:session', color: 'c2e0c6', description: 'In q:human: best answered in a live session' },
   { name: 'wait:deferred', color: 'bfdadc', description: 'In q:intake: triage deferred it; rechecked later' },
   { name: 'wait:blocked', color: 'bfdadc', description: 'In q:intake: waits on its open blocked-by issues' },
+  APPROVAL_LABEL,
   { name: 'red-base', color: 'b60205', description: 'Repair issue for a red base branch' },
   { name: 'rescue', color: 'f9d0c4', description: 'Root-cause ticket filed by the rescue graph' },
   { name: 'watch', color: 'd93f0b', description: 'A watched workflow is failing (cambium watch)' },
