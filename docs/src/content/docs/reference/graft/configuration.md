@@ -26,6 +26,7 @@ Every field is optional.
 | `repo` | `null` | `owner/name`. `null`: from the `origin` remote. |
 | `baseBranch` | `null` | Where agent PRs land without `--base`. `null`: the repository's default branch. |
 | `mergeableBases` | `null` | Bases `graft pr merge` may merge into, and the only bases `graft publish` cuts a new branch from or opens a PR against. `null`: `[baseBranch]`. `[]`: none. |
+| `agentMerges` | `true` | `false`: agents open PRs and never merge them. See [Agents that never merge](#agents-that-never-merge). |
 | `requiredCheck` | `null` | Check that defines a green base, for `graft pr merge` and `graft ci wait`. `null` turns the red-base rule off. |
 | `validate.command` | `null` | Command `graft validate` runs. |
 | `worktreeSetup` | `null` | Shell command that sets up a new linked worktree: fixtures, env files, dependencies. Runs once per worktree at its root, after graft puts it on the base, from the EnterWorktree hook or, in Claude Code desktop, the session-start hook. Gets `GRAFT_WORKTREE` and `GRAFT_MAIN_CHECKOUT`. A failure is reported, not retried. `null`: nothing runs. |
@@ -57,6 +58,33 @@ Every field is optional.
 }
 ```
 
+## Agents that never merge
+
+`"agentMerges": false` makes every merge a person's. It can be set in two places:
+
+- In the repository's `.graft.json` (or the `"graft"` key).
+- On one machine, in `~/.oakgreen/forest.json`, for a repository without a `.graft.json`:
+
+  ```json
+  { "projects": { "owner/name": { "graft": { "agentMerges": false } } } }
+  ```
+
+`false` in either place wins. Any value but `true` or `false` is refused.
+
+| | With `agentMerges: false` |
+| --- | --- |
+| `graft pr merge`, with or without `--auto` | Always refused. No grant lifts it. |
+| `graft publish` or `graft merge` straight onto the base branch, the default branch, `--base` or a `mergeableBases` entry | Always refused. No grant lifts it. |
+| Paths protected only by CODEOWNERS | Edited and published without a grant. `graft publish` prints who must review which paths. |
+| `protected.extra` and [always-protected paths](#always-protected-paths) | Still need a `protected` grant, even when CODEOWNERS also lists them. |
+| `protected.impossible` paths | Still refused. |
+| Base of a new branch or PR | Any branch. `mergeableBases` does not limit it. |
+| Every other publish check | Unchanged. |
+
+The repository's setting counts once it is committed on the base branch. That is the `baseBranch` named by the default branch's policy, else the default branch. While the default branch has no policy, the worktree's `baseBranch` is used. An edit in a worktree or on another branch changes nothing. `graft publish` and the editor hooks read the branch as last fetched. `graft pr merge` reads GitHub, and also refuses when the PR's own base says `false`.
+
+`forest.json` is a guardrail: anything with a shell on the machine can edit it. GitHub's rulesets are the enforcement.
+
 ## Always-protected paths
 
 Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` key), CODEOWNERS, `.claude/settings.json`.
@@ -66,7 +94,7 @@ Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` k
 | State | Location | Tracked |
 | --- | --- | --- |
 | Project policy | `.graft.json` | yes |
-| Machine settings (`defaultApp`, `owners`; each project's `app`) | `graft` section and `projects` map of `~/.oakgreen/forest.json` | no |
+| Machine settings (`defaultApp`, `owners`; each project's `app` and `graft.agentMerges`) | `graft` section and `projects` map of `~/.oakgreen/forest.json` | no |
 | Protected paths | CODEOWNERS | yes |
 | App identity and private key | `$GRAFT_HOME/apps/<slug>/`, default `~/.oakgreen/graft/apps/<slug>/` (mode 0600, directory 0700) | no |
 | Token cache | `~/.oakgreen/graft/cache/` (mode 0600) | no |

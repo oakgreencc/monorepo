@@ -12,7 +12,8 @@ Every refusal happens before anything reaches GitHub. Each ends with the command
 | Refusal | Meaning | Cleared by |
 | --- | --- | --- |
 | `no --paths and no --all` | The publish named no paths. The refusal lists every dirty path. | `--paths` with the intended paths, or `--all`. |
-| `N paths are protected` | CODEOWNERS, `protected.extra` or self-protection covers these paths. Includes paths the pre-commit hook staged. | Dropping them from `--paths`, or a `protected` grant. The PR still needs code-owner review. |
+| `N paths are protected` | CODEOWNERS, `protected.extra` or self-protection covers these paths. Includes paths the pre-commit hook staged. | Dropping them from `--paths`, or a `protected` grant. The PR still needs code-owner review. With `agentMerges: false`, CODEOWNERS alone never causes this. |
+| `<branch> is a branch pull requests land on` | [`agentMerges` is `false`](/reference/graft/configuration/#agents-that-never-merge), and the publish or merge would put a commit straight on that branch. | Publishing to a new branch and opening a PR. No grant lifts it. |
 | `cannot be written by the App at all` | A `protected.impossible` path, by default `.github/workflows/**`. | Nothing. A human applies the change. |
 | `this worktree is behind <base>, and publishing would revert N files` | Displacement: the worktree's base is older than the branch. | Rebasing onto `origin/<base>` (recipe in the message), or `--allow-displacement` when reverting is intended. |
 | `validation ran against a different origin/<base>` | The base moved after `graft validate`. | `graft advance`, then `graft validate` again; or `--stale-base-ok`. |
@@ -29,10 +30,11 @@ A retry after a lost response finds the content already on the branch: `nothing 
 
 ## `graft pr merge` refusals
 
-The policy is read from the base branch only, never from the worktree. A `merge` grant lifts these locally, except the approval and draft rules; GitHub's rulesets still apply.
+The policy is read from GitHub, on the base branch, never from the worktree. `agentMerges` is also read from the default branch and from `forest.json`. A `merge` grant lifts these locally, except the `agentMerges`, approval and draft rules; GitHub's rulesets still apply.
 
 | Refusal | Meaning | Cleared by |
 | --- | --- | --- |
+| agents never merge in this repository | `agentMerges` is `false` in the file the refusal names: the policy on a branch, or this machine's `forest.json`. | Nothing. A person merges the PR on GitHub. |
 | base not in `mergeableBases` | Agents may not merge into this base. "has no graft policy yet": the base has no `.graft.json`, so only the default branch is mergeable. | A human merge, or a protected change to `mergeableBases`. |
 | touches protected paths | No code-owner approval GitHub would count. The refusal's "No code-owner approval clears it: …" names what is missing. | An individual `@login` owner of every protected path approving on GitHub. Team-owned and `protected.extra` paths are never cleared this way. |
 | a person must approve | An open issue the PR closes is labelled `needs:approval`, and no person with write access has approved this head. | A GitHub review, canopy's **Approve**, or `cambium answer`. No grant lifts it. |
@@ -42,6 +44,10 @@ The policy is read from the base branch only, never from the worktree. A `merge`
 | the policy on the base does not parse | The base's `.graft.json` is broken. | A protected fix to `.graft.json`. |
 
 Code-owner approval counts on the current head, or on an earlier commit when the base's ruleset keeps stale approvals (`dismiss_stale_reviews_on_push: false`, graft's default). No owner may be requesting changes.
+
+## Raw merge refusals
+
+`graft api`, `graft graphql` and the `guard-pr-writes` hook refuse a merge that does not go through `graft pr merge`. With `agentMerges: false` the message says that a person merges.
 
 ## `graft issue` refusals
 

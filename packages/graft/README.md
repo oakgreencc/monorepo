@@ -89,6 +89,8 @@ Releases are cut automatically from `main`: [docs/releasing.md](docs/releasing.m
 }
 ```
 
+`"agentMerges": false` is for repositories where people merge everything. `graft pr merge` is always refused, and so is a publish straight onto a branch PRs land on; no grant lifts either. In exchange, paths only CODEOWNERS protects need no grant to edit or publish (the publish prints who must review), and a PR may target any base. `protected.extra`, `protected.impossible` and the files that define the protection stay gated. It counts once committed on the base branch. A machine can set it for a repo without a `.graft.json`, as `projects["owner/name"].graft.agentMerges` in forest.json; `false` in either place wins.
+
 `worktreeSetup` runs once per new linked worktree, after graft puts it on the base: from the `EnterWorktree` hook (`graft hook sync-worktree`), or at session start in Claude Code desktop, which makes its worktree without `EnterWorktree` (`graft hook bootstrap-worktree`, active only when `CLAUDE_CODE_ENTRYPOINT=claude-desktop`). A marker in the worktree's git dir (`graft-bootstrapped`) makes the second path a no-op. See [src/bootstrap.mjs](src/bootstrap.mjs).
 
 Or put the same object under an `"graft"` key in the root `package.json`; `graft setup project` asks which (`--config-in`). One place only: both present is refused.

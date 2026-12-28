@@ -31,7 +31,9 @@ export const MIGRATE = 'oakgreen config migrate'
 /** The services with a section in forest.json. */
 export const SECTIONS = Object.freeze(['cambium', 'mycelium', 'canopy', 'graft', 'proxy'])
 /** The services a project entry may hold a subsection for. */
-export const PROJECT_SERVICES = Object.freeze(['cambium', 'mycelium', 'canopy'])
+export const PROJECT_SERVICES = Object.freeze(['cambium', 'mycelium', 'canopy', 'graft'])
+/** What a project's `graft` subsection holds. */
+export const PROJECT_GRAFT_KEYS = Object.freeze(['agentMerges'])
 /** What a project entry holds besides its service subsections: shared by every service. */
 export const PROJECT_KEYS = Object.freeze(['path', 'baseBranch', 'app'])
 /**
@@ -233,6 +235,7 @@ export function projectsOf(forest) {
     for (const [k, v] of Object.entries(p)) {
       if (PROJECT_SERVICES.includes(k)) {
         if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${where}.${k} must be an object`)
+        if (k === 'graft') checkProjectGraft(v, `${where}.graft`)
       } else if (PROJECT_KEYS.includes(k)) {
         if (!(v === null || (typeof v === 'string' && v)))
           throw new Error(`${where}.${k} must be a string${k === 'app' ? ' or null' : ''}`)
@@ -243,6 +246,15 @@ export function projectsOf(forest) {
     }
   }
   return map
+}
+
+/** A project's `graft` subsection, checked: a typo must not leave merging on. @param {Record<string, any>} graft @param {string} where */
+function checkProjectGraft(graft, where) {
+  for (const k of Object.keys(graft))
+    if (!PROJECT_GRAFT_KEYS.includes(k))
+      throw new Error(`${where}.${k}: a project's graft subsection holds ${PROJECT_GRAFT_KEYS.join(', ')}`)
+  if (graft.agentMerges !== undefined && typeof graft.agentMerges !== 'boolean')
+    throw new Error(`${where}.agentMerges must be true or false`)
 }
 
 /**

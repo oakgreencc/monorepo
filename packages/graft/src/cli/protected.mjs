@@ -32,6 +32,11 @@ export async function run(argv) {
   console.log(`CODEOWNERS: ${policy.codeownersPath ?? '(none — only protected.extra and self-protected files apply)'}`)
   if (policy.configProblem) console.log(`  ! ${policy.configProblem} — judged by the defaults`)
   for (const u of policy.unsupported) console.log(`  ! ${u}`)
+  const mergesOff = ctx.mergesOff()
+  if (mergesOff)
+    console.log(
+      `Agents never merge here (agentMerges is false in ${mergesOff}): a path protected only by CODEOWNERS needs no grant.`,
+    )
   if (!paths.length) return 0
 
   // A key-protected file (KEYED) is judged by its key: the ref (or HEAD)

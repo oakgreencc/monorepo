@@ -24,6 +24,11 @@
  * again, read from the BASE branch, as a second tripwire for writes this hook
  * cannot see.
  *
+ * Where agents never merge (`agentMerges: false`) a path only CODEOWNERS
+ * protects is free to edit: a person reviews and merges every change. That
+ * setting is read from the base as fetched or from forest.json, never from the
+ * worktree this hook guards (`Context.mergesOff`).
+ *
  * ---------------------------------------------------------------------------
  * THE BASH HALF.
  *
@@ -292,7 +297,7 @@ const GRAFT_STATE = /(?:^|\/)\.git\/(?:graft|agit)(?:\/|$)/
 export const isGraftState = (path) => GRAFT_STATE.test(String(path).replace(/\\/g, '/'))
 
 /**
- * @typedef {{ rel: string, policy: import('../protected.mjs').Policy, grant: import('../maintainer.mjs').GrantView }} Lookup
+ * @typedef {{ rel: string, policy: import('../protected.mjs').Policy, grant: import('../maintainer.mjs').GrantView, mergesOff?: () => boolean }} Lookup
  * @typedef {(path: string, cwd: string) => Lookup | null} LookupFn
  */
 
@@ -407,7 +412,13 @@ export function dirtyVerdict({ cwd, lookup }) {
       const abs = resolve(root, path)
       return keyDiffers(before, existsSync(abs) ? readFileSync(abs, 'utf8') : null, key)
     }
-    const v = judge({ paths: [found.rel], policies: [found.policy], grant: found.grant, keyChanged })
+    const v = judge({
+      paths: [found.rel],
+      policies: [found.policy],
+      grant: found.grant,
+      keyChanged,
+      mergesOff: found.mergesOff,
+    })
     if (v.ok) continue
     for (const h of [...v.impossible, ...v.protected]) hits.push({ path, why: h.why })
     if (v.protected.length) grant = found.grant
@@ -446,6 +457,7 @@ function judgePath({ path, cwd, lookup, how = '', keyChanged = null }) {
     policies: [found.policy],
     grant: found.grant,
     keyChanged: keyChanged ? (_rel, key) => keyChanged(abs, key) : null,
+    mergesOff: found.mergesOff,
   })
   if (v.impossible.length) return impossibleReason(v.impossible[0], how)
   if (v.ok) return null
@@ -531,7 +543,17 @@ export function makeLookup(session, { env = process.env } = {}) {
       } catch {
         // No grant readable is no grant.
       }
-      entry = { policy, grant }
+      /** @type {boolean | undefined} */
+      let off
+      const mergesOff = () => {
+        try {
+          off ??= ctx.mergesOff() !== null
+        } catch {
+          off = false // unreadable lifts nothing
+        }
+        return off
+      }
+      entry = { policy, grant, mergesOff }
       cache.set(ctx, entry)
     }
     return { rel: normalise(rel), ...entry }

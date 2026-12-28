@@ -33,7 +33,7 @@ Lands the worktree's changes to the named paths as one commit on `<branch>`.
 | --- | --- |
 | `--paths a,b` | Paths the commit carries. |
 | `--all` | Every dirty path, untracked included. |
-| `--base <b>` | Branch to create `<branch>` from and open the PR against. Default: `baseBranch`, else the repository's default branch. Must be in `mergeableBases` when the publish creates the branch or opens the PR; a maintainer grant with the `merge` scope lifts this. |
+| `--base <b>` | Branch to create `<branch>` from and open the PR against. Default: `baseBranch`, else the repository's default branch. Must be in `mergeableBases` when the publish creates the branch or opens the PR; a maintainer grant with the `merge` scope lifts this. Any branch with [`agentMerges: false`](/reference/graft/configuration/#agents-that-never-merge). |
 | `--pr <title>` | Open a PR with this title. |
 | `--pr-body`, `--pr-body-file` | PR body, inline or from a file. |
 | `--draft` | Open the PR as a draft. For an open PR, use `graft pr draft`. |
@@ -44,7 +44,7 @@ Lands the worktree's changes to the named paths as one commit on `<branch>`.
 | `--allow-displacement` | Publish even though it reverts changes on the branch. |
 | `--stale-base-ok` | Publish onto a base other than the one `graft validate` recorded. |
 
-Git hooks run, in order, at the equivalent moments: `pre-commit`, `prepare-commit-msg`, `commit-msg`, `pre-push`. Output ends with `commit: … [Verified]`, a `pr:` URL when `--pr` was given, and the [`graft status`](#graft-status) verdict.
+Git hooks run, in order, at the equivalent moments: `pre-commit`, `prepare-commit-msg`, `commit-msg`, `pre-push`. With `agentMerges: false`, the output lists the code owners who must review, with their paths, and a publish straight onto a branch PRs land on is refused. Output ends with `commit: … [Verified]`, a `pr:` URL when `--pr` was given, and the [`graft status`](#graft-status) verdict.
 
 ### `graft merge`
 
@@ -73,7 +73,7 @@ graft pr approve <n> --as <login> --head <sha>
 
 | Verb | Behaviour |
 | --- | --- |
-| `pr merge` | Merges the PR if the [merge policy](/reference/graft/refusals/#graft-pr-merge-refusals) allows. `--auto` arms auto-merge; a PR that is already mergeable is merged at once. After a merge, run inside the PR's own worktree, it runs `graft worktree done` there. A failure there is reported and does not fail the merge. |
+| `pr merge` | Merges the PR if the [merge policy](/reference/graft/refusals/#graft-pr-merge-refusals) allows. Always refused with `agentMerges: false`. `--auto` arms auto-merge; a PR that is already mergeable is merged at once. After a merge, run inside the PR's own worktree, it runs `graft worktree done` there. A failure there is reported and does not fail the merge. |
 | `pr update` | Brings the PR up to date with its base. |
 | `pr ready`, `pr draft` | Marks the PR ready for review, or turns it into a draft. A draft is never merged. |
 | `pr approval` | Prints, as JSON, whether an issue labelled `needs:approval` holds the PR, and whether a person has approved its head: `{ held, issues, head, approved, by, at, changesRequested, why }`. |
@@ -141,7 +141,7 @@ The last line is `nothing local that GitHub does not have` when GitHub holds eve
 | Verb | Usage | Behaviour |
 | --- | --- | --- |
 | `graft validate` | `graft validate [--base <b>] [-- <command…>]` | Runs `validate.command` (or the given command) and records the base it was green on, for this worktree only. `graft publish` ignores and deletes a record made in another worktree. |
-| `graft protected` | `graft protected [paths…] [--changed] [--ref <ref>]` | What CODEOWNERS and `.graft.json` protect, and why. |
+| `graft protected` | `graft protected [paths…] [--changed] [--ref <ref>]` | What CODEOWNERS and `.graft.json` protect, and why. Says when agents never merge here, so CODEOWNERS paths need no grant. |
 | `graft maintainer` | see below | Scoped, session-bound grants. |
 
 ```
@@ -154,7 +154,7 @@ graft maintainer revoke [--session <id>]
 | --- | --- |
 | `protected` (default) | Editing and publishing protected paths. The PR still needs code-owner review. |
 | `no-verify` | Publishing without the repository's git hooks. |
-| `merge` | `graft pr merge` past the local merge policy (base, protected paths, red base), and `graft publish` onto a base outside `mergeableBases`. |
+| `merge` | `graft pr merge` past the local merge policy (base, protected paths, red base), and `graft publish` onto a base outside `mergeableBases`. Lifts nothing with `agentMerges: false`. |
 
 A grant binds one session: the one it is typed into, or `--session`. Default expiry 4 hours, maximum 24. A grant run by the agent itself is refused. Grants and their log live in `<git-common-dir>/graft/`.
 
@@ -166,7 +166,7 @@ A grant binds one session: the one it is typed into, or `--session`. Default exp
 | `graft setup app` | `graft setup app [--owner <user> \| --org <org>] [--name <app-name>] [--projects] [--no-wait] [--yes]` | Creates the GitHub App through the manifest flow, stores its key, opens the install page. Default name `<owner>-agents`. `--projects` adds organisation Projects write. |
 | `graft setup app --manual` | `graft setup app --manual [--app-id <id>] [--key <pem>]` | Registers an existing App. |
 | `graft setup project` | see below | Writes `.graft.json`, CODEOWNERS and `.claude/settings.json`; creates or extends the base branch ruleset. |
-| `graft doctor` | `graft doctor` | Checks the machine and repository. `✗` is broken; `!` works with less protection than it appears. A hook missing from `.claude/settings.json` is a `!`: run `graft setup project` to add it. In a Claude Code desktop session, also warns when the current worktree is not bootstrapped. Also flags session state inherited from another checkout, lapsed grant files, and a missing `.claude/skills` the main checkout has. |
+| `graft doctor` | `graft doctor` | Checks the machine and repository. Names the bases agents may merge into, or the file that says agents never merge. `✗` is broken; `!` works with less protection than it appears. A hook missing from `.claude/settings.json` is a `!`: run `graft setup project` to add it. In a Claude Code desktop session, also warns when the current worktree is not bootstrapped. Also flags session state inherited from another checkout, lapsed grant files, and a missing `.claude/skills` the main checkout has. |
 | `graft hook` | `graft hook <guard-credentials\|guard-protected\|check-protected\|guard-pr-writes\|sync-worktree\|finish-worktree\|warn-worktree\|session-check\|bootstrap-worktree>` | Claude Code hook entry points. Read the event JSON on stdin. `graft hook <name> --help` (or `-h`) prints what the hook is for, the event it expects and what it may change, and runs nothing. With stdin on a terminal a hook refuses to run; with empty stdin it does nothing. |
 
 `graft setup project` wires each hook into `.claude/settings.json`:
@@ -175,8 +175,8 @@ A grant binds one session: the one it is typed into, or `--session`. Default exp
 | --- | --- | --- |
 | `guard-credentials` | PreToolUse `Bash` | Denies commands that would use a human's credentials. |
 | `guard-pr-writes` | PreToolUse `Bash` | Denies merges that do not go through `graft pr merge`. |
-| `guard-protected` | PreToolUse `Bash`, `Write\|Edit\|MultiEdit\|NotebookEdit` | Denies writes to CODEOWNERS paths without a grant. |
-| `check-protected` | PostToolUse `Bash` | After each Bash call, runs `git status` and blocks on CODEOWNERS paths left changed without a grant, however they were written (an interpreter heredoc, a script). The block names each path and tells the agent to revert it or get a grant. It never reverts anything itself. |
+| `guard-protected` | PreToolUse `Bash`, `Write\|Edit\|MultiEdit\|NotebookEdit` | Denies writes to protected paths without a grant. With `agentMerges: false`, a path only CODEOWNERS protects needs none. |
+| `check-protected` | PostToolUse `Bash` | After each Bash call, runs `git status` and blocks on the same paths left changed without a grant, however they were written (an interpreter heredoc, a script). The block names each path and tells the agent to revert it or get a grant. It never reverts anything itself. |
 | `sync-worktree` | PostToolUse `EnterWorktree` | Bootstraps a new worktree: records the commit it starts on, fast-forwards it to the base branch, then runs `worktreeSetup`. |
 | `finish-worktree` | PreToolUse `ExitWorktree` | CLI sessions. Runs `graft worktree done` before a `remove`, and denies the remove when the worktree holds work GitHub does not have. |
 | `warn-worktree` | Stop | Claude desktop sessions only (`CLAUDE_CODE_ENTRYPOINT=claude-desktop`). The desktop app never calls `ExitWorktree`: it deletes the worktree when it archives the session. At the end of each turn this hook asks GitHub whether the worktree holds unpublished commits or uncommitted paths, and shows a warning naming them. It changes nothing and never blocks. It is silent in the main checkout, when GitHub holds everything, and when the check fails or takes longer than 8 seconds. |

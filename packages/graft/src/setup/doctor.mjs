@@ -370,9 +370,22 @@ export async function run(argv, deps = {}) {
       }
     }
   }
-  if (base) {
-    const bases = mergeableBases(ctx.config, base)
-    add(ok(`base ${base}; agents may merge into: ${bases.length ? bases.join(', ') : 'nothing (humans merge)'}`))
+  try {
+    const off = ctx.mergesOff({ repo: owner ? `${owner}/${repo}` : null, branch: ctx.policyBranch() ?? base })
+    if (off) add(ok(`${base ? `base ${base}; ` : ''}agents never merge here (agentMerges is false in ${off})`))
+    else if (base) {
+      const bases = mergeableBases(ctx.config, base)
+      add(ok(`base ${base}; agents may merge into: ${bases.length ? bases.join(', ') : 'nothing (humans merge)'}`))
+    }
+    if (!off && ctx.config.agentMerges === false)
+      add(
+        warn(
+          'agentMerges is false in this worktree only',
+          'it counts once it is on the base branch and fetched here; until then agents may merge',
+        ),
+      )
+  } catch (err) {
+    add(fail('agentMerges', /** @type {Error} */ (err).message))
   }
 
   // --- CODEOWNERS -----------------------------------------------------------
