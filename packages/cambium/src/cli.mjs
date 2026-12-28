@@ -10,8 +10,10 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { issueRefs } from './blockers.mjs'
 import { loadConfig } from './config.mjs'
+import { deviceCmd } from './device-cli.mjs'
 import { collectGarbage, describe, diskLow } from './gc.mjs'
 import { acquireLock, readHeartbeat, realDeps, runDaemon } from './daemon.mjs'
+import { describeDevices } from './device-slots.mjs'
 import { plist, plistPath } from './launchd.mjs'
 import { openStore } from './store.mjs'
 import { REPO_GRAPHS, runIssue } from './graph-engine.mjs'
@@ -62,6 +64,11 @@ export const HELP = `cambium ${VERSION} — the scheduler daemon
                                         remove finished ones (issue closed, PR merged, only untracked files left)
                                         and stale ones; on low disk, delete rebuildable output first; skip live
                                         workers and live Claude Code sessions
+  cambium device claim (<simulator UDID | emulator serial | AVD name> | --prefix <text>) [--wait <seconds>]
+                                        for a worker: take a slot before booting a simulator or emulator. Waits
+                                        its turn; exit 75: no slot yet, ask again; exit 3: the job is at its limit
+  cambium device release <name>         shut the device down and give its slot back
+  cambium device list                   the job's slots and devices, and why cambium shut one down
   cambium install [--dry-run]           write the launchd agent (KeepAlive); --dry-run prints it
   cambium update [--check] [--version <v>]
                                         install the latest (or <v>) from npm into this global install, then
@@ -111,6 +118,7 @@ async function withTelemetry(deps, io, config, fn) {
  *   exec?: import('./update.mjs').Exec,
  *   uid?: number,
  *   stdin?: () => Promise<string>,
+ *   devices?: import('./devices.mjs').DeviceSys,
  * }} IO
  */
 
@@ -141,7 +149,8 @@ export async function main(argv, io) {
       return fail(io, `update: ${/** @type {Error} */ (err)?.message ?? err}`)
     }
   }
-  const cfgFlag = flag(rest, '--config')
+  // A worker's `cambium device` must reach the daemon that started it, whatever config that one was given.
+  const cfgFlag = flag(rest, '--config') ?? (verb === 'device' ? io.env.CAMBIUM_CONFIG : undefined)
   let config
   let cfgPath = ''
   try {
@@ -149,7 +158,7 @@ export async function main(argv, io) {
   } catch (err) {
     return fail(io, /** @type {Error} */ (err).message)
   }
-  const depsFor = io.deps ?? ((c) => realDeps(c, { echo: io.out }))
+  const depsFor = io.deps ?? ((c) => realDeps(c, { echo: io.out, configPath: resolve(cfgPath) }))
 
   switch (verb) {
     case 'start': {
@@ -189,6 +198,8 @@ export async function main(argv, io) {
       return decideCmd(config, rest, io)
     case 'answer':
       return answerCmd(config, rest, io)
+    case 'device':
+      return deviceCmd(config, rest, io)
     case 'install':
       return install(cfgPath, config, io, has(rest, '--dry-run'))
   }
@@ -412,6 +423,7 @@ function status(config, io, json) {
       `  ${w.repo}#${w.issue} ${w.phase} attempt ${w.attempt} pid ${w.pid}${w.alive ? '' : ' (gone)'} ` +
         `${Math.round(w.elapsedMs / 60000)}/${Math.round(w.wallClockMs / 60000)} min · ${w.logs.stdout}`,
     )
+  for (const line of describeDevices(hb.devices)) io.out(line)
   if (hb.gc?.kept.length) {
     io.out(`worktrees kept by the gc sweep of ${hb.gc.at} (sizes are upper bounds: worktrees share files):`)
     for (const k of hb.gc.kept)

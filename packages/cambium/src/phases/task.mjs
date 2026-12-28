@@ -1,14 +1,15 @@
 // @ts-check
 import { NEEDS_APPROVAL } from '../labels.mjs'
+import { deviceRule } from '../device-slots.mjs'
 
 /**
  * @param {{
  *   repo: string, issue: import('../github.mjs').Issue, marker: import('../marker.mjs').Marker,
  *   branch: string, pr: import('../github.mjs').PullRequest | null, agentsMd: string | null, maxAttempts: number,
- *   merge: import('../config.mjs').MergePolicy,
+ *   merge: import('../config.mjs').MergePolicy, devices: import('../config.mjs').DeviceLimits,
  * }} input
  */
-export function taskPrompt({ repo, issue, marker, branch, pr, agentsMd, maxAttempts, merge }) {
+export function taskPrompt({ repo, issue, marker, branch, pr, agentsMd, maxAttempts, merge, devices }) {
   const approval = issue.labels.includes(NEEDS_APPROVAL)
   const merges =
     merge !== 'green'
@@ -37,7 +38,7 @@ Rules:
 - Do not touch labels or the issue body (\`graft issue label\` / \`graft issue edit\` are denied); cambium moves the queue.
 - An acceptance check still open when you stop (one you could not do or verify): leave the PR a draft and say in its body what is open. Open it with \`graft publish … --pr "<title>" --draft\`, or turn an open one into a draft with \`graft pr draft <n>\`. A draft is never merged. Every check done on a draft PR: \`graft pr ready <n>\`.
 - Exiting without a published PR counts as a failed attempt.
-${
+${deviceRule(devices)}${
   approval
     ? `- This issue is labelled \`${NEEDS_APPROVAL}\`: only a person approves its PR. Never approve it, merge it or take the label off.\n`
     : ''

@@ -22,6 +22,7 @@ Steps act once; waits hold until polled ready. Each node declares the queue labe
 | Release    | [Release graphs](#release-prepare) per repo.                                                          |
 | Stalls     | Warns once about each [stalled](#stalled-merges) PR that is not an agent's.                           |
 | Upkeep     | Reaper, [stall](#stall) fallback, then the [rescue](#rescue) sweep.                                   |
+| Devices    | Lists booted simulators and emulators, and shuts down those of jobs that are over ([configuration](/reference/cambium/configuration/#devices)). Also runs while paused. |
 | Heartbeat  | Writes the [state file](/reference/cambium/heartbeat/).                                               |
 
 ## task

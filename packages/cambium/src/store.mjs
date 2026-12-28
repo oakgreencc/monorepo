@@ -13,11 +13,21 @@ import { DatabaseSync } from 'node:sqlite'
  * @typedef {{
  *   repo: string, issue: number, phase: string, pid: number, worktree: string, branch: string,
  *   attempt: number, startedAt: number, host: string, stdout: string, stderr: string, killedReason: string | null,
- *   traceparent: string | null, failures: number, retryAt: number | null, traced: boolean,
+ *   traceparent: string | null, failures: number, retryAt: number | null, traced: boolean, waitedMs: number,
  * }} Worker
  *   `traceparent`: the span of the step that started it, when traced; its `claude.*` spans go under it on exit.
  *   `failures`, `retryAt`: consecutive failed reconciles of this row and when the next may run (tick-ctx.mjs `eachWorker`).
  *   `traced`: its `claude.*` spans were emitted; they are emitted once, however often the row is polled.
+ *   `waitedMs`: how long it has waited for a device slot, which its wall-clock cap leaves out.
+ * @typedef {'exact' | 'prefix'} ClaimKind
+ * @typedef {'waiting' | 'held' | 'released' | 'ended'} ClaimState
+ * @typedef {{
+ *   id: number, run: string, kind: ClaimKind, key: string, state: ClaimState, at: number, seenAt: number,
+ *   owned: boolean,
+ * }} Claim
+ *   A run's claim on a device slot (device-slots.mjs has the rules). `run`: the worker's `CAMBIUM_RUN`. `at`: when it
+ *   got into `state`; waiters are served in that order. `seenAt`: when its waiting command last asked. `owned`: the
+ *   run has held it before.
  */
 
 export const MODES = /** @type {const} */ (['running', 'paused', 'draining'])
@@ -28,7 +38,16 @@ CREATE TABLE IF NOT EXISTS workers (
   worktree TEXT NOT NULL, branch TEXT NOT NULL, attempt INTEGER NOT NULL, started_at INTEGER NOT NULL,
   host TEXT NOT NULL, stdout TEXT NOT NULL, stderr TEXT NOT NULL, killed_reason TEXT, traceparent TEXT,
   failures INTEGER NOT NULL DEFAULT 0, retry_at INTEGER, traced INTEGER NOT NULL DEFAULT 0,
+  waited_ms INTEGER NOT NULL DEFAULT 0, waited_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo, issue)
+);
+CREATE TABLE IF NOT EXISTS device_claims (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+  state TEXT NOT NULL, at INTEGER NOT NULL, seen_at INTEGER NOT NULL, owned INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (run, kind, key)
+);
+CREATE TABLE IF NOT EXISTS device_notices (
+  run TEXT NOT NULL, device TEXT NOT NULL, message TEXT NOT NULL, PRIMARY KEY (run, device)
 );
 CREATE TABLE IF NOT EXISTS control (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS costs (
@@ -57,6 +76,19 @@ const toWorker = (r) => ({
   failures: Number(r.failures ?? 0),
   retryAt: r.retry_at == null ? null : Number(r.retry_at),
   traced: Boolean(r.traced),
+  waitedMs: Number(r.waited_ms ?? 0),
+})
+
+/** @param {any} r @returns {Claim} */
+const toClaim = (r) => ({
+  id: Number(r.id),
+  run: r.run,
+  kind: r.kind,
+  key: r.key,
+  state: r.state,
+  at: Number(r.at),
+  seenAt: Number(r.seen_at),
+  owned: Boolean(r.owned),
 })
 
 /** @param {string} path a file, or `:memory:` */
@@ -72,6 +104,8 @@ export function openStore(path) {
     failures: 'INTEGER NOT NULL DEFAULT 0',
     retry_at: 'INTEGER',
     traced: 'INTEGER NOT NULL DEFAULT 0',
+    waited_ms: 'INTEGER NOT NULL DEFAULT 0',
+    waited_at: 'INTEGER NOT NULL DEFAULT 0',
   }
   for (const [name, type] of Object.entries(added))
     if (!cols.some((c) => c.name === name)) db.exec(`ALTER TABLE workers ADD COLUMN ${name} ${type}`)
@@ -90,7 +124,7 @@ export function openStore(path) {
       const r = db.prepare('SELECT * FROM workers WHERE repo = ? AND issue = ?').get(repo, issue)
       return r ? toWorker(r) : null
     },
-    /** @param {Omit<Worker, 'killedReason' | 'traceparent' | 'failures' | 'retryAt' | 'traced'> & { traceparent?: string | null }} w */
+    /** @param {Omit<Worker, 'killedReason' | 'traceparent' | 'failures' | 'retryAt' | 'traced' | 'waitedMs'> & { traceparent?: string | null }} w */
     addWorker(w) {
       db.prepare(
         `INSERT OR REPLACE INTO workers (repo, issue, phase, pid, worktree, branch, attempt, started_at, host, stdout, stderr, killed_reason, traceparent)
@@ -137,6 +171,58 @@ export function openStore(path) {
     removeWorker(repo, issue) {
       db.prepare('DELETE FROM workers WHERE repo = ? AND issue = ?').run(repo, issue)
     },
+    /**
+     * The run waited for a device slot from `from` to `to`. Time already counted (two commands waiting at once) is
+     * not counted again. @param {string} run @param {number} from @param {number} to
+     */
+    addWaited(run, from, to) {
+      db.prepare(
+        'UPDATE workers SET waited_ms = waited_ms + MAX(0, ? - MAX(?, waited_at)), waited_at = MAX(?, waited_at) WHERE stdout = ?',
+      ).run(to, from, to, run)
+    },
+    /**
+     * Run `fn` holding the database's write lock, so no other process changes anything between its reads and writes.
+     * @template T @param {() => T} fn @returns {T}
+     */
+    atomically(fn) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const out = fn()
+        db.exec('COMMIT')
+        return out
+      } catch (err) {
+        db.exec('ROLLBACK')
+        throw err
+      }
+    },
+    /** Every claim on a device slot, the longest in its state first. @returns {Claim[]} */
+    claims: () => db.prepare('SELECT * FROM device_claims ORDER BY at, id').all().map(toClaim),
+    /** Write a run's claim, replacing the one it has on the same key. @param {Omit<Claim, 'id'>} c */
+    putClaim(c) {
+      db.prepare(
+        `INSERT INTO device_claims (run, kind, key, state, at, seen_at, owned) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(run, kind, key) DO UPDATE SET state = excluded.state, at = excluded.at, seen_at = excluded.seen_at,
+           owned = excluded.owned`,
+      ).run(c.run, c.kind, c.key, c.state, c.at, c.seenAt, Number(c.owned))
+    },
+    /** @param {number} id */
+    dropClaim(id) {
+      db.prepare('DELETE FROM device_claims WHERE id = ?').run(id)
+    },
+    /** Something to tell a run about one of its devices, the next time it asks. @param {string} run @param {string} device @param {string} message */
+    putNotice(run, device, message) {
+      db.prepare('INSERT OR REPLACE INTO device_notices (run, device, message) VALUES (?, ?, ?)').run(
+        run,
+        device,
+        message,
+      )
+    },
+    /** A run's notices, each returned once. @param {string} run @returns {string[]} */
+    takeNotices: (run) =>
+      db
+        .prepare('DELETE FROM device_notices WHERE run = ? RETURNING message')
+        .all(run)
+        .map((/** @type {any} */ r) => r.message),
     /**
      * Add one worker run to a repo's ledger for `day` (`YYYY-MM-DD`, UTC) and phase.
      * @param {string} repo @param {string} day @param {string} phase @param {import('./cost.mjs').Tally} run

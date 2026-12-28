@@ -447,6 +447,7 @@ test('store: workers and mode survive a reopen', () => {
     attempt: 2,
     startedAt: 123,
     host: 'mac',
+    waitedMs: 0,
     stdout: 'o',
     stderr: 'e',
     killedReason: 'cap',
