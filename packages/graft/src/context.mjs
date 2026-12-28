@@ -21,10 +21,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { loadProjectConfig, parseRemote } from './config.mjs'
+import { loadProjectConfig, machineMergesOff, parseRemote } from './config.mjs'
 import { clientFor } from './github/app.mjs'
 import { currentSession, grantsDir, listLive, logPath, readGrant } from './maintainer.mjs'
-import { policyFrom, readAtRef, readAtRoot } from './protected.mjs'
+import { mergesOffIn, policyFrom, readAtRef, readAtRoot } from './protected.mjs'
 import { gitDir as gitDirOf, gitCommonDir as gitCommonDirOf } from './worktree-state.mjs'
 
 /** The git subcommands graft runs that reach the remote. Never `push`: graft does not push. */
@@ -144,13 +144,7 @@ export function resolveContext({
           if (!owner || !repo) throw new Error(`not an owner/repo: ${named}`)
           return { owner, repo, full: `${owner}/${repo}` }
         }
-        let url = ''
-        try {
-          url = git(['remote', 'get-url', 'origin']).trim()
-        } catch {
-          // handled below
-        }
-        const parsed = parseRemote(url)
+        const parsed = ctx.originRepo()
         if (!parsed)
           throw new Error(
             'cannot tell which GitHub repository this is: no github.com `origin` remote. ' +
@@ -158,6 +152,15 @@ export function resolveContext({
           )
         return { ...parsed, full: `${parsed.owner}/${parsed.repo}` }
       })
+    },
+
+    /** `{ owner, repo }` of the `origin` remote, or `null` when it is not a github.com one. */
+    originRepo() {
+      try {
+        return parseRemote(git(['remote', 'get-url', 'origin']).trim())
+      } catch {
+        return null
+      }
     },
 
     /** An authenticated client for the repo's owner, as the App. */
@@ -187,6 +190,10 @@ export function resolveContext({
       } catch {
         // An unreadable .graft.json falls through to the remote's HEAD.
       }
+      return ctx.originHead()
+    },
+    /** The default branch as of the last fetch (`origin/HEAD`), or `null`. */
+    originHead() {
       try {
         return git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
           .trim()
@@ -234,6 +241,44 @@ export function resolveContext({
     /** The protection policy as `ref` has it — what GitHub will enforce. */
     policyAt(ref) {
       return once(`policy:${ref}`, () => policyFrom(readAtRef(git, ref)))
+    },
+
+    /**
+     * The branch whose committed policy speaks for the repository: the
+     * `baseBranch` the default branch's own policy names, else the default
+     * branch. The worktree's `baseBranch` counts only while the default branch
+     * has no policy, so an uncommitted edit cannot point somewhere else.
+     * Not memoised: a caller may fetch between two reads.
+     *
+     * @returns {string | null}
+     */
+    policyBranch() {
+      const head = ctx.originHead()
+      const committed = head ? policyFrom(readAtRef(git, `origin/${head}`)) : null
+      if (committed?.configSource || committed?.configProblem) return committed.config.baseBranch ?? head
+      return ctx.baseBranchOffline()
+    },
+
+    /**
+     * Where it says agents never merge in `repo` (default: this checkout's):
+     * forest.json, or the policy committed on `branch` as fetched. Never the
+     * worktree's copy, which an agent could have edited: this setting lifts the
+     * CODEOWNERS gate as well as forbidding the merge. `null`: agents may merge.
+     * Throws when forest.json is not valid.
+     *
+     * @param {{ repo?: string | null, branch?: string | null }} [input]
+     * @returns {string | null}
+     */
+    mergesOff({ repo = null, branch = ctx.policyBranch() } = {}) {
+      const committed = branch ? ctx.policyAt(`origin/${branch}`) : null
+      const origin = ctx.originRepo()
+      const here = committed?.config.repo ?? (origin ? `${origin.owner}/${origin.repo}` : null)
+      const target = repo ?? here
+      const machine = target ? machineMergesOff(target, env) : null
+      if (machine || !committed || !branch) return machine
+      // This checkout's policy says nothing about another repository.
+      if (repo && here && repo.toLowerCase() !== here.toLowerCase()) return null
+      return mergesOffIn(committed, branch)
     },
   }
   return ctx

@@ -32,6 +32,7 @@
  *               GitHub's rulesets still apply; this lifts graft's opinion only.
  *               Also `graft publish` cutting a branch from, or opening a PR
  *               against, a base outside `mergeableBases` (a stacked PR).
+ *               Lifts nothing where `agentMerges` is false.
  *
  * `impossible` paths have no scope. No grant makes the App hold a permission
  * it does not have.

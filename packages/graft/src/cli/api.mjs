@@ -11,10 +11,10 @@ import { jobFailed, jobLines, runIdFrom, runLine } from '../actions-jobs.mjs'
 import { flag, has, positionals } from '../context.mjs'
 import { PublishError } from '../errors.mjs'
 import { refuseForgedApproval } from '../human-approval.mjs'
-import { reasonFor } from '../hooks/guard-pr-writes.mjs'
+import { mergesOffFor, reasonFor } from '../hooks/guard-pr-writes.mjs'
 import { retryServerErrors } from '../github/app.mjs'
 import { graphqlMergeField, hasMutation, restMergeTarget } from '../raw-merge.mjs'
-import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
+import { COMMON_VALUE_FLAGS, contextFrom, contextOptions } from './common.mjs'
 
 /**
  * The client, scoped to the right installation. `--repo` wins; else a
@@ -114,7 +114,7 @@ export async function runApi(argv, { client: given = null, sleep, report = toStd
   // A merge goes through `graft pr merge`, where the policy is — refused here,
   // before any client, so a runner without the hook is held to it too.
   const merge = restMergeTarget({ method, path })
-  if (merge) throw new PublishError(reasonFor([merge], 'call'))
+  if (merge) throw new PublishError(reasonFor([merge], 'call', mergesOffFor(merge, contextOptions(argv))))
   const bodyFile = flag(argv, '--body-file')
   const body = bodyFile ? readFileSync(resolve(bodyFile), 'utf8') : flag(argv, '--body')
   if (body) refuseForgedApproval(parsed(body))
@@ -174,7 +174,10 @@ export async function runGraphql(argv, { client: given = null, sleep, report = t
     return query ? 0 : 1
   }
   const field = graphqlMergeField(query)
-  if (field) throw new PublishError(reasonFor([{ kind: 'graphql', field }], 'call'))
+  if (field) {
+    const mergesOff = mergesOffFor({ repo: flag(argv, '--repo') }, contextOptions(argv))
+    throw new PublishError(reasonFor([{ kind: 'graphql', field }], 'call', mergesOff))
+  }
   const varsFile = flag(argv, '--vars-file')
   const varsRaw = varsFile ? readFileSync(resolve(varsFile), 'utf8') : flag(argv, '--vars')
   const vars = varsRaw ? JSON.parse(varsRaw) : {}

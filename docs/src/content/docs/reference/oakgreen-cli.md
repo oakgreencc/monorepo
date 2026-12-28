@@ -73,6 +73,7 @@ Each `projects` entry is one repository, keyed by `owner/name`.
 | `cambium` | Per-repository cambium settings: [cambium configuration](/reference/cambium/configuration/#projects). |
 | `mycelium` | Where the repository's intake comes from: [mycelium settings](/reference/mycelium/#settings). |
 | `canopy` | `{ "hidden": true }` leaves the repository off the page. |
+| `graft` | `{ "agentMerges": false }`: agents never merge here. See [graft configuration](/reference/graft/configuration/#agents-that-never-merge). |
 
 cambium acts on projects with a `path` or a `cambium` subsection, mycelium on those with a `mycelium` subsection, canopy on every one not hidden. A per-project secret is never written in `forest.json`: the project names its key in `~/.oakgreen/env` (`{ "env": "KEY" }`). Any other key in an entry is refused.
 

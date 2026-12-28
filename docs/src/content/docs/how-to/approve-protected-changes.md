@@ -29,6 +29,25 @@ An agent that hits a protected path stops and asks you for a grant. A grant lift
 
 A grant the agent runs itself is refused. Every grant is logged in `.git/graft/maintainer.log`.
 
+## Let agents propose any change and merge none
+
+If people merge every PR, grants for CODEOWNERS paths only get in the way. Turn agent merging off instead:
+
+1. Set it in one place:
+   - For everyone, add `"agentMerges": false` to `.graft.json` and merge that change into the base branch.
+   - For your machine only, add it to the repository's entry in `~/.oakgreen/forest.json`:
+
+     ```json
+     { "projects": { "owner/name": { "graft": { "agentMerges": false } } } }
+     ```
+
+   `false` in either place wins.
+2. Check it: `graft doctor` prints `agents never merge here` and the file that says so. For `.graft.json`, run `git fetch` first.
+
+Agents now edit and publish CODEOWNERS paths, and open PRs against any base, without a grant. You review and merge on GitHub.
+
+`protected.extra` paths, `.graft.json`, CODEOWNERS and `.claude/settings.json` still need a `protected` grant. Workflows stay out of reach. A `merge` grant does nothing. Details: [Agents that never merge](/reference/graft/configuration/#agents-that-never-merge).
+
 ## Check or end a grant
 
 ```sh

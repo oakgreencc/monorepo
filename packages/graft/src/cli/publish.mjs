@@ -9,7 +9,10 @@
  *   2. no-verify      skipping the repo's hooks needs a `no-verify` grant
  *   3. validated base the green you are relying on is about THIS base
  *   3b. stacked base  a new branch or PR only on a base agents may merge into
- *                     (gates/stacked-base.mjs); a `merge` grant lifts it
+ *                     (gates/stacked-base.mjs); a `merge` grant lifts it. Where
+ *                     agents never merge it is replaced by 3c
+ *   3c. landing       with `agentMerges: false`, no commit straight onto a
+ *                     branch PRs land on: that would be a merge
  *   4. the tree       built locally; the pre-commit hook runs here, and what it
  *                     stages ships
  *   5. the candidate  protection → displacement → payload, judged on the tree
@@ -117,6 +120,34 @@ async function stackedBaseGate({ ctx, base, newBranch, newPr }) {
   console.log(`stacked base \`${base}\` under maintainer grant (merge): "${/** @type {any} */ (view).grant.reason}"`)
 }
 
+/**
+ * Where it says agents never merge in this repository, or null. The policy branch is fetched first unless it is
+ * `base`, which already was.
+ *
+ * @param {{ ctx: Context, base: string }} input
+ */
+async function mergesOffFor({ ctx, base }) {
+  const branch = ctx.policyBranch() ?? (await ctx.defaultBranch())
+  if (branch !== base) tryFetch(ctx.git, branch)
+  return { mergesOff: ctx.mergesOff({ repo: ctx.repo().full, branch }), policyBranch: branch }
+}
+
+/**
+ * Landing gate. Where agents never merge, a commit put straight on a branch PRs land on is a merge by another name,
+ * and CODEOWNERS paths no longer need a grant that would have stopped it. No grant lifts this.
+ *
+ * @param {{ ctx: Context, branch: string, base: string, mergesOff: string | null, policyBranch: string }} input
+ */
+async function landingGate({ ctx, branch, base, mergesOff, policyBranch }) {
+  if (!mergesOff) return
+  const landing = [base, policyBranch, await ctx.defaultBranch(), ...mergeableBases(ctx.config, null)]
+  if (landing.includes(branch))
+    throw new PublishError(
+      `refusing to publish: \`${branch}\` is a branch pull requests land on, and agents never merge in this repository ` +
+        `(agentMerges is false in ${mergesOff}).\n\nPublish to a new branch and open a pull request; a person merges it.`,
+    )
+}
+
 /** Validated-base gate. See gates/validated-base.mjs. */
 function validatedBaseGate({ ctx, base, argv }) {
   const receipt = readReceipt({ gitDir: ctx.gitDir(), worktree: ctx.root })
@@ -195,9 +226,9 @@ async function openPr({ client, owner, repo, branch }) {
  * first, then the worktree's; the session's grant; the project's payload
  * limits; the command line's overrides. Prints what it let through.
  *
- * @param {{ ctx: Context, base: string, branch: string, argv: string[] }} input
+ * @param {{ ctx: Context, base: string, branch: string, argv: string[], mergesOff: string | null }} input
  */
-function candidateGate({ ctx, base, branch, argv }) {
+function candidateGate({ ctx, base, branch, argv, mergesOff }) {
   const policies = [ctx.localPolicy()]
   try {
     ctx.git(['rev-parse', '--verify', '--quiet', `origin/${base}^{commit}`])
@@ -217,6 +248,7 @@ function candidateGate({ ctx, base, branch, argv }) {
         allowDisplacement: has(argv, '--allow-displacement'),
       },
       names: { base, branch },
+      mergesOff,
     })
     for (const n of notes) console.log(n)
   }
@@ -298,6 +330,8 @@ export async function runPublish(argv, { client: given = null } = {}) {
 
   tryFetch(git, base) // the gates below fail closed on what they cannot see
   validatedBaseGate({ ctx, base, argv })
+  const { mergesOff, policyBranch } = await mergesOffFor({ ctx, base })
+  await landingGate({ ctx, branch, base, mergesOff, policyBranch })
 
   // READ-ONLY until every gate has passed: a refusal leaves nothing on GitHub.
   const { head, baseHead } = await resolveTarget({ client, owner, repo, branch, base })
@@ -306,7 +340,7 @@ export async function runPublish(argv, { client: given = null } = {}) {
   // Read before the write, said after the commit line: a branch nobody opened
   // a PR for is a branch CI never runs on.
   const existing = head ? await openPr({ client, owner, repo, branch }) : null
-  await stackedBaseGate({ ctx, base, newBranch: !head, newPr: Boolean(prTitle && !existing) })
+  if (!mergesOff) await stackedBaseGate({ ctx, base, newBranch: !head, newPr: Boolean(prTitle && !existing) })
 
   const { runner, hooks } = publishHooks({ ctx, skip: skipHooks, branch, remoteSha: head?.sha ?? null })
   const out = await publishWorktree({
@@ -321,7 +355,7 @@ export async function runPublish(argv, { client: given = null } = {}) {
     paths,
     report: (line) => console.error(line),
     hooks,
-    gate: candidateGate({ ctx, base, branch, argv }),
+    gate: candidateGate({ ctx, base, branch, argv, mergesOff }),
   })
   if (runner.ran.length) console.log(`hooks: ${runner.ran.join(', ')}`)
   if (out.created && baseHead) console.log(`created ${branch} from ${base} @ ${baseHead.sha.slice(0, 7)}`)
@@ -398,14 +432,18 @@ const MERGE_USAGE =
   'git add) as a two-parent commit GitHub creates, Verified as the App. No local commit is needed;\n' +
   'a merge already committed locally publishes the same way. --message overrides MERGE_MSG.'
 
-export async function runMerge(argv) {
+/**
+ * @param {string[]} argv
+ * @param {{ client?: import('../github/app.mjs').Client | null }} [deps]   as {@link runPublish}
+ */
+export async function runMerge(argv, { client: given = null } = {}) {
   if (has(argv, '--help')) {
     console.log(MERGE_USAGE)
     return 0
   }
   const [branch] = positionals(argv, [...COMMON_VALUE_FLAGS, '--message', '--base', '--allow-large'])
   if (!branch) throw new PublishError(MERGE_USAGE)
-  const ctx = contextFrom(argv)
+  const ctx = contextFrom(argv, { client: given })
   const { git } = ctx
   const skipHooks = noVerifyGate({ ctx, argv })
   const client = await ctx.client()
@@ -416,6 +454,8 @@ export async function runMerge(argv) {
   // A merge of the base in is exactly when the receipt matters: a receipt
   // older than the merge means the merged tree was never validated here.
   validatedBaseGate({ ctx, base, argv })
+  const { mergesOff, policyBranch } = await mergesOffFor({ ctx, base })
+  await landingGate({ ctx, branch, base, mergesOff, policyBranch })
 
   const head = await resolveBranch({ client, owner, repo, branch })
   if (!head)
@@ -433,7 +473,7 @@ export async function runMerge(argv) {
     message: flag(argv, '--message') ?? undefined,
     report: (line) => console.error(line),
     hooks,
-    gate: candidateGate({ ctx, base, branch, argv }),
+    gate: candidateGate({ ctx, base, branch, argv, mergesOff }),
   })
   if (out.kind === 'fast-forward') {
     console.log(`fast-forwarded ${full}@${branch} to ${out.commit.sha.slice(0, 7)}`)
