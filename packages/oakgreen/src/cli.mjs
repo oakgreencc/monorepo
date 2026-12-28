@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { parseArgs } from 'node:util'
+import { readMachine } from '@oakgreencc/cambium/limits'
 import { withEnvFile } from '@oakgreencc/mycelium/envfile'
 import { installAutoupdate } from './autoupdate.mjs'
 import { doctorOk, formatDoctor, runDoctor } from './doctor.mjs'
@@ -52,6 +53,7 @@ a "projects" map keyed by owner/name, then one section per service. Secrets live
  *   resolve?: (id: string) => string,
  *   which?: (name: string) => string | null,
  *   github?: import('./github.mjs').GithubClient,
+ *   readMachine?: import('./doctor.mjs').Context['readMachine'],
  *   uid?: number,
  *   platform?: string,
  *   exists?: (path: string) => boolean,
@@ -238,6 +240,7 @@ export async function main(argv, ports = {}) {
       nodeVersion,
       engines: PKG.engines.node,
       runTool,
+      readMachine: ports.readMachine ?? readMachine,
       which: ports.which ?? ((name) => which(name, { env })),
     })
     const ok = doctorOk(checks)

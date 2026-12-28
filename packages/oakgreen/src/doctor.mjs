@@ -1,11 +1,13 @@
 // @ts-check
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { suggestLimits } from '@oakgreencc/cambium/limits'
 import { envFilePath, legacyPaths, MIGRATE, oldShapeOf } from '@oakgreencc/graft/forest'
 import { LABEL_GUIDE_PATH } from './label-guide.mjs'
 import {
   QUEUE_LABELS,
   configuredRepos,
+  diskPaths,
   gitRoot,
   heartbeatFreshness,
   heartbeatPath,
@@ -15,7 +17,12 @@ import {
 } from './stack.mjs'
 
 /**
- * @typedef {{ name: string, ok: boolean, required: boolean, detail: string, fix: string | null }} Check
+ * @typedef {{ name: string, ok: boolean, required: boolean, detail: string, fix: string | null, data?: LimitData }} Check
+ * @typedef {import('@oakgreencc/cambium/limits').Machine} Machine
+ * @typedef {{
+ *   machine: Machine, deviceCost: import('@oakgreencc/cambium/limits').DeviceCost | null,
+ *   limits: import('@oakgreencc/cambium/limits').Limit[],
+ * }} LimitData the numbers behind a host-limit check, for `--json`
  * @typedef {{
  *   env: import('./stack.mjs').Env,
  *   home: string,
@@ -28,6 +35,7 @@ import {
  *   runTool: (tool: import('./tools.mjs').Tool, args: string[], opts?: { cwd?: string }) => Promise<import('./tools.mjs').Result>,
  *   github: import('./github.mjs').GithubClient,
  *   which: (name: string) => string | null,
+ *   readMachine: (paths: string[]) => Promise<Machine>,
  *   myceliumProjects?: { slug: string, env: import('./stack.mjs').Env }[],
  * }} Context
  */
@@ -126,6 +134,8 @@ export async function runDoctor(ctx) {
 
   const beat = heartbeatFreshness(heartbeatPath(loaded, ctx.home), ctx.now)
   checks.push(check('cambium heartbeat', beat.ok, beat.detail, 'cambium start --once, or check the launchd agent'))
+
+  checks.push(...(await limitChecks(ctx, loaded, present)))
 
   checks.push(...(await labelChecks(ctx, loaded.projects)))
   checks.push(...myceliumChecks(ctx.env, ctx.myceliumProjects ?? []))
@@ -232,6 +242,77 @@ async function cambiumStatusCheck(ctx, configured, configFile) {
   return check('cambium status', ok, detail, 'start the daemon: cambium install, then launchctl bootstrap')
 }
 
+/** The host-limit checks, and the settings each one covers. */
+const LIMIT_CHECKS = /** @type {const} */ ([
+  ['cambium devices', ['devices.']],
+  ['cambium task cap', ['phases.']],
+  ['cambium starts and gc', ['starts.', 'gc.']],
+])
+
+/**
+ * The host limits in forest.json against what suits this machine. Optional, and only a suggestion: nothing is written.
+ * @param {Context} ctx @param {import('@oakgreencc/graft/forest').Loaded} loaded @param {boolean} present
+ * @returns {Promise<Check[]>}
+ */
+async function limitChecks(ctx, loaded, present) {
+  const skipped = (/** @type {string} */ why, /** @type {string} */ fix) => [
+    check('cambium limits', false, `skipped: ${why}`, fix, false),
+  ]
+  if (!present || loaded.error) return skipped('no usable cambium config', 'oakgreen setup')
+  const section = loaded.section ?? {}
+  const machine = await ctx.readMachine(diskPaths(loaded, ctx.home))
+  let suggestion
+  try {
+    suggestion = suggestLimits(machine, section)
+  } catch (err) {
+    return skipped(/** @type {Error} */ (err).message, `correct the "cambium" section of ${loaded.path}`)
+  }
+  const { limits, reason, deviceCost } = suggestion
+  return LIMIT_CHECKS.map(([name, prefixes]) => {
+    const own = limits.filter((l) => prefixes.some((p) => l.name.startsWith(p)))
+    if (!own.length) return check(name, true, 'no Xcode or Android SDK, so no simulator limits to suggest', '', false)
+    // The reasoning is the same for all of them: said once.
+    const why = own[0] === limits[0] ? `\n${reason}` : ''
+    const wrong = own.filter((l) => l.state !== 'ok')
+    const said = (wrong.length ? wrong : own).map((l) => {
+      const short = l.name.replace(/^(devices|phases)\./, '')
+      if (l.state === 'unset') return `${short} not set, ${l.suggested} suits this machine`
+      return `${short} ${l.effective}${l.state === 'high' ? ' is too high' : l.state === 'low' ? ' is too low' : ''}${l.why ? `: ${l.why}` : ''}`
+    })
+    return {
+      ...check(name, !wrong.length, `${said.join('; ')}${why}`, limitFix(wrong, section, loaded.path), false),
+      data: { machine, deviceCost, limits: own },
+    }
+  })
+}
+
+/**
+ * The lines to paste for `wrong`: each a whole top-level key of the `cambium` section with what it already holds, so
+ * replacing the old one loses nothing.
+ * @param {import('@oakgreencc/cambium/limits').Limit[]} wrong @param {Record<string, any>} section @param {string} file
+ */
+function limitFix(wrong, section, file) {
+  const paste = wrong.filter((l) => l.state !== 'disk')
+  const full = wrong.filter((l) => l.state === 'disk').map((l) => Number(l.effective))
+  const next = structuredClone(section)
+  for (const { name, suggested } of paste) {
+    const keys = name.split('.')
+    const last = String(keys.pop())
+    let at = next
+    for (const k of keys) at = at[k] ??= {}
+    at[last] = suggested
+  }
+  const lines = [...new Set(paste.map((l) => l.name.split('.')[0]))].map(
+    (k) => `${JSON.stringify(k)}: ${JSON.stringify(next[k])}`,
+  )
+  return [
+    ...(full.length ? [`free up disk space, to at least ${Math.max(...full)} GB`] : []),
+    ...(lines.length
+      ? [`in the "cambium" section of ${file}, in place of any line of the same name:\n${lines.join(',\n')}`]
+      : []),
+  ].join('\n')
+}
+
 /** @param {Context} ctx @param {{ slug: string }[]} projects @returns {Promise<Check[]>} */
 async function labelChecks(ctx, projects) {
   const repos = configuredRepos({ repo: ctx.repo, slugs: projects.map((p) => p.slug) })
@@ -292,8 +373,10 @@ export const doctorOk = (checks) => checks.every((c) => c.ok || !c.required)
 /** @param {Check[]} checks */
 export function formatDoctor(checks) {
   const lines = checks.map((c) => {
-    const head = `${c.ok ? '✓' : '✗'} ${c.name}: ${c.detail}`
-    return c.ok ? head : `${head}${c.required ? '' : ' (optional)'}\n    fix: ${c.fix}`
+    const [first, ...more] = c.detail.split('\n')
+    const optional = c.ok || c.required ? '' : ' (optional)'
+    const head = [`${c.ok ? '✓' : '✗'} ${c.name}: ${first}${optional}`, ...more.map((l) => `    ${l}`)].join('\n')
+    return c.ok ? head : `${head}\n    fix: ${c.fix?.replaceAll('\n', '\n      ')}`
   })
   return `${lines.join('\n')}\n`
 }

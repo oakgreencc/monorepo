@@ -152,7 +152,7 @@ With `devices.minFreeDiskGb` set, the daemon reads the free disk every 10 second
 
 ### Choosing values
 
-The right values depend on the machine and the app under test, so measure them there:
+[`oakgreen doctor`](/reference/oakgreen-cli/#host-limits) suggests all three for the machine it runs on, with the lines to paste. The right values also depend on the app under test, so check them there:
 
 - `perHost`: boot devices one at a time, with the app running, until free memory stops recovering or swap keeps growing. Stay below that count, and leave room for the devices you boot yourself.
 - `perJob`: the most devices one test run needs at once. Keep it below `perHost`, or one job can make the others wait.
