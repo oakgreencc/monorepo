@@ -2,7 +2,7 @@
   "name": "@oakgreencc/plugin",
   "version": "0.2.0",
   "private": true,
-  "description": "The oakgreen agent plugin: a guided setup skill for the oakgreen stack and the /oakgreen:decide decision skill, packaged for Claude Code and Kiro.",
+  "description": "The oakgreen agent plugin: a guided setup skill for the oakgreen stack, the /oakgreen:decide decision skill and a visual review skill, packaged for Claude Code and Kiro.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -14,7 +14,8 @@
   },
   "devDependencies": {
     "oakgreen": "workspace:*",
-    "@oakgreencc/cambium": "workspace:*"
+    "@oakgreencc/cambium": "workspace:*",
+    "playwright-core": "1.65.0"
   },
   "files": [
     ".claude-plugin/",

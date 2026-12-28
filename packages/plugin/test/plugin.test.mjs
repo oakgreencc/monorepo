@@ -105,33 +105,34 @@ test('the skill drives the oakgreen CLI and ships no install scripts of its own'
   assert.deepEqual(scripts, [])
 })
 
-test('evals: wizard cases load in the claude plugin eval layout, and a trigger set', () => {
-  const evals = join(skillsDir, 'oakgreen-setup', 'evals')
-  const cases = readdirSync(evals).filter((d) => statSync(join(evals, d)).isDirectory())
-  assert.ok(cases.length >= 3, 'at least three wizard cases')
-  const allowed = new Set(['tags', 'max_turns', 'timeout_seconds', 'allowed_tools'])
-  for (const c of cases) {
-    const dir = join(evals, c)
-    const { fields, body } = frontmatter(readFileSync(join(dir, 'prompt.md'), 'utf8'))
-    for (const k of Object.keys(fields)) assert.ok(allowed.has(k), `${c}: unknown prompt setting ${k}`)
-    assert.ok(body.trim().length > 0, `${c}: prompt`)
-    const yaml = readFileSync(join(dir, 'case.yaml'), 'utf8')
-    assert.match(yaml, /^schema_version: "1\.1"$/m)
-    assert.match(yaml, new RegExp(`^name: ${c}$`, 'm'))
-    assert.match(yaml, /^expected_outcome: \|$/m)
-    const graders = readdirSync(join(dir, 'graders')).filter((f) => f.endsWith('.md'))
-    assert.ok(graders.length > 0, `${c}: graders`)
-    for (const g of graders) {
-      const { fields: gf, body: gb } = frontmatter(readFileSync(join(dir, 'graders', g), 'utf8'))
-      assert.equal(gf.type, 'llm')
-      assert.ok(gb.trim(), `${c}/${g}: statement`)
+for (const skill of ['oakgreen-setup', 'oakgreen-visual-review'])
+  test(`${skill} evals: cases load in the claude plugin eval layout, and a trigger set`, () => {
+    const evals = join(skillsDir, skill, 'evals')
+    const cases = readdirSync(evals).filter((d) => statSync(join(evals, d)).isDirectory())
+    assert.ok(cases.length >= 3, 'at least three cases')
+    const allowed = new Set(['tags', 'max_turns', 'timeout_seconds', 'allowed_tools'])
+    for (const c of cases) {
+      const dir = join(evals, c)
+      const { fields, body } = frontmatter(readFileSync(join(dir, 'prompt.md'), 'utf8'))
+      for (const k of Object.keys(fields)) assert.ok(allowed.has(k), `${c}: unknown prompt setting ${k}`)
+      assert.ok(body.trim().length > 0, `${c}: prompt`)
+      const yaml = readFileSync(join(dir, 'case.yaml'), 'utf8')
+      assert.match(yaml, /^schema_version: "1\.1"$/m)
+      assert.match(yaml, new RegExp(`^name: ${c}$`, 'm'))
+      assert.match(yaml, /^expected_outcome: \|$/m)
+      const graders = readdirSync(join(dir, 'graders')).filter((f) => f.endsWith('.md'))
+      assert.ok(graders.length > 0, `${c}: graders`)
+      for (const g of graders) {
+        const { fields: gf, body: gb } = frontmatter(readFileSync(join(dir, 'graders', g), 'utf8'))
+        assert.equal(gf.type, 'llm')
+        assert.ok(gb.trim(), `${c}/${g}: statement`)
+      }
     }
-  }
-  const trigger = JSON.parse(readFileSync(join(evals, 'trigger-eval.json'), 'utf8'))
-  assert.ok(trigger.every((q) => typeof q.query === 'string' && typeof q.should_trigger === 'boolean'))
-  assert.ok(trigger.filter((q) => q.should_trigger).length >= 8)
-  assert.ok(trigger.filter((q) => !q.should_trigger).length >= 8)
-})
+    const trigger = JSON.parse(readFileSync(join(evals, 'trigger-eval.json'), 'utf8'))
+    assert.ok(trigger.every((q) => typeof q.query === 'string' && typeof q.should_trigger === 'boolean'))
+    assert.ok(trigger.filter((q) => q.should_trigger).length >= 8)
+    assert.ok(trigger.filter((q) => !q.should_trigger).length >= 8)
+  })
 
 test('/oakgreen:decide: a command that hands its argument to the oakgreen-decide skill', () => {
   const { fields, body } = frontmatter(read('commands/decide.md'))
@@ -140,6 +141,17 @@ test('/oakgreen:decide: a command that hands its argument to the oakgreen-decide
   assert.match(body, /`oakgreen-decide` skill/)
   assert.match(body, /\$ARGUMENTS/)
   assert.ok(json('package.json').files.includes('commands/'), 'the command ships')
+})
+
+test('oakgreen-visual-review: ships its page and check, and keeps the rules that protect the person’s answer', () => {
+  const skill = read('skills/oakgreen-visual-review/SKILL.md')
+  const { description } = frontmatter(skill).fields
+  for (const ask of ['show me options for', 'A/B this design']) assert.ok(description.includes(ask), ask)
+  for (const file of ['assets/starter.html', 'scripts/check.mjs']) assert.ok(skill.includes(`](${file})`), file)
+  assert.ok(json('package.json').files.includes('skills/'), 'the skill ships')
+  assert.match(skill, /updating it needs the person's approval in this session/)
+  assert.match(skill, /one self-contained HTML file/)
+  assert.match(skill, /\*\*A code is provisional\.\*\*/)
 })
 
 test('oakgreen-decide: drives the cambium decide verbs that exist, with both lens templates and the session rules', () => {

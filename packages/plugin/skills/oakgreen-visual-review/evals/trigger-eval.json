@@ -1,0 +1,82 @@
+[
+  {
+    "query": "show me options for the empty state on the inbox screen",
+    "should_trigger": true
+  },
+  {
+    "query": "A/B this design: the current pricing card against one with the price on top",
+    "should_trigger": true
+  },
+  {
+    "query": "mock up 3 versions of the nav bar so I can pick one, we have a DESIGN.md",
+    "should_trigger": true
+  },
+  {
+    "query": "what would the dashboard look like with tighter rows? want to compare to what we have now before you change it",
+    "should_trigger": true
+  },
+  {
+    "query": "not sure about the accent colour. can I see teal vs indigo on the real login screen, light and dark",
+    "should_trigger": true
+  },
+  {
+    "query": "issue #88 needs me to choose between tabs and a sidebar, make something I can click through",
+    "should_trigger": true
+  },
+  {
+    "query": "give me a side by side of the old and new onboarding step with a few button styles to choose from",
+    "should_trigger": true
+  },
+  {
+    "query": "which of these icon sets fits better? put them in the actual toolbar so i can look",
+    "should_trigger": true
+  },
+  {
+    "query": "I want to try a few font sizes for the article page and tell you which one to build",
+    "should_trigger": true
+  },
+  {
+    "query": "can you do one of those pages where I tap options and send you back 1B 2A, for the footer this time",
+    "should_trigger": true
+  },
+  {
+    "query": "build the header we agreed on: 48px high, wordmark only, see issue #12",
+    "should_trigger": false
+  },
+  {
+    "query": "does the new settings page match the figma? list what is off",
+    "should_trigger": false
+  },
+  {
+    "query": "compare zustand and redux toolkit for our state, pros and cons",
+    "should_trigger": false
+  },
+  {
+    "query": "A/B test the signup flow in production with a 50/50 feature flag",
+    "should_trigger": false
+  },
+  {
+    "query": "the button is cut off on iphone se, fix it",
+    "should_trigger": false
+  },
+  {
+    "query": "make a chart of weekly signups from data.csv, side by side with last year",
+    "should_trigger": false
+  },
+  {
+    "query": "review this PR's CSS for unused selectors",
+    "should_trigger": false
+  },
+  {
+    "query": "write a DESIGN.md for this repo from the code we have",
+    "should_trigger": false
+  },
+  {
+    "query": "show me the options for the cambium cli dispatch command",
+    "should_trigger": false
+  },
+  {
+    "query": "/oakgreen:decide acme/widgets#42",
+    "should_trigger": false
+  }
+]

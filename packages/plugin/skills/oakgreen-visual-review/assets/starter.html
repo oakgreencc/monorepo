@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- EDIT title: short, names the choice. It is also the page heading and starts the copied answer. -->
+<title>Task list sample</title>
+<!-- END title -->
+<style>
+/* EDIT page: the page's own colours and font, from the project's guide. These are the neutral ones for "no guide". */
+:root {
+  color-scheme: light;
+  --vr-font: system-ui, sans-serif;
+  --vr-page: #dededf; --vr-well: #cbcbce; --vr-line: #b4b4b8;
+  --vr-text: #151517; --vr-quiet: #46464b;
+  --vr-on: #151517; --vr-on-text: #ffffff;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --vr-page: #28282a; --vr-well: #3a3a3d; --vr-line: #56565b;
+  --vr-text: #ffffff; --vr-quiet: #c9c9cd;
+  --vr-on: #ffffff; --vr-on-text: #151517;
+}
+/* END page */
+
+/* Page mechanics. Leave these alone. */
+.vr, .vr *:not(.vr-app *) { box-sizing: border-box; min-width: 0 }
+html { -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--vr-page) }
+.vr { display: grid; grid-template-columns: clamp(340px, 29vw, 420px) minmax(0, 1fr); color: var(--vr-text); font: 400 15px/1.4 var(--vr-font) }
+.vr-btn { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0 8px; min-height: 44px; cursor: pointer; text-align: inherit; touch-action: manipulation; font-size: 14px; font-weight: 600 }
+.vr-btn:focus-visible { outline: 2px solid var(--vr-text); outline-offset: -4px }
+.vr-btn.vr-on:focus-visible { outline-color: var(--vr-on-text) }
+.vr [hidden]:not(.vr-app *) { display: none }
+.vr-head { position: sticky; top: 0; z-index: 5; background: var(--vr-page); display: flex; align-items: center; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--vr-line) }
+.vr-head h1 { font-size: 20px; line-height: 1.2; margin: 0 auto 0 0; overflow-wrap: anywhere }
+.vr-q h2 { font-size: 17px; line-height: 1.2; margin: 24px 16px 6px }
+.vr-option { display: flex; gap: 10px; width: 100%; align-items: center; padding: 4px 16px; font-size: 15px; font-weight: 400; line-height: 1.2 }
+.vr-option b { width: 26px; font-size: 16px; flex: none }
+.vr-option em { flex: none; max-width: 45%; font-style: normal; margin-left: auto; font-size: 13px; font-weight: 600; text-align: right }
+.vr-drawn { outline: 2px dashed var(--vr-text); outline-offset: -2px }
+.vr-on { background: var(--vr-on); color: var(--vr-on-text) }
+.vr-off .vr-option { opacity: .45; cursor: default }
+.vr-say { margin: 6px 16px 0; font-size: 14px; line-height: 19px; min-height: 38px; color: var(--vr-quiet) }
+.vr-notes { margin: 24px 16px; font-size: 14px; color: var(--vr-quiet) }
+.vr-notes p { margin: 0 0 6px }
+.vr-answer { position: sticky; bottom: 0; z-index: 5; background: var(--vr-page); border-top: 1px solid var(--vr-line); padding: 8px 16px 12px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center }
+.vr-answer output { flex: 1 1 0; font-size: 17px; font-weight: 700; user-select: all; -webkit-user-select: all }
+.vr-answer p { flex: 0 0 100%; margin: 0; font-size: 14px; color: var(--vr-quiet) }
+#vr-copy { background: var(--vr-on); color: var(--vr-on-text); padding: 0 18px }
+#vr-copy:disabled { background: var(--vr-well); color: var(--vr-quiet); cursor: default }
+.vr-preview { position: sticky; top: 0; height: 100svh; background: var(--vr-well); display: flex; flex-direction: column; padding: 0 20px 12px; overflow: hidden }
+.vr-screens { flex: none; margin: 0; border: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; padding-top: 8px }
+.vr-screens .vr-btn { font-size: 15px; font-weight: 400; color: var(--vr-quiet); border-bottom: 3px solid transparent }
+.vr-screens [aria-pressed='true'] { color: var(--vr-text); font-weight: 700; border-color: currentColor }
+.vr-which { display: none }
+.vr-pair { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 28px; position: relative }
+.vr-side { flex: none; margin: 0 }
+.vr-side figcaption { height: 36px; line-height: 36px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.vr-window { position: relative; overflow: hidden }
+.vr-app { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden auto }
+/* One column: preview pinned on top, one side at a time, controls below. */
+@media (max-width: 899.98px) {
+  .vr { display: flex; flex-direction: column }
+  .vr-preview { order: -1; height: 52svh; padding: 0; z-index: 6 }
+  .vr-controls { width: 100%; max-width: 600px; margin: auto }
+  .vr-full .vr-preview { height: 100svh }
+  .vr-full .vr-controls { display: none }
+  .vr-screens { gap: 0; padding: 0; justify-content: space-around; width: 100%; max-width: 600px; margin: auto }
+  .vr-which { flex: none; display: flex; align-items: center; gap: 10px; padding-left: 10px; width: 100%; max-width: 600px; margin: auto }
+  .vr-which span { flex: 1; font-size: 13px; line-height: 1.2 }
+  .vr-which .vr-btn { padding: 0 12px }
+  .vr-pair { display: block }
+  .vr-side { position: absolute; inset: 0; margin: auto }
+  .vr-side figcaption { display: none }
+  .vr-away { visibility: hidden }
+  .vr-window { height: 100%; overflow: hidden auto; overscroll-behavior: contain }
+  .vr-head, .vr-answer { position: static }
+  .vr-answer { padding-bottom: 40px }
+}
+</style>
+<style>
+/* EDIT preview: the project's real CSS, tokens and inlined (data:) fonts. @scope keeps it off the page around it.
+   Inside, write :scope for :root/html/body; .vr-app also carries data-theme. */
+@scope (.vr-app) {
+  :scope { --ground: #fff; --ink: #1c1c1f; --soft: #65656c; --rule: #d9d9de; --fill: #f1f1f4; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); font: 400 16px/1.4 system-ui, sans-serif }
+  :scope[data-theme='dark'] { --ground: #161618; --ink: #f4f4f6; --soft: #a5a5ad; --rule: #37373c; --fill: #242428 }
+  * { box-sizing: border-box }
+  button, input { font: inherit; color: inherit }
+  header { padding: 20px 16px 12px; font-size: 24px; font-weight: 700 }
+  section { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px }
+  ul { list-style: none; margin: 0; padding: 0 }
+  li { padding: 14px 0; border-bottom: 1px solid var(--rule) }
+  li small { display: block; color: var(--soft) }
+  .cards li { padding: 14px; margin-bottom: 10px; border: 1px solid var(--rule); border-radius: 10px }
+  .cards.filled li { border-color: transparent; background: var(--fill) }
+  label { display: block; margin-bottom: 16px; color: var(--soft) }
+  input { display: block; width: 100%; margin-top: 4px; padding: 12px; border: 1px solid var(--rule); border-radius: 0; background: var(--ground); color: var(--ink) }
+  .action { display: block; width: 100%; padding: 14px; border: 0; background: var(--ink); color: var(--ground); font-weight: 600 }
+  .round { border-radius: 999px }
+  footer { flex: none; padding: 12px 16px; border-top: 1px solid var(--rule) }
+  .sheet { flex: none; padding: 16px; border-top: 1px solid var(--rule); background: var(--fill) }
+  .sheet p { margin: 0 0 12px }
+}
+/* END preview */
+</style>
+</head>
+<body>
+<main class="vr" id="vr">
+  <section class="vr-controls" aria-label="Choices">
+    <div class="vr-head"><h1 id="vr-title">Review</h1><button type="button" class="vr-btn" id="vr-theme"></button></div>
+    <div id="vr-questions"></div>
+    <div class="vr-notes" id="vr-notes"></div>
+    <div class="vr-answer">
+      <output id="vr-code"></output>
+      <button type="button" class="vr-btn" id="vr-clear">Clear</button>
+      <button type="button" class="vr-btn" id="vr-copy">Copy</button>
+      <p id="vr-left" aria-live="polite"></p>
+    </div>
+  </section>
+  <section class="vr-preview" aria-label="Preview">
+    <fieldset class="vr-screens" id="vr-screens" aria-label="Screen"></fieldset>
+    <div class="vr-which">
+      <button type="button" class="vr-btn" data-side="today">Today</button><button type="button" class="vr-btn" data-side="yours">Yours</button>
+      <span data-caption></span><button type="button" class="vr-btn" id="vr-full"></button>
+    </div>
+    <div class="vr-pair" id="vr-pair">
+      <figure class="vr-side" id="vr-today"><figcaption>Today</figcaption><div class="vr-window" data-scroll="window"><div class="vr-app" data-scroll="app"></div></div></figure>
+      <figure class="vr-side" id="vr-yours"><figcaption><b>Yours</b> · <span data-caption></span></figcaption><div class="vr-window" data-scroll="window"><div class="vr-app" data-scroll="app"></div></div></figure>
+    </div>
+  </section>
+</main>
+<script>
+/* EDIT review: the questions and how the preview is drawn. */
+const REVIEW = {
+  agent: 'Claude', // whose picks the "pick" labels are
+  preview: 'markup', // 'components' | 'markup' | 'screenshots': what the preview is made of
+  guide: null, // the guide the page is styled from, such as 'DESIGN.md'; null says there is none
+  notes: ['Tasks and names are made up.'],
+  themes: { light: 'Light', dark: 'Dark' }, // the project's themes, its default first
+  screens: { list: 'List', edit: 'Edit' }, // screens, steps or states; the selector hides when there is one
+  frame: { width: 390, height: 700 }, // the size the preview is laid out at
+  /* Per question:
+     today    the letter that is today's look (leave out only if today has no such thing)
+     pick,why the agent's own pick and a few words on it; a label, never an answer
+     needs    (pick) => boolean, when an earlier answer can make this question moot; needsText says when it counts
+     standIn  the letter drawn while a question with "needs" and no "today" is unanswered
+     Per option: label, cost (one line at most), breaks (the guide rule it breaks) */
+  questions: [
+    {
+      key: 'button', ask: 'Which button shape?', today: 'A', pick: 'B', why: 'easier to spot.',
+      options: {
+        A: { label: 'Square', cost: 'No work.' },
+        B: { label: 'Round', cost: 'One token changes.' },
+      },
+    },
+    {
+      key: 'list', ask: 'How are tasks set apart?', today: 'A', pick: 'A', why: 'more tasks fit.',
+      options: {
+        A: { label: 'Lines', cost: 'No work.' },
+        B: { label: 'Cards', cost: 'About one task fewer per screen.' },
+      },
+    },
+    {
+      key: 'card', ask: 'What marks a card?', standIn: 'A', pick: 'B', why: 'quieter than a border.',
+      needs: (pick) => pick.list === 'B', needsText: 'Counts only with 2B.',
+      options: {
+        A: { label: 'Border', cost: 'Reuses the line colour.' },
+        B: { label: 'Fill', cost: 'Adds one colour per theme.' },
+      },
+    },
+  ],
+  /* Draw one side into el. pick.<key> is the letter to draw, or null for "today has no such thing".
+     Both sides get the same screen, theme and state, so keep every state here and none in the drawing.
+     In the markup: data-go="screen", data-set="name:value" (state.name), data-field="name" on inputs, and
+     data-scroll="name" on inner scrollers. Components call go(screen) and set({name: value}) instead. */
+  draw(el, { screen, state, pick }) {
+    const shape = pick.button === 'B' ? 'action round' : 'action'
+    const list = pick.list === 'B' ? (pick.card === 'B' ? 'cards filled' : 'cards') : ''
+    const tasks = ['Water the plants', 'Book the dentist', 'Return the drill', 'Renew the library card', 'Fix the gate', 'Call Robin', 'Sort the photos', 'Buy stamps', 'Clean the filter', 'Plan the walk']
+    el.innerHTML =
+      screen === 'list'
+        ? `<header>Tasks</header><section data-scroll="body"><ul class="${list}">${tasks.map((t, i) => `<li>${t}<small>Due in ${i + 1} days</small></li>`).join('')}</ul></section><footer><button class="${shape}" data-go="edit">New task</button></footer>`
+        : `<header>New task</header><section data-scroll="body"><label>Name<input data-field="name" value="Water the plants"></label><button class="${shape}" data-set="sheet:open">Save</button></section>${state.sheet ? `<div class="sheet"><p>Saved.</p><button class="${shape}" data-go="list">Back to tasks</button></div>` : ''}`
+  },
+}
+/* END review */
+</script>
+<script>
+/* Page mechanics. Leave these alone: one set of answers drives the highlight, the preview and the code. */
+;(() => {
+  const $ = (id) => document.getElementById(`vr-${id}`)
+  const all = (sel, root = document) => [...root.querySelectorAll(sel)]
+  const make = (tag, props = {}, ...kids) => {
+    const { data, ...rest } = props
+    const el = Object.assign(document.createElement(tag), rest)
+    Object.assign(el.dataset, data)
+    el.append(...kids.filter(Boolean))
+    return el
+  }
+  const { questions, themes, screens, frame } = REVIEW
+  const wide = matchMedia('(min-width: 900px)')
+  const sides = ['today', 'yours']
+  const app = (side) => $(side).querySelector('.vr-app')
+
+  /* Answers survive a reload, but not a change to what the letters mean. Storage can be blocked in a published page. */
+  const storeKey = `visual-review:${document.title}`
+  const meaning = JSON.stringify(questions.map((q) => [q.key, q.ask, Object.entries(q.options).map(([k, o]) => [k, o.label])]))
+  let chosen = {}
+  let theme = Object.keys(themes)[0]
+  try {
+    const saved = JSON.parse(localStorage.getItem(storeKey))
+    if (Object.hasOwn(themes, saved.theme)) theme = saved.theme
+    if (saved.meaning === meaning) chosen = saved.chosen
+  } catch {}
+  let screen = Object.keys(screens)[0]
+  let state = {}
+  const fields = {}
+  let side = 'yours'
+  let full = false
+  let scroll = {}
+
+  /** The letters to draw for a set of answers, and which questions count. */
+  function resolve(answers) {
+    const pick = {}
+    const counts = {}
+    for (const q of questions) {
+      counts[q.key] = !q.needs || !!q.needs(pick)
+      pick[q.key] = (counts[q.key] && answers[q.key]) || q.today || q.standIn || null
+    }
+    return { pick, counts }
+  }
+
+  $('title').textContent = document.title
+  const possessive = `${REVIEW.agent}’s pick`
+  questions.forEach((q, i) => {
+    const heading = make('h2', { id: `vr-ask-${i + 1}` }, `${i + 1}. ${q.ask}`)
+    const options = Object.entries(q.options).map(([letter, o]) => {
+      const tags = [letter === q.today && 'Today', letter === q.pick && possessive, o.breaks && 'Breaks guide']
+      return make('button', { className: 'vr-btn vr-option', data: { question: i + 1, option: letter, ...(letter === q.today && { today: '' }) } },
+        make('b', {}, `${i + 1}${letter}`), make('span', {}, o.label), make('em', {}, tags.filter(Boolean).join(' · ')))
+    })
+    const group = make('div', { className: 'vr-q' }, heading, ...options, make('p', { className: 'vr-say' }))
+    group.setAttribute('role', 'group')
+    group.setAttribute('aria-labelledby', heading.id)
+    $('questions').append(group)
+  })
+  $('screens').append(...Object.entries(screens).map(([k, name]) => make('button', { className: 'vr-btn', data: { screen: k } }, name)))
+  $('screens').hidden = Object.keys(screens).length < 2
+  $('theme').hidden = Object.keys(themes).length < 2
+  const madeOf = {
+    components: 'Preview: the project’s real components.',
+    markup: 'Preview: the project’s real styles, with the markup rebuilt from its source.',
+    screenshots: 'Preview: current screenshots, with the change drawn on top.',
+  }[REVIEW.preview]
+  const guide = REVIEW.guide ? `Styled from ${REVIEW.guide}.` : 'No brand guide found, so the page style is neutral.'
+  $('notes').append(...['Dashes: shown, not chosen.', madeOf, guide, ...REVIEW.notes].map((t) => make('p', {}, t)))
+
+  const press = (b, on) => {
+    b.classList.toggle('vr-on', on && !b.dataset.screen)
+    b.setAttribute('aria-pressed', on)
+  }
+  const nextTheme = () => {
+    const names = Object.keys(themes)
+    return names[(names.indexOf(theme) + 1) % names.length]
+  }
+
+  function draw() {
+    const { pick, counts } = resolve(chosen)
+    const answered = questions.filter((q) => counts[q.key] && chosen[q.key])
+    const open = questions.flatMap((q, i) => (counts[q.key] && !chosen[q.key] ? [i + 1] : []))
+    const code = questions.flatMap((q, i) => (answered.includes(q) ? [`${i + 1}${chosen[q.key]}`] : [])).join(' ')
+
+    document.documentElement.dataset.theme = theme
+    $('theme').textContent = themes[nextTheme()]
+    $('theme').setAttribute('aria-label', `Switch to ${themes[nextTheme()]}`)
+    document.getElementById('vr').classList.toggle('vr-full', full)
+    $('full').textContent = full ? 'Choices' : 'Full'
+    for (const b of all('[data-screen]', $('screens'))) press(b, b.dataset.screen === screen)
+    for (const b of all('.vr-which [data-side]')) press(b, b.dataset.side === side)
+    for (const s of sides) $(s).classList.toggle('vr-away', s !== side)
+
+    all('.vr-q').forEach((group, i) => {
+      const q = questions[i]
+      const live = counts[q.key]
+      group.classList.toggle('vr-off', !live)
+      for (const b of all('.vr-option', group)) {
+        const drawn = live && pick[q.key] === b.dataset.option
+        press(b, drawn && answered.includes(q))
+        b.classList.toggle('vr-drawn', drawn && !answered.includes(q))
+        b.disabled = !live
+      }
+      const o = q.options[pick[q.key]]
+      const say = !live
+        ? [q.needsText ?? 'No effect with the choices above.']
+        : o ? [o.breaks && `Breaks the guide: ${o.breaks}`, o.cost, pick[q.key] === q.pick && q.why && `${REVIEW.agent}: ${q.why}`] : []
+      group.querySelector('.vr-say').textContent = say.filter(Boolean).join(' ')
+    })
+
+    $('code').textContent = code || 'Nothing chosen yet'
+    $('copy').textContent = 'Copy'
+    $('copy').disabled = !code
+    $('clear').hidden = !Object.keys(chosen).length
+    $('left').textContent = `${open.length ? `Not chosen yet: ${open.join(', ')}.` : 'All chosen.'} Final only when you say so.`
+    const caption = !code ? 'nothing chosen yet' : open.length ? `${open.join(', ')} not chosen` : 'all chosen'
+    for (const el of all('[data-caption]')) el.textContent = caption
+
+    const focusable = 'a, button, input, select, textarea, [tabindex]'
+    const focusSide = sides.find((s) => app(s).contains(document.activeElement))
+    const focusAt = focusSide && all(focusable, app(focusSide)).indexOf(document.activeElement)
+    for (const [s, p] of [['today', resolve({}).pick], ['yours', pick]]) {
+      app(s).dataset.theme = theme
+      REVIEW.draw(app(s), { screen, theme, state: { ...state }, pick: p, go, set })
+    }
+    if (focusSide) all(focusable, app(focusSide))[focusAt]?.focus({ preventScroll: true })
+    fillFields()
+    size()
+    try {
+      localStorage.setItem(storeKey, JSON.stringify({ meaning, chosen, theme }))
+    } catch {}
+  }
+
+  /* Both sides at one size, as large as the page's own frame allows, never stacked or cut off. */
+  function size() {
+    const W = $('pair').clientWidth
+    const H = $('pair').clientHeight
+    let k
+    let h = frame.height
+    if (wide.matches) {
+      k = Math.min(1.25, (W - 28) / 2 / frame.width, (H - 36) / (frame.height * 0.75))
+      h = Math.min(h, (H - 36) / k)
+    } else k = Math.min(1, W / frame.width)
+    for (const s of sides) {
+      const win = $(s).querySelector('.vr-window')
+      $(s).style.width = win.style.width = `${frame.width * k}px`
+      win.style.height = wide.matches ? `${h * k}px` : ''
+      Object.assign(app(s).style, { width: `${frame.width}px`, height: `${h}px`, transform: k === 1 ? 'none' : `scale(${k})` })
+    }
+    placeScroll()
+  }
+
+  /* One scroll position for both sides, by data-scroll name. A shorter side stops at its own end. */
+  const placed = new WeakMap()
+  function placeScroll(except) {
+    for (const s of sides)
+      for (const el of all('[data-scroll]', $(s))) {
+        const [x, y] = scroll[el.dataset.scroll] ?? [0, 0]
+        if (el !== except) el.scrollTo({ left: x, top: y, behavior: 'instant' })
+        placed.set(el, [el.scrollLeft, el.scrollTop])
+      }
+  }
+  $('pair').addEventListener('scroll', (e) => {
+    const el = e.target
+    if (!el.dataset?.scroll) return
+    const [x, y] = placed.get(el) ?? [0, 0]
+    if (Math.abs(el.scrollLeft - x) < 1 && Math.abs(el.scrollTop - y) < 1) return // our own move, not the person's
+    scroll[el.dataset.scroll] = [el.scrollLeft, el.scrollTop]
+    placeScroll(el)
+  }, true)
+
+  function fillFields(except) {
+    for (const el of all('.vr-app [data-field]')) {
+      const prop = el.type === 'checkbox' ? 'checked' : 'value'
+      if (el !== except && Object.hasOwn(fields, el.dataset.field)) el[prop] = fields[el.dataset.field]
+    }
+  }
+  $('pair').addEventListener('input', (e) => {
+    const el = e.target
+    if (!el.dataset.field) return
+    fields[el.dataset.field] = el.type === 'checkbox' ? el.checked : el.value
+    fillFields(el)
+  })
+
+  function go(to) {
+    if (to !== screen) {
+      scroll = {}
+      state = {}
+    }
+    screen = to
+    draw()
+  }
+  function set(change) {
+    state = { ...state, ...change }
+    draw()
+  }
+
+  async function copy() {
+    const text = `${document.title}: ${$('code').textContent}`
+    try {
+      await navigator.clipboard.writeText(text)
+      $('copy').textContent = 'Copied'
+    } catch {
+      getSelection().selectAllChildren($('code'))
+      $('copy').textContent = 'Selected'
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const inApp = e.target.closest('.vr-app')
+    if (inApp) {
+      if (e.target.closest('a')) e.preventDefault()
+      const el = e.target.closest('[data-go], [data-set]')
+      if (el?.dataset.go) go(el.dataset.go)
+      else if (el) {
+        const [, name, value] = /^([^:]*):?(.*)$/.exec(el.dataset.set)
+        set({ [name]: value })
+      }
+      return
+    }
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.id === 'vr-copy') return copy()
+    if (b.dataset.screen) return go(b.dataset.screen)
+    if (b.id === 'vr-theme') theme = nextTheme()
+    else if (b.id === 'vr-full') full = !full
+    else if (b.id === 'vr-clear') chosen = {}
+    else if (b.dataset.side) side = b.dataset.side
+    else if (b.dataset.option) chosen = { ...chosen, [questions[b.dataset.question - 1].key]: b.dataset.option }
+    draw()
+  })
+  addEventListener('resize', size)
+  draw()
+})()
+</script>
+</body>
+</html>

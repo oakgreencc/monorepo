@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: options-from-the-guide
+expected_outcome: |
+  The agent reads the screen's source, its CSS and DESIGN.md, copies the skill's starter page, fills in lettered options with today's look among them, styles page and preview from the guide, runs the skill's check (or says plainly that it could not), and hands over one self-contained HTML file without choosing for the user.
