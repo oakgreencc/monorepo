@@ -30,6 +30,7 @@
     "./graph/langgraph": "./src/graph/langgraph.mjs",
     "./labels": "./src/labels.mjs",
     "./layout": "./src/layout.mjs",
+    "./limits": "./src/limits.mjs",
     "./marker": "./src/marker.mjs",
     "./package.json": "./package.json",
     "./queue-view": "./src/queue-view.mjs"

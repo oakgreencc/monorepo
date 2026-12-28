@@ -690,7 +690,7 @@ A job's devices are shut down as soon as its worker is seen to be over, whatever
 
 ### Working out the values
 
-Measure on the machine itself, with its usual jobs:
+Run `oakgreen doctor` for a first answer: it suggests all three for the machine it runs on, with the lines to paste ([how it counts](../oakgreen/README.md#host-limits)). Then measure on the machine itself, with its usual jobs:
 
 - `perHost`: boot devices one at a time, with the app under test running, until free memory stops recovering or swap keeps growing (`memory_pressure`, `sysctl vm.swapusage`). Stay below that count, and leave room for the devices a person boots.
 - `perJob`: the most devices one test run needs at once. Smaller than `perHost`, or one job can keep the others waiting.
@@ -999,6 +999,7 @@ Besides the `cambium` CLI, the package exports what the other oakgreen tools imp
 | ------------------------------------- | ---------------------------------------------------------------------------------- |
 | `@oakgreencc/cambium/labels`          | the queue labels and the one label-to-column rule (`columnOf`), shared with canopy |
 | `@oakgreencc/cambium/layout`          | where cambium keeps its files (`cambiumLayout`), from `forest.json`                |
+| `@oakgreencc/cambium/limits`          | the host limits that suit a machine (`readMachine`, `suggestLimits`)               |
 | `@oakgreencc/cambium/marker`          | the hidden state-comment marker (`parseMarker`)                                    |
 | `@oakgreencc/cambium/queue-view`      | the queue view's shapes and its check tally (`tallyOf`)                            |
 | `@oakgreencc/cambium/graph`           | the graph module, below                                                            |

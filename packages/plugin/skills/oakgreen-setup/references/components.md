@@ -47,8 +47,9 @@ Run:
    ```
 
    Keep it valid JSON; the daemon re-reads it every tick, but `host`, `paths` and `graft` need a restart (`oakgreen restart cambium`).
-3. The target repo's worktrees go under `.claude/worktrees` by default: check that path is in the repo's `.gitignore`, and offer to add it (a repo change for the user to commit).
-4. `oakgreen start cambium` (with a yes): runs `cambium install` to write `~/Library/LaunchAgents/com.oakgreencc.cambium.plist` on first run, then loads it. `cambium install --dry-run --config <file>` shows the agent first. With a `forest.json` outside the default path (`$OAKGREEN_FOREST_CONFIG_PATH`), write the agent yourself first (`cambium install --config <file>`, with a yes), then `oakgreen start cambium`. Recommend the default path unless the user has a reason.
+3. Host limits: `oakgreen doctor` suggests `devices` (simulators per host and per job, the low-disk step), `phases.task.cap` and, where the defaults do not suit the machine, `starts` and `gc` values. It writes nothing. Show the suggestion and its reason; with a yes, paste the `fix` lines into the `cambium` section, each replacing the line of the same name.
+4. The target repo's worktrees go under `.claude/worktrees` by default: check that path is in the repo's `.gitignore`, and offer to add it (a repo change for the user to commit).
+5. `oakgreen start cambium` (with a yes): runs `cambium install` to write `~/Library/LaunchAgents/com.oakgreencc.cambium.plist` on first run, then loads it. `cambium install --dry-run --config <file>` shows the agent first. With a `forest.json` outside the default path (`$OAKGREEN_FOREST_CONFIG_PATH`), write the agent yourself first (`cambium install --config <file>`, with a yes), then `oakgreen start cambium`. Recommend the default path unless the user has a reason.
 
 Check: `oakgreen services cambium` shows it running with a pid; after one tick (`tickSeconds`, default 30 s) `cambium status --config <file>` exits 0 and the doctor's `cambium status` and `cambium heartbeat` pass.
 
@@ -135,5 +136,7 @@ Check: the doctor's `deadwood config` passes when run from the repo; `npx deadwo
 | canopy    | (none)                                                                                                                              | `oakgreen services canopy` running, `curl` 200 |
 | canker    | `canker config` (optional in the doctor; required here when chosen)                                                                 | `npx canker`                                   |
 | deadwood  | `deadwood config` (optional in the doctor; required here when chosen)                                                               | `npx deadwood`                                 |
+
+`cambium devices`, `cambium task cap` and `cambium starts and gc` are optional suggestions of host limits; their numbers are in `data`.
 
 Run the doctor from inside the repository so the canker and deadwood checks look at it, and pass `--config` when the cambium config is not at the default path.

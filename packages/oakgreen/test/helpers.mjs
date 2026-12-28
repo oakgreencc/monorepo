@@ -54,6 +54,17 @@ export function fakeExec(routes) {
   return { exec, calls }
 }
 
+/** A 32 GB, 12 core machine with Xcode and nothing booted. @type {import('@oakgreencc/cambium/limits').Machine} */
+export const MACHINE = {
+  memoryGb: 32,
+  cpus: 12,
+  freeDiskGb: 200,
+  freeMemoryPercent: 80,
+  swapGb: 0,
+  simulatorTools: true,
+  booted: [],
+}
+
 /**
  * Run the CLI with every port faked; returns exit code and captured output.
  *
@@ -75,6 +86,7 @@ export async function run(argv, ports) {
     spawn: async () => {
       throw new Error('spawn not expected')
     },
+    readMachine: async () => MACHINE,
     ...ports,
   })
   return { code, out, err }

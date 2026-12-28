@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { cambiumLayout } from '@oakgreencc/cambium/layout'
-import { loadForest } from '@oakgreencc/graft/forest'
+import { loadForest, untilde } from '@oakgreencc/graft/forest'
 
 /** Not a queue label: whoever files or watches the issue sets it, and no queue move takes it off. */
 export const APPROVAL_LABEL = {
@@ -65,6 +65,12 @@ export const loadStackForest = ({ config, env, home, cwd }) =>
 
 /** cambium's heartbeat file. @param {import('@oakgreencc/graft/forest').Loaded} loaded @param {string} home */
 export const heartbeatPath = (loaded, home) => cambiumLayout(loaded.section, { env: {}, home }).heartbeat
+
+/** What cambium writes to, whose free disk its limits are about. @param {import('@oakgreencc/graft/forest').Loaded} loaded @param {string} home */
+export const diskPaths = (loaded, home) => [
+  cambiumLayout(loaded.section, { env: {}, home }).home,
+  ...loaded.projects.flatMap((p) => (p.path ? [untilde(p.path, home)] : [])),
+]
 
 /**
  * Fresh means the last tick finished within three ticks, cambium's own staleness rule.
