@@ -211,6 +211,7 @@ const startWorker = declare(
               agentsMd,
               maxAttempts: caps.maxAttempts,
               merge: repo.merge,
+              devices: config.devices,
             }),
         })
       } catch (err) {

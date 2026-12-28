@@ -192,7 +192,7 @@ export function classify(table, { cwd, marked, except, protect }) {
  * installed. Throws when it timed out: half an answer is no evidence.
  * @param {string} cmd @param {string[]} args @returns {Promise<string | null>}
  */
-const capture = (cmd, args) =>
+export const capture = (cmd, args) =>
   new Promise((res, reject) => {
     execFile(cmd, args, { encoding: 'utf8', timeout: 20_000, maxBuffer: 256 * 1024 * 1024 }, (err, stdout) => {
       if (/** @type {any} */ (err)?.code === 'ENOENT') res(null)
@@ -224,6 +224,24 @@ async function markedBy(run) {
     .split('\n')
     .filter((l) => `${l} `.includes(` ${mark} `))
     .map((l) => Number.parseInt(l, 10))
+}
+
+/**
+ * The `CAMBIUM_RUN` a process carries, or null: {@link markedBy} the other way round. On macOS the environment follows
+ * the command line in one string, so the value is read up to the suffix every run's path has.
+ * @param {number} pid @returns {Promise<string | null>}
+ */
+export async function runOf(pid) {
+  if (process.platform === 'linux') {
+    try {
+      const env = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0')
+      return env.find((v) => v.startsWith('CAMBIUM_RUN='))?.slice('CAMBIUM_RUN='.length) ?? null
+    } catch {
+      return null
+    }
+  }
+  const out = (await capture('ps', ['-E', '-ww', '-o', 'command=', '-p', String(pid)])) ?? ''
+  return / CAMBIUM_RUN=(.+?\.out\.log)(?=\s|$)/.exec(out)?.[1] ?? null
 }
 
 /** @param {number} pid */

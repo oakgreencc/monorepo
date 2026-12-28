@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * One tick: Read → Reconcile → Watch → Sweep → Adopt → Host → Schedule → Decide → Release → Workflows → Stalls → Upkeep →
- * GC → Briefs, then the queue view, the snapshots file and the heartbeat. Every collaborator is injected
+ * GC → Briefs → Devices, then the queue view, the snapshots file and the heartbeat. Every collaborator is injected
  * (tick-ctx.mjs `Deps`); the daemon is a loop around this function. Each step is bounded by `stepTimeoutSeconds`;
  * a step that throws or times out is recorded and the tick moves on. Nothing here waits on a worker.
  *
@@ -18,6 +18,7 @@ import { watchWorkflows } from './watch.mjs'
 import { watchStalls } from './merge-stall.mjs'
 import { hostStep } from './host.mjs'
 import { gcStep } from './gc.mjs'
+import { devicesStep } from './device-slots.mjs'
 import { briefsStep } from './briefs.mjs'
 import { heartbeatState, writeQueueView, writeSnapshotsFile } from './heartbeat.mjs'
 
@@ -28,7 +29,7 @@ import { heartbeatState, writeQueueView, writeSnapshotsFile } from './heartbeat.
  */
 
 /**
- * The steps this tick runs, in order. Paused: Read, Host (and Briefs) only. Draining: everything but Schedule.
+ * The steps this tick runs, in order. Paused: Read, Host, Briefs and Devices only. Draining: everything but Schedule.
  * @param {Deps} deps @param {Ctx} ctx @returns {[string, StepFn][]}
  */
 export function steps(deps, ctx) {
@@ -50,6 +51,8 @@ export function steps(deps, ctx) {
     ['upkeep', !paused && GRAPH_STEPS.upkeep],
     ['gc', !paused && Boolean(deps.gc) && gcStep],
     ['briefs', Boolean(deps.briefs) && briefsStep],
+    // Paused too: a dead job's devices are shut down whatever the mode.
+    ['devices', Boolean(deps.devices) && devicesStep],
   ]
   return /** @type {[string, StepFn][]} */ (all.filter(([, fn]) => fn))
 }

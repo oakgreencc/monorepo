@@ -194,8 +194,8 @@ const STOP_ROUNDS = 3
  * @param {{ config: import('./config.mjs').Config, exec?: import('./github.mjs').Exec,
  *   spawnFn?: typeof spawn, stamp?: () => string, sys?: WorktreeSys, procs?: Pick<Procs, 'alive'>,
  *   log?: import('./tick-ctx.mjs').Deps['log'], live?: () => string[], protect?: () => number[],
- *   cleanupLimitMs?: number }} opts
- *   `live`: the worktrees of tracked workers; `protect`: pids never to signal (the daemon, for `cambium gc`)
+ *   cleanupLimitMs?: number, configPath?: string }} opts
+ *   `configPath`: the forest.json in use, for the workers' `cambium device`; `live`: the worktrees of tracked workers; `protect`: pids never to signal (the daemon, for `cambium gc`)
  * @returns {Spawner}
  */
 export function processSpawner({
@@ -209,6 +209,7 @@ export function processSpawner({
   live = () => [],
   protect = () => [],
   cleanupLimitMs,
+  configPath,
 }) {
   const git = (/** @type {string} */ repoPath, /** @type {string[]} */ args) => exec('git', ['-C', repoPath, ...args])
   const graftEnv = (/** @type {string} */ slug) => {
@@ -537,6 +538,7 @@ export function processSpawner({
         ...extraEnv,
         // Marks every process this run starts, so `end` finds the ones that outlive it (processes.mjs).
         CAMBIUM_RUN: files.stdout,
+        ...(configPath ? { CAMBIUM_CONFIG: configPath } : {}),
       }
       // A triage worker has no branch, even when cambium itself runs inside a worker's environment.
       if (readOnly) delete env.CAMBIUM_BRANCH
@@ -594,17 +596,18 @@ const MIN_MS = 60 * 1000
  * run) die at once, so the tool span ends, and Claude Code gets SIGTERM, on which it ends its interaction span
  * and flushes its exporter (a bare SIGKILL left `claude_code.*` spans orphaned under a root that never came).
  * Still alive {@link KILL_GRACE_MS} past the cap, and at least one call later: SIGKILL, the whole tree.
+ * Time spent waiting for a device slot (`waitedMs`) does not count towards the cap.
  *
  * @param {{ procs: Procs, store: { markKilled(repo: string, issue: number, reason: string): void },
  *   log: (level: any, msg: string, at?: any) => void }} deps
- * @param {{ repo: string, issue: number, pid: number, startedAt: number, killedReason: string | null }} w
+ * @param {{ repo: string, issue: number, pid: number, startedAt: number, killedReason: string | null, waitedMs?: number }} w
  * @param {number} wallClockMinutes @param {number} now
  * @returns {'running' | 'stopping' | 'gone'} `gone`: run the exit check now
  */
 export function stopOverdue({ procs, store, log }, w, wallClockMinutes, now) {
   if (!procs.alive(w.pid)) return 'gone'
   const at = { repo: w.repo, issue: w.issue }
-  const deadline = w.startedAt + wallClockMinutes * MIN_MS
+  const deadline = w.startedAt + wallClockMinutes * MIN_MS + (w.waitedMs ?? 0)
   if (!w.killedReason) {
     if (now <= deadline) return 'running'
     const reason = `killed: over the ${wallClockMinutes} min wall-clock cap`

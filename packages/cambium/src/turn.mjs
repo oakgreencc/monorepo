@@ -14,6 +14,7 @@
  * is torn down only after the turn's writes succeeded.
  */
 import { projectOf } from './config.mjs'
+import { endRun } from './device-slots.mjs'
 import { advance, END } from './graph/index.mjs'
 import { markerTrace, turnTracer } from './tracing.mjs'
 
@@ -106,19 +107,25 @@ export function releaseWorker(deps, s, { phase, readOnly }) {
 }
 
 /**
- * Drop a finished worker's row, stop what it left running and clean up its checkout (kept, with a warning, when it
+ * Drop a finished worker's row, shut down its devices, stop what it left running and clean up its checkout (kept, with a warning, when it
  * holds local-only work). Not awaited: the repo's cleanup commands may take minutes, and a tick may not
  * (workers.mjs `Spawner.end`, `ending`).
  * @param {Deps} deps @param {import('./store.mjs').Worker} w @param {boolean} readOnly
  */
 export function endWorker(deps, w, readOnly) {
   deps.store.removeWorker(w.repo, w.issue)
+  const at = { repo: w.repo, issue: w.issue }
+  const devices = (last = false) =>
+    endRun(deps, w.stdout, { last }).catch((err) => deps.log('warn', `devices: ${err?.message ?? err}`, at))
+  const first = devices()
   const repo = projectOf(deps.config, w.repo)
   if (!repo) return
-  const kept = (/** @type {string | null} */ why) =>
-    deps.log('warn', `kept worktree ${w.worktree}: ${why}`, { repo: w.repo, issue: w.issue })
+  const kept = (/** @type {string | null} */ why) => deps.log('warn', `kept worktree ${w.worktree}: ${why}`, at)
   deps.spawner
     .end({ repo, worktree: w.worktree, branch: w.branch, issue: w.issue, readOnly, run: w.stdout })
     .then((t) => !t.removed && kept(t.reason))
     .catch((err) => kept(err?.message ?? String(err)))
+    // Again once its processes are gone: one of them may have been booting a device.
+    .then(() => first)
+    .then(() => devices(true))
 }

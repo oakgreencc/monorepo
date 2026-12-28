@@ -86,6 +86,7 @@ import { cambiumLayout } from './layout.mjs'
  *   stall: import('./stall.mjs').StallConfig,
  *   intake: { adopt: boolean, ignoreLabels: string[] },
  *   starts: import('./host.mjs').StartLimits,
+ *   devices: DeviceLimits,
  *   rescue: RescueConfig,
  *   paths: { home: string, db: string, heartbeat: string, queues: string, snapshots: string, logs: string },
  *   logs: { keepPerIssue: number, daemonMaxBytes: number },
@@ -111,6 +112,10 @@ import { cambiumLayout } from './layout.mjs'
  *   `intake.ignoreLabels`: issues with any of these labels are left alone (tracking or parent issues, say).
  *   `costFlagUsd`: an issue whose task-phase spend (cost.mjs) is over this many US dollars with no merged PR is
  *   flagged in the heartbeat, and canopy's Inbox, as a session candidate. 0 turns the flag off.
+ * @typedef {{ perHost: number | null, perJob: number | null, minFreeDiskGb: number | null }} DeviceLimits
+ *   Booted simulators and emulators, together. `perHost`: the most on this machine, a person's included (theirs count
+ *   but are never shut down). `perJob`: the most one job may hold. `minFreeDiskGb`: under this much free disk, starts
+ *   are held and jobs' devices are shut down (disk-guard.mjs). Each is off while null; cambium ships no number.
  * @typedef {{
  *   everyMinutes: number, staleHours: number, graceMinutes: number, cooldownHours: number, maxRescues: number,
  *   causeRepo: string | null,
@@ -164,6 +169,7 @@ export function defaults(home) {
     stall: { everyMinutes: 15, starvedHours: 6, graceMinutes: 60, overdueMinutes: 60 },
     intake: { adopt: true, ignoreLabels: [] },
     starts: { perTick: 2, minFreeDiskGb: 10, minFreeMemoryPercent: 10, maxSwapPercent: 50, maxLoadPerCpu: 2 },
+    devices: { perHost: null, perJob: null, minFreeDiskGb: null },
     rescue: { everyMinutes: 60, staleHours: 12, graceMinutes: 30, cooldownHours: 24, maxRescues: 2, causeRepo: null },
     paths,
     logs: { keepPerIssue: 20, daemonMaxBytes: 10 * 1024 * 1024 },
@@ -205,6 +211,19 @@ function checkPhases(slug, raw) {
       if (!(typeof v === 'number' && v > 0))
         throw new Error(`config: repo ${slug} phases.${phase}.${k} must be a number above 0, got ${JSON.stringify(v)}`)
     }
+  }
+}
+
+/** The `devices` limits, checked: a misspelt one would silently limit nothing. @param {any} raw */
+function checkDevices(raw) {
+  for (const [k, v] of Object.entries(raw)) {
+    if (!['perHost', 'perJob', 'minFreeDiskGb'].includes(k))
+      throw new Error(`config: devices.${k}: the settings are perHost, perJob and minFreeDiskGb`)
+    if (v === null) continue
+    if (k === 'minFreeDiskGb' ? !(typeof v === 'number' && v > 0) : !(Number.isInteger(v) && Number(v) >= 1))
+      throw new Error(
+        `config: devices.${k} must be ${k === 'minFreeDiskGb' ? 'a number above 0' : 'a whole number, at least 1'}, or null for no limit; got ${JSON.stringify(v)}`,
+      )
   }
 }
 
@@ -334,6 +353,7 @@ export function resolveConfig(raw = {}) {
     throw new Error(
       `config: starts.minFreeMemoryPercent must be below 100, got ${config.starts.minFreeMemoryPercent}: nothing would ever start`,
     )
+  checkDevices(config.devices)
   config.decide = decideConfig('decide', config.decide)
   if (!MERGE_POLICIES.includes(config.merge))
     throw new Error(`config: merge must be "none" or "green", got ${JSON.stringify(config.merge)}`)

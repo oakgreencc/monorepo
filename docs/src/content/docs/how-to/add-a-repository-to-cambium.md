@@ -54,7 +54,7 @@ Workers get a fresh worktree per issue. What runs in it comes from a `"cambium"`
 
 ## Give disk space back
 
-Build output and simulators outlive the worker that made them. List what to clean in the same key:
+Build output and simulators outlive the worker that made them. cambium [shuts a job's simulators down](/reference/cambium/configuration/#devices) but does not delete them. List what to clean in the same key:
 
 ```json
 "cambium": {

@@ -50,6 +50,7 @@ The defaults below are the section's contents.
     "maxSwapPercent": 50,
     "maxLoadPerCpu": 2
   },
+  "devices": { "perHost": null, "perJob": null, "minFreeDiskGb": null },
   "rescue": {
     "everyMinutes": 60,
     "staleHours": 12,
@@ -123,6 +124,39 @@ cambium reads the host once per tick. While any limit is crossed, no worker of a
 - A reading that cannot be taken is logged and holds nothing. Memory and swap are read on macOS and Linux only.
 - `cambium run` in the foreground and `cambium update` by hand are not held.
 - A worker that fails because the host ran out of disk or memory is [not charged an attempt](/reference/cambium/labels-and-state/#requeue).
+
+## `devices`
+
+Limits on booted iOS simulators and Android emulators. All are off by default.
+
+| Key                     | Default | Meaning                                                                                      |
+| ----------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `devices.perHost`       | `null`  | Most devices booted on this host, including ones you boot yourself. A whole number, at least 1. |
+| `devices.perJob`        | `null`  | Most devices one job may hold. A whole number, at least 1.                                   |
+| `devices.minFreeDiskGb` | `null`  | Free disk, in GB, below which cambium shuts down jobs' devices. Above 0.                     |
+
+- `null` turns a setting off. Any other key is refused.
+- Workers take a slot with [`cambium device claim`](/reference/cambium/cli/#device-slots) before they boot a device. With any of these set, their prompt tells them how.
+- A device belongs to a job when the job claimed it, or when it is an Android emulator the job started. Every other device counts towards `devices.perHost`, and cambium never shuts it down.
+- An iOS simulator that a worker boots without a claim is counted but not shut down: nothing shows which job booted it.
+- When a job ends, for whatever reason, its devices are shut down and its slots are freed, also with no limit set. Devices are never deleted.
+- When `xcrun simctl`, `adb` or the process list fails, cambium cannot see what is booted. No new slot is given until it works again, and nothing else is held up. A tool that is not installed counts as no devices.
+
+### Low-disk emergency
+
+With `devices.minFreeDiskGb` set, the daemon reads the free disk every 10 seconds, on the same volumes as `starts.minFreeDiskGb`. Below the limit:
+
+1. No worker starts, no slot is given, and devices left by ended jobs are shut down.
+2. If the disk is still low at least 20 seconds later, running jobs' devices are shut down too. Each job's log says why, as does its next `cambium device` command.
+3. Starts and slots resume on the first reading at or above the limit.
+
+### Choosing values
+
+The right values depend on the machine and the app under test, so measure them there:
+
+- `perHost`: boot devices one at a time, with the app running, until free memory stops recovering or swap keeps growing. Stay below that count, and leave room for the devices you boot yourself.
+- `perJob`: the most devices one test run needs at once. Keep it below `perHost`, or one job can make the others wait.
+- `minFreeDiskGb`: see how far free disk drops in half a minute under full load, and stay well above that. Keep it below `starts.minFreeDiskGb`, so new workers are held before running ones lose their devices.
 
 ## Projects
 

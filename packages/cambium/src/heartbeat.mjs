@@ -61,10 +61,13 @@ import { costDays, costOf, dayOf, overBudget } from './cost.mjs'
  *   graphs: import('./graph/describe.mjs').GraphDescription[],
  *   costFlagUsd: number,
  *   gc: import('./gc.mjs').GcReport | null,
+ *   devices: import('./device-slots.mjs').DevicesView | null,
  * }} HeartbeatState
  *   `starts.held`: the host limits (host.mjs) that keep every new worker from starting; empty: none. `starts.host`: the
  *   readings behind them, null when not read this tick.
  *   `gc`: what the last worktree sweep kept, and why; null before the first.
+ *   `devices`: the booted simulators and emulators and who waits for a slot; null when not looked at this tick.
+ *   `workers[].wallClockMs`: the worker's cap, plus the time it has waited for a device slot.
  * @typedef {{
  *   number: number, title: string, url: string, labels: string[], cost: import('./cost.mjs').Cost, flagged: boolean,
  * }} IssueCost
@@ -184,7 +187,7 @@ export function heartbeatState(deps, ctx) {
       worktree: w.worktree,
       startedAt: iso(w.startedAt),
       elapsedMs: finished - w.startedAt,
-      wallClockMs: caps.wallClockMinutes * MIN,
+      wallClockMs: caps.wallClockMinutes * MIN + w.waitedMs,
       killedReason: w.killedReason,
       logs: { stdout: w.stdout, stderr: w.stderr },
     }
@@ -212,6 +215,7 @@ export function heartbeatState(deps, ctx) {
     graphs: graphDescriptions(),
     costFlagUsd: config.costFlagUsd,
     gc: gcReport(deps.store),
+    devices: ctx.devices,
   }
 }
 

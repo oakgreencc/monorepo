@@ -323,6 +323,7 @@ test('the worker prompt: a PR with open acceptance checks stays a draft', () => 
       marker: newMarker(),
       branch: 'agent/1-t',
       merge: 'green',
+      devices: { perHost: null, perJob: null, minFreeDiskGb: null },
     }),
   )
   assert.match(prompt, /acceptance check still open[\s\S]*--draft[\s\S]*graft pr draft <n>/)
