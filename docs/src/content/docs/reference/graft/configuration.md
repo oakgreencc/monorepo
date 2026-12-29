@@ -104,7 +104,7 @@ Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` k
 | REST answer cache (by ETag) | `~/.oakgreen/graft/cache/http/`; entries unused for 7 days are pruned | no |
 | Rulesets written for manual import | `~/.oakgreen/graft/rulesets/<owner>-<repo>-<base>.json` | no |
 | Maintainer grants (`maintainer/<session>.json`) and log (`maintainer.log`) | `<git-common-dir>/graft/` | no, shared by a clone's worktrees |
-| Validation receipt | `<git-dir>/graft/validated-base.json` | no, per worktree |
+| Validation receipt: the base, the worktree's commit and any merge in progress at the last green `graft validate`. A publish moves it to the commit it made | `<git-dir>/graft/validated-base.json` | no, per worktree |
 | Worktree bootstrapped marker | `<git-dir>/graft-bootstrapped` | no, per linked worktree |
 
 ## Environment

@@ -8,7 +8,7 @@ Let a coding agent work a GitHub project **as a GitHub App**, with the local `gi
 - **Your git hooks still run.** A publish never runs `git commit` or `git push`, so graft runs `pre-commit`, `prepare-commit-msg`, `commit-msg` and `pre-push` itself, at the equivalent moments, on the exact tree that ships.
 - **CODEOWNERS is the manifest.** Whatever CODEOWNERS assigns an owner is _protected_: the agent's editor hooks refuse the edit, `graft publish` refuses the path, and `graft pr merge` refuses the PR until a code owner has approved it on GitHub — all before the work, not at review. With "require Code Owner review" on the base branch, GitHub enforces the same list as a hard boundary.
 - **Maintainer mode.** A human lifts part of the protective layer with a scoped (`protected`, `no-verify`, `merge`), session-bound, expiring grant — `! graft maintainer grant "why" --scope protected`. graft stays in the loop; only that gate moves, for that session.
-- **Gates that come from incidents.** Scope (`--paths` or `--all`, never an implied sweep), payload (no `*.log`, no path growing by >512 KiB), displacement (a stale worktree silently reverting work), validated base (a green run about a different base), version floor.
+- **Gates that come from incidents.** Scope (`--paths` or `--all`, never an implied sweep), payload (no `*.log`, no path growing by >512 KiB), displacement (a stale worktree silently reverting work), validated base (a green run on a worktree without the commit being built on), version floor.
 
 Zero dependencies, Node ≥ 22.
 
