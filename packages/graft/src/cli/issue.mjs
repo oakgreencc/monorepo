@@ -155,7 +155,7 @@ export async function run(
   // The body is read before any request: a missing file writes nothing.
   const body = intent.bodyFile ? (intent.bodyFile === '-' ? stdin() : readFile(intent.bodyFile)) : null
   refuseForgedApproval(body)
-  const ctx = contextFrom(argv, { needRoot: false, client: given })
+  const ctx = contextFrom(argv, { needRoot: false, client: given, onForgejo: 'graft issue' })
   const { owner, repo } = ctx.repo()
   const client = await ctx.client()
   const at = { client, owner, repo }

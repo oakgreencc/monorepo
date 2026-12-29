@@ -54,6 +54,7 @@ Gates and grants:
 
 Setup:
   graft setup [app|project]            create the GitHub App, bootstrap a repository
+  graft forgejo login <host>           sign in to a Forgejo host as a user, through its OAuth application
   graft doctor                         check this machine and repository
   graft hook <name>                    Claude Code hook entry points (settings.json runs these)
 

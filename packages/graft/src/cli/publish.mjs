@@ -33,6 +33,7 @@ import { withClosingTrailers } from '../closing-refs.mjs'
 import { mergeableBases } from '../config.mjs'
 import { flag, has, positionals } from '../context.mjs'
 import { PublishError } from '../errors.mjs'
+import { forgejoPublisher } from '../forgejo/publish.mjs'
 import { BOTH_SCOPES_MESSAGE, noPrNote, sweepMessage } from '../gates/scope.mjs'
 import { stackedBaseRefusal } from '../gates/stacked-base.mjs'
 import { checkValidatedBase, readReceipt } from '../gates/validated-base.mjs'
@@ -279,9 +280,14 @@ function reportAdvance(out, branch) {
 }
 
 /** The Verified line — the whole point, so it is printed every time. */
-function reportCommit(commit) {
-  const state =
-    commit.verified === true ? 'Verified' : commit.verified === false ? `NOT verified (${commit.reason})` : 'existing'
+function reportCommit(commit, onForgejo = false) {
+  const state = onForgejo
+    ? 'signature not checked: not supported on Forgejo'
+    : commit.verified === true
+      ? 'Verified'
+      : commit.verified === false
+        ? `NOT verified (${commit.reason})`
+        : 'existing'
   console.log(`commit: ${commit.url ?? commit.sha}  [${state}]`)
 }
 
@@ -303,7 +309,7 @@ export async function runPublish(argv, { client: given = null } = {}) {
   if (branch.startsWith('-'))
     throw new PublishError(`refusing to publish: "${branch}" is not a branch name.\n\n${PUBLISH_USAGE}`)
 
-  const ctx = contextFrom(argv, { client: given })
+  const ctx = contextFrom(argv, { client: given, onForgejo: true })
   const { git } = ctx
 
   // Before anything else, and before any credential is read: what is this
@@ -334,12 +340,14 @@ export async function runPublish(argv, { client: given = null } = {}) {
   await landingGate({ ctx, branch, base, mergesOff, policyBranch })
 
   // READ-ONLY until every gate has passed: a refusal leaves nothing on GitHub.
-  const { head, baseHead } = await resolveTarget({ client, owner, repo, branch, base })
-  const target = /** @type {any} */ (head ?? baseHead)
-  ensureLocal({ git, head: target })
+  const forgejo = ctx.forgejo() ? await forgejoPublisher({ ctx, client, branch, base }) : null
+  const { head, baseHead } = forgejo
+    ? await forgejo.resolveTarget()
+    : await resolveTarget({ client, owner, repo, branch, base })
+  if (!forgejo) ensureLocal({ git, head: /** @type {any} */ (head ?? baseHead) })
   // Read before the write, said after the commit line: a branch nobody opened
   // a PR for is a branch CI never runs on.
-  const existing = head ? await openPr({ client, owner, repo, branch }) : null
+  const existing = head ? await (forgejo ? forgejo.openPr() : openPr({ client, owner, repo, branch })) : null
   if (!mergesOff) await stackedBaseGate({ ctx, base, newBranch: !head, newPr: Boolean(prTitle && !existing) })
 
   const { runner, hooks } = publishHooks({ ctx, skip: skipHooks, branch, remoteSha: head?.sha ?? null })
@@ -356,17 +364,19 @@ export async function runPublish(argv, { client: given = null } = {}) {
     report: (line) => console.error(line),
     hooks,
     gate: candidateGate({ ctx, base, branch, argv, mergesOff }),
+    land: forgejo?.land,
   })
+  const where = `${forgejo?.home() ?? full}@${branch}`
   if (runner.ran.length) console.log(`hooks: ${runner.ran.join(', ')}`)
   if (out.created && baseHead) console.log(`created ${branch} from ${base} @ ${baseHead.sha.slice(0, 7)}`)
   console.log(
     out.noop
       ? // The retry after a lost response: the first run landed, so this one
         // writes nothing and goes on to the PR and the advance.
-        `nothing to publish: ${full}@${branch} already has this content — no commit made`
-      : `published ${out.changed.length} path${out.changed.length === 1 ? '' : 's'} to ${full}@${branch}`,
+        `nothing to publish: ${where} already has this content — no commit made`
+      : `published ${out.changed.length} path${out.changed.length === 1 ? '' : 's'} to ${where}`,
   )
-  reportCommit(out.commit)
+  reportCommit(out.commit, Boolean(forgejo))
   if (closing.length)
     // Say WHEN: "closes" reads as "closes now", and it does not — the keyword
     // fires when this commit reaches the repository's default branch.
@@ -378,28 +388,33 @@ export async function runPublish(argv, { client: given = null } = {}) {
 
   if (prTitle && existing)
     console.log(
-      `pr: ${existing} (already open${has(argv, '--draft') ? '; --draft only opens one: use graft pr draft <n>' : ''})`,
+      `pr: ${existing} (already open${has(argv, '--draft') ? `; --draft only opens one: ${forgejo ? 'start its title with WIP:' : 'use graft pr draft <n>'}` : ''})`,
     )
   else if (prTitle) {
     // The body falls back to the commit message, not a bare "automated work"
     // line, which told a reviewer nothing.
-    const pr = await client.json(`/repos/${owner}/${repo}/pulls`, 'POST', {
-      title: prTitle,
-      head: branch,
-      base,
-      body: prBody ?? message,
-      draft: has(argv, '--draft'),
-    })
-    console.log('pr:', pr.html_url)
+    const opened = forgejo
+      ? await forgejo.createPr({ title: prTitle, body: prBody ?? message, draft: has(argv, '--draft') })
+      : (
+          await client.json(`/repos/${owner}/${repo}/pulls`, 'POST', {
+            title: prTitle,
+            head: branch,
+            base,
+            body: prBody ?? message,
+            draft: has(argv, '--draft'),
+          })
+        ).html_url
+    console.log('pr:', opened)
   }
 
   // The worktree follows the publish. The fetch runs over HTTPS as the App,
   // through the credential helper.
   if (!has(argv, '--no-advance')) {
-    git(['fetch', 'origin', branch])
+    if (forgejo) await forgejo.fetchBranch()
+    else git(['fetch', 'origin', branch])
     reportAdvance(advance({ git, target: out.commit.sha }), branch)
   }
-  await reportLocalOnly({ git, client, owner, repo, base, branch, argv })
+  if (!forgejo) await reportLocalOnly({ git, client, owner, repo, base, branch, argv })
   return 0
 }
 
@@ -443,7 +458,7 @@ export async function runMerge(argv, { client: given = null } = {}) {
   }
   const [branch] = positionals(argv, [...COMMON_VALUE_FLAGS, '--message', '--base', '--allow-large'])
   if (!branch) throw new PublishError(MERGE_USAGE)
-  const ctx = contextFrom(argv, { client: given })
+  const ctx = contextFrom(argv, { client: given, onForgejo: 'graft merge (a merge commit)' })
   const { git } = ctx
   const skipHooks = noVerifyGate({ ctx, argv })
   const client = await ctx.client()
@@ -496,7 +511,8 @@ export async function runMerge(argv, { client: given = null } = {}) {
 // `advance`
 // ---------------------------------------------------------------------------
 
-export async function runAdvance(argv) {
+/** @param {string[]} argv @param {{ client?: import('../github/app.mjs').Client | null }} [deps] as {@link runPublish} */
+export async function runAdvance(argv, { client: given = null } = {}) {
   const [branch] = positionals(argv, COMMON_VALUE_FLAGS)
   if (!branch || has(argv, '--help')) {
     console.log(
@@ -506,11 +522,15 @@ export async function runAdvance(argv) {
     )
     return branch ? 0 : 1
   }
-  const ctx = contextFrom(argv)
+  const ctx = contextFrom(argv, { client: given, onForgejo: true })
   const { owner, repo } = ctx.repo()
-  const head = await resolveBranch({ client: await ctx.client(), owner, repo, branch })
-  if (!head) throw new PublishError(`branch ${branch} does not exist on GitHub`)
-  ctx.git(['fetch', 'origin', branch])
+  const client = await ctx.client()
+  const forgejo = ctx.forgejo()
+  const head = forgejo
+    ? await (await forgejoPublisher({ ctx, client, branch, base: branch })).fetchBranch()
+    : await resolveBranch({ client, owner, repo, branch })
+  if (!head) throw new PublishError(`branch ${branch} does not exist on ${forgejo?.host ?? 'GitHub'}`)
+  if (!forgejo) ctx.git(['fetch', 'origin', branch])
   reportAdvance(advance({ git: ctx.git, target: head.sha }), branch)
   return 0
 }

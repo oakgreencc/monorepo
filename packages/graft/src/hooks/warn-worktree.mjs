@@ -43,6 +43,7 @@ export async function check(cwd, { env = process.env, repo: named = null, client
   const ctx = resolveContext({ cwd, env, repo: named, client: given })
   if (!ctx.root) return null
   if (!isLinkedWorktree(ctx.git)) return null // the main checkout
+  if (ctx.forgejo()) return null // graft status does not work on Forgejo
   const { owner, repo } = ctx.repo()
   const client = await ctx.client()
   const base = await ctx.baseBranch()

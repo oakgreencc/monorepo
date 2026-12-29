@@ -45,7 +45,7 @@ export async function run(argv) {
     console.log(USAGE)
     return sub ? 0 : 1
   }
-  const ctx = contextFrom(rest)
+  const ctx = contextFrom(rest, { onForgejo: true })
   const files = ctx.grantFiles()
   const via = describeInvocation()
 

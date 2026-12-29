@@ -97,6 +97,9 @@ Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` k
 | Machine settings (`defaultApp`, `owners`; each project's `app` and `graft.agentMerges`) | `graft` section and `projects` map of `~/.oakgreen/forest.json` | no |
 | Protected paths | CODEOWNERS | yes |
 | App identity and private key | `$GRAFT_HOME/apps/<slug>/`, default `~/.oakgreen/graft/apps/<slug>/` (mode 0600, directory 0700) | no |
+| Forgejo hosts signed in to: URL, client ID, user name; no secret | `$GRAFT_HOME/forgejo/<host>.json` | no |
+| Forgejo OAuth client | macOS login keychain: service `graft-forgejo:<host>`, account = client ID, password = client secret, empty for a public client | no |
+| Forgejo access and refresh tokens | macOS login keychain: service `graft-forgejo-tokens:<host>` | no |
 | Token cache | `~/.oakgreen/graft/cache/` (mode 0600) | no |
 | REST answer cache (by ETag) | `~/.oakgreen/graft/cache/http/`; entries unused for 7 days are pruned | no |
 | Rulesets written for manual import | `~/.oakgreen/graft/rulesets/<owner>-<repo>-<base>.json` | no |
@@ -112,6 +115,6 @@ Whatever CODEOWNERS says, these are protected: `.graft.json` (or the `"graft"` k
 | `GRAFT_APP_ID` | App id. With `GRAFT_PRIVATE_KEY_PATH` or `GRAFT_PRIVATE_KEY`, overrides the App directory and `forest.json`. |
 | `GRAFT_PRIVATE_KEY_PATH` | Path to the App's private key PEM. |
 | `GRAFT_PRIVATE_KEY` | The App's private key itself: the PEM, the PEM with newlines written as `\n`, or the PEM base64-encoded on one line. For hosts that take secrets only as variables, such as Claude Code cloud environments. |
-| `GRAFT_HOME` | Where App keys and caches live. Default `~/.oakgreen/graft`. |
+| `GRAFT_HOME` | Where App keys, Forgejo host records and caches live. Default `~/.oakgreen/graft`. |
 | `OAKGREEN_FOREST_CONFIG_PATH` | The `forest.json` holding the machine settings. Default `~/.oakgreen/forest.json`. |
 | `GRAFT_HTTP_CACHE` | `0` turns the REST answer cache off. With it on, a repeated GET asks GitHub only whether the answer changed; an unchanged answer is served from the cache and costs no rate limit. |

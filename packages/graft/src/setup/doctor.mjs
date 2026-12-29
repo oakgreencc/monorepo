@@ -257,6 +257,31 @@ export function stateFindings({ root, gitDir, gitCommonDir, now = Date.now() }) 
   return out
 }
 
+/**
+ * A Forgejo checkout: does the sign-in work, and which protections graft cannot see there. The checks after this
+ * one are about GitHub's rules and the wiring `graft setup` writes for it.
+ *
+ * @param {import('../forgejo/hosts.mjs').ForgejoRemote} forgejo
+ * @param {{ client: () => Promise<any> }} ctx
+ * @returns {Promise<Finding[]>}
+ */
+export async function forgejoFindings({ host, owner, repo }, ctx) {
+  /** @type {Finding[]} */
+  const out = []
+  try {
+    const client = await ctx.client()
+    const { login } = await client.api('/user')
+    out.push(ok(`signed in to ${host} as ${login}`, `graft has all of ${login}'s access: the token has no scopes`))
+    const { permissions } = await client.api(`/repos/${owner}/${repo}`)
+    out.push(ok(permissions?.push ? `${login} can push to ${owner}/${repo}` : `${login} publishes through a fork`))
+  } catch (err) {
+    out.push(fail(`Forgejo sign-in on ${host}`, /** @type {Error} */ (err).message))
+  }
+  for (const what of ['commit signing', 'code owner approval', 'branch rules'])
+    out.push(warn(`${what}: not checked`, `not supported on Forgejo; look at the repository's settings on ${host}`))
+  return out
+}
+
 /** @param {Finding[]} findings */
 export function render(findings) {
   const mark = { ok: '✓', warn: '!', fail: '✗' }
@@ -327,6 +352,12 @@ export async function run(argv, deps = {}) {
     add(ok(`repository ${owner}/${repo}`))
   } catch (err) {
     add(fail('repository', /** @type {Error} */ (err).message))
+  }
+
+  const forgejo = ctx.forgejo()
+  if (forgejo) {
+    add(...(await forgejoFindings(forgejo, ctx)))
+    return finish(findings, argv)
   }
 
   // --- the App ------------------------------------------------------------

@@ -22,7 +22,7 @@ export async function run(argv) {
     console.log('usage: graft validate [--base <b>] [-C <dir>] [-- <command…>]')
     return 0
   }
-  const ctx = contextFrom(own)
+  const ctx = contextFrom(own, { onForgejo: true })
   const command = dash >= 0 ? argv.slice(dash + 1).join(' ') : ctx.config.validate.command
   if (!command)
     throw new PublishError(

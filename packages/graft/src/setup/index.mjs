@@ -14,6 +14,7 @@
 import { appFor, loadUserConfig } from '../config.mjs'
 import { contextOptions } from '../cli/common.mjs'
 import { flag, has, resolveContext } from '../context.mjs'
+import { notSupported } from '../forgejo/hosts.mjs'
 import { setupApp } from './app.mjs'
 import { setupProject } from './project.mjs'
 
@@ -29,6 +30,10 @@ Each prints its own flags with --help.`
 /** @param {string[]} argv */
 export async function run(argv) {
   const [sub, ...rest] = argv
+  if (sub !== 'help' && !has(argv, '--help')) {
+    const forgejo = resolveContext(contextOptions(argv)).forgejo()
+    if (forgejo) throw notSupported(forgejo, 'graft setup')
+  }
   if (sub === 'app') return setupApp(rest)
   if (sub === 'project') return setupProject(rest)
   if (sub === '--help' || sub === 'help') return console.log(USAGE)
