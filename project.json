@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/nx/schemas/project-schema.json",
+  "name": "workspace",
+  "implicitDependencies": ["*"],
+  "targets": {
+    "lint": {
+      "executor": "nx:noop",
+      "dependsOn": ["deadwood", "canker"]
+    },
+    "deadwood": {
+      "command": "node packages/deadwood/bin/deadwood.mjs",
+      "cache": false
+    },
+    "canker": {
+      "command": "node packages/canker/bin/canker.mjs",
+      "dependsOn": ["^test"],
+      "cache": false
+    }
+  }
+}

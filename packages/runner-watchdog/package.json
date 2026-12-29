@@ -10,12 +10,19 @@
   },
   "scripts": {
     "lint": "biome check .",
-    "test": "node --test 'test/*.test.mjs'"
+    "test": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'test/*.test.mjs'"
   },
   "engines": {
     "node": ">=22"
   },
   "nx": {
-    "name": "runner-watchdog"
+    "name": "runner-watchdog",
+    "targets": {
+      "test": {
+        "outputs": [
+          "{projectRoot}/coverage"
+        ]
+      }
+    }
   }
 }
