@@ -171,10 +171,11 @@ inbox.after(service, topic, cursor) // [{ cursor, service, topic, messageId, aut
 | --- | --- |
 | Topic | `issue:<owner/repo>#<n>`: one public thread in the decisions channel, created on the first post. Other topics are refused. |
 | Drain | Queued messages post oldest first, at most 2000 characters, mentions never parsed. A message is posted once, across restarts. A failed post is retried next pass. |
+| Deleted thread | The topic is marked gone. It is not read again and gets no new thread. Its unsent messages are logged with `undelivered: true` and kept in the store. Other topics carry on. |
 | Receive | A reply by a person lands in the inbox once per service that posted to the topic. Bot messages never do. |
 | Intake | The decisions channel is never read as intake. |
 | Spans | `mycelium.broker.put`, `.send`, `.receive`, all in the caller's trace (from its `traceparent`). |
-| Log | One JSON line per message: `direction` (`out`, `in`), `event`, `service`, `topic`, `key`. |
+| Log | One JSON line per message: `direction` (`out`, `in`), `event`, `service`, `topic`, `key`. A deleted thread logs `event: "gone"` with `topic`, `thread` and `error`. |
 
 The bot needs Create Public Threads and Send Messages in Threads on the decisions channel. See the [README](https://github.com/oakgreencc/monorepo/tree/main/packages/mycelium#broker) for detail.
 
