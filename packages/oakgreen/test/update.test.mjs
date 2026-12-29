@@ -1,7 +1,9 @@
 // @ts-check
 /** `oakgreen update` with a fake registry, npm and launchd; nothing leaves the process. */
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { pendingPath, readPending, writePending } from '../src/pending.mjs'
 import {
   REGISTRY_WAITS,
   globalTools,
@@ -74,6 +76,10 @@ function fakeLaunchctl(running) {
       return label in pids
         ? { code: 0, stdout: `\tstate = running\n\tpid = ${pids[label]}\n`, stderr: '' }
         : { code: 113, stdout: '', stderr: 'Could not find service' }
+    if (args[0] === 'bootout') {
+      delete pids[label]
+      return { code: 0, stdout: '', stderr: '' }
+    }
     if (args[0] === 'kill') {
       pids[label] = ++next
       return { code: 0, stdout: '', stderr: '' }
@@ -86,7 +92,7 @@ function fakeLaunchctl(running) {
 const ports = (/** @type {any} */ o) => ({
   platform: 'darwin',
   uid: 501,
-  home: '/Users/me',
+  home: tempDir(),
   exists: () => true,
   sleep: async () => {},
   ...o,
@@ -435,4 +441,156 @@ test('--auto with --check is refused', async () => {
   const r = await run(['update', '--auto', '--check'], ports({ updater: f.updater, exec: fakeLaunchctl([]).exec }))
   assert.equal(r.code, 2)
   assert.deepEqual(f.installs, [])
+})
+
+/**
+ * A machine over several runs of `oakgreen update`: one home, one launchd, 0.0.31 → 0.1.0. `killAt` ends the run when
+ * that service is about to restart, as a killed process would; what is on disk is all the next run has.
+ * @param {string[]} running
+ */
+function machine(running) {
+  const home = tempDir()
+  const lc = fakeLaunchctl(running)
+  const state = { killAt: '', migrate: /** @type {() => Promise<number>} */ (async () => 0), migrations: 0 }
+  /** @type {import('../src/tools.mjs').Exec} */
+  const exec = async (cmd, args, opts) => {
+    if (state.killAt && args[0] === 'kill' && args.at(-1)?.endsWith(`.${state.killAt}`)) throw new Error('killed')
+    return lc.exec(cmd, args, opts)
+  }
+  return {
+    home,
+    state,
+    launchctl: (/** @type {string[]} */ ...args) => lc.exec('launchctl', args),
+    pending: () => readPending(home),
+    update: async (/** @type {Parameters<typeof fakeUpdater>[0]} */ o, /** @type {string[]} */ ...flags) => {
+      const f = fakeUpdater(o)
+      f.updater.migrate = () => {
+        state.migrations++
+        return state.migrate()
+      }
+      const before = lc.calls.length
+      const r = await run(['update', ...flags], ports({ home, updater: f.updater, exec }))
+      const restarted = lc.calls
+        .slice(before)
+        .filter((c) => c[1] === 'kill')
+        .map((c) => c.at(-1)?.split('.').at(-1))
+      return { ...r, ...f, restarted }
+    },
+  }
+}
+const CURRENT = { current: '0.1.0', latest: '0.1.0' }
+
+for (const flags of [[], ['--auto']])
+  test(`interrupted between restarts: the next update ${flags.join('')} restarts exactly the rest`, async () => {
+    const m = machine(['otelcol', 'cambium', 'mycelium', 'canopy'])
+    m.state.killAt = 'mycelium'
+    const first = await m.update({}, ...flags)
+    assert.equal(first.code, 1)
+    assert.deepEqual(first.restarted, ['otelcol', 'cambium'])
+    assert.deepEqual(m.pending(), { migrate: false, restart: ['mycelium', 'canopy'] })
+
+    m.state.killAt = ''
+    const next = await m.update(CURRENT, ...flags)
+    assert.equal(next.code, 0, next.err)
+    assert.deepEqual(next.restarted, ['mycelium', 'canopy'])
+    assert.deepEqual(next.installs, [])
+    assert.equal(next.doctors(), 1)
+    assert.equal(m.state.migrations, 1, 'the migration that succeeded is not run again')
+    assert.equal(m.pending(), null)
+
+    assert.deepEqual((await m.update(CURRENT, ...flags)).restarted, [])
+  })
+
+test('pending work is on disk before npm runs', async () => {
+  const m = machine(['cambium'])
+  const f = fakeUpdater()
+  let saved
+  f.updater.install = async () => {
+    saved = m.pending()
+  }
+  await run(['update'], ports({ home: m.home, updater: f.updater, exec: fakeLaunchctl(['cambium']).exec }))
+  assert.deepEqual(saved, { migrate: true, restart: ['cambium'] })
+})
+
+test('a config migrate that fails or throws stays pending and is retried when versions are current', async () => {
+  const m = machine(['cambium'])
+  m.state.migrate = async () => 1
+  assert.deepEqual((await m.update({})).restarted, ['cambium'])
+  assert.deepEqual(m.pending(), { migrate: true, restart: [] })
+
+  m.state.migrate = async () => {
+    throw new Error('ENOENT')
+  }
+  assert.match((await m.update(CURRENT)).out, /config migrate did not run: ENOENT/)
+  assert.deepEqual(m.pending(), { migrate: true, restart: [] })
+
+  m.state.migrate = async () => 0
+  const r = await m.update(CURRENT, '--auto')
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(r.restarted, [])
+  assert.equal(m.state.migrations, 3)
+  assert.equal(m.pending(), null)
+})
+
+test('a service stopped before the update, or since the interruption, is not started by the resume', async () => {
+  const m = machine(['cambium', 'canopy'])
+  m.state.killAt = 'cambium'
+  await m.update({})
+  assert.deepEqual(m.pending()?.restart, ['cambium', 'canopy'])
+
+  m.state.killAt = ''
+  await m.launchctl('bootout', 'gui/501/com.oakgreencc.canopy')
+  const r = await m.update(CURRENT)
+  assert.deepEqual(r.restarted, ['cambium'])
+  assert.equal(m.pending(), null)
+  for (const s of ['mycelium', 'canopy'])
+    assert.notEqual((await m.launchctl('print', `gui/501/com.oakgreencc.${s}`)).code, 0, `${s} stays stopped`)
+})
+
+test('a restart that fails stays pending', async () => {
+  const m = machine(['cambium'])
+  const stuck = fakeLaunchctl(['cambium'])
+  const r = await run(
+    ['update'],
+    ports({
+      home: m.home,
+      updater: fakeUpdater().updater,
+      exec: async (/** @type {string} */ cmd, /** @type {string[]} */ args) =>
+        args[0] === 'kill' ? { code: 1, stdout: '', stderr: 'no' } : stuck.exec(cmd, args),
+    }),
+  )
+  assert.equal(r.code, 1)
+  assert.deepEqual(m.pending()?.restart, ['cambium'])
+})
+
+test('a failed npm install leaves nothing pending, and keeps what an earlier update left', async () => {
+  const m = machine(['cambium', 'canopy'])
+  assert.equal((await m.update({ fail: 'EACCES' })).code, 1)
+  assert.equal(m.pending(), null)
+  const next = await m.update({ latest: '0.0.31' })
+  assert.match(next.out, /0\.0\.31 is up to date/)
+  assert.deepEqual(next.restarted, [])
+  assert.equal(m.state.migrations, 0)
+
+  writePending(m.home, { migrate: false, restart: ['canopy'] })
+  await m.update({ fail: 'EACCES' })
+  assert.deepEqual(m.pending(), { migrate: false, restart: ['canopy'] })
+})
+
+test('--check neither does nor clears pending work', async () => {
+  const m = machine(['cambium'])
+  const work = { migrate: true, restart: ['cambium'] }
+  writePending(m.home, work)
+  for (const o of [{}, CURRENT]) assert.deepEqual((await m.update(o, '--check')).restarted, [])
+  assert.equal(m.state.migrations, 0)
+  assert.deepEqual(m.pending(), work)
+})
+
+test('readPending: an unreadable file or an unknown service is no work', () => {
+  const home = tempDir()
+  assert.equal(readPending(home), null)
+  writePending(home, { migrate: false, restart: ['gone'] })
+  assert.equal(readPending(home), null)
+  writeFileSync(pendingPath(home), '{')
+  assert.equal(readPending(home), null)
 })

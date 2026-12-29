@@ -21,7 +21,7 @@ sidebar:
 | `oakgreen reload [service...]` | Re-reads each agent's plist (environment, program), then starts it. |
 | `oakgreen config migrate [--dry-run]` | Moves this machine's old per-service files into `~/.oakgreen` and gives `forest.json` its current shape ([migration](#migration)). `--dry-run` prints the plan and the resulting `forest.json`, and changes nothing. |
 | `oakgreen update [--check]` | Installs the latest oakgreen and its tools, runs its `oakgreen config migrate`, restarts running services, then runs `oakgreen doctor`. `--check` only reports. |
-| `oakgreen update --auto` | The same, except when nothing is newer: one timestamped line, no version list, no doctor. The `autoupdate` service runs this. Not with `--check`. |
+| `oakgreen update --auto` | The same, except when nothing is newer or [pending](#update): one timestamped line, no version list, no doctor. The `autoupdate` service runs this. Not with `--check`. |
 
 `--config` is `forest.json`, the stack's config file. Default: `$OAKGREEN_FOREST_CONFIG_PATH`, then `~/.oakgreen/forest.json`.
 
@@ -137,6 +137,8 @@ launchd user agents, macOS only. Handled in this order:
 - npm: the one next to the running Node, else `npm` on `PATH`. Version: the registry's `latest` dist-tag.
 - A tool also installed on its own (`<prefix>/lib/node_modules/@oakgreencc/<tool>`) is upgraded to the version the latest oakgreen depends on, when older. A newer one is left alone. This copy is the one on `PATH` and in the cambium agent.
 - `oakgreen update` runs one `npm install --global --prefix <prefix>` with `oakgreen@<latest>` (if newer) and each such `@oakgreencc/<tool>@<version>`, then runs the installed `oakgreen config migrate` so `forest.json` is in the shape the new version reads, then restarts each running service (macOS). A stopped service stays stopped. A migrate that does not finish is reported; the update carries on. Exit 1 if the install or a restart fails.
+- An interrupted update resumes on the next `oakgreen update`, with or without `--auto`, even when every version is current. It runs the migrate if that did not succeed, and restarts the services still to do. One stopped in the meantime stays stopped. `--check` leaves pending work alone.
+- Pending work is kept in `~/.oakgreen/update/pending.json`, written before the install. Each part is cleared once it succeeds. `oakgreen doctor` reports what is left.
 - When oakgreen is current but a standalone tool is behind, only the tool is installed. `--check` lists both.
 - Before installing, each exact version the install needs (oakgreen and the tool versions it pins) is looked up on the registry. If one is not served yet, which happens for a few minutes after a release, it looks again after 10, 20, 30, 60, 60 and 60 seconds. Still missing after that: exit 1, nothing installed.
 - npm runs with `--prefer-online`. An npm `ETARGET` or `E404` is retried on the same schedule. Other npm errors are not retried.
@@ -148,6 +150,7 @@ launchd user agents, macOS only. Handled in this order:
 | Check | Passes when | Required |
 | --- | --- | --- |
 | `node` | `process.versions.node` satisfies oakgreen's `engines.node` | yes |
+| `pending update` | shown only when an `oakgreen update` did not finish: names the migrate and the services still to restart; fix: `oakgreen update` | yes |
 | `graft doctor` | `graft doctor` exits 0 (its last line is shown) | yes |
 | `claude on PATH` | a `claude` executable is on `PATH` | yes |
 | `forest.json` | the file exists, is a JSON object, and its `cambium` section and `projects` map are valid | yes |

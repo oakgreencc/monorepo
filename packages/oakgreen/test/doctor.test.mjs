@@ -4,6 +4,7 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { satisfies } from '../src/doctor.mjs'
+import { writePending } from '../src/pending.mjs'
 import { ALL_LABELS, MACHINE, NOW, fakeExec, fakeGithub, run, tempDir } from './helpers.mjs'
 
 const beat = (/** @type {number} */ agoS) =>
@@ -75,6 +76,29 @@ test('a healthy machine passes every check and exits 0', async () => {
   assert.equal(calls[0].args.at(-1), 'doctor')
   assert.deepEqual(calls[1].args.slice(-4, -1), ['status', '--json', '--config'])
   assert.equal(gh.created.length, 0)
+})
+
+test('work an interrupted update left is reported with the command that finishes it', async () => {
+  const { ports } = healthy()
+  assert.doesNotMatch((await run(['doctor'], ports)).out, /pending update/)
+
+  writePending(ports.home, { migrate: true, restart: ['mycelium', 'canopy'] })
+  let r = await run(['doctor'], ports)
+  assert.equal(r.code, 1)
+  assert.match(
+    r.out,
+    /^✗ pending update: .*oakgreen config migrate; restart mycelium, canopy\n {4}fix: oakgreen update$/m,
+  )
+
+  writePending(ports.home, { migrate: false, restart: ['canopy'] })
+  r = await run(['doctor'], ports)
+  assert.match(r.out, /^✗ pending update: .*restart canopy$/m)
+  assert.doesNotMatch(r.out, /pending update.*migrate/)
+
+  writePending(ports.home, { migrate: false, restart: [] })
+  r = await run(['doctor'], ports)
+  assert.equal(r.code, 0, r.out)
+  assert.doesNotMatch(r.out, /pending update/)
 })
 
 test('--json reports each check with ok, required and fix', async () => {
