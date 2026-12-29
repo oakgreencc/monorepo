@@ -30,6 +30,7 @@ import { missingLabelOf, move, Q, RUNNING, STALL_LABEL, WAIT, WHY } from './labe
 import { withHistory } from './marker.mjs'
 import { each } from './tick-ctx.mjs'
 import { retriageDecision } from './triage-inputs.mjs'
+import { held } from './lease.mjs'
 
 /**
  * @typedef {import('./tick-ctx.mjs').Deps} Deps
@@ -346,7 +347,7 @@ async function checkRepo(deps, ctx, slug, snap) {
   const { starvedHours, graceMinutes, overdueMinutes } = deps.config.stall
   const prev = stallState(deps.store, slug)
   const busy = (/** @type {Issue} */ i) =>
-    i.labels.includes(RUNNING) || Boolean(deps.store.worker(slug, i.number)) || ctx.touched.has(key(slug, i.number))
+    i.labels.includes(RUNNING) || held(deps, slug, i.number) || ctx.touched.has(key(slug, i.number))
 
   // 1, 2: unpark what waits for nothing.
   await each(

@@ -22,6 +22,7 @@ import { RUNNING } from './labels.mjs'
 import { rescueStep } from './rescue-engine.mjs'
 import { stall } from './stall.mjs'
 import { each } from './tick-ctx.mjs'
+import { held } from './lease.mjs'
 
 /**
  * @typedef {import('./tick-ctx.mjs').Deps} Deps
@@ -81,7 +82,7 @@ export async function reap(deps, ctx) {
   if (!everyMinutes || ctx.now - last < everyMinutes * MIN) return
   deps.store.set('reaper.lastRun', String(ctx.now))
   for (const [slug, snap] of ctx.snaps) {
-    const busy = (/** @type {Issue} */ i) => i.labels.includes(RUNNING) || Boolean(deps.store.worker(slug, i.number))
+    const busy = (/** @type {Issue} */ i) => i.labels.includes(RUNNING) || held(deps, slug, i.number)
     await each(
       deps,
       snap.prs.filter((p) => p.state === 'OPEN'),

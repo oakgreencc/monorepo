@@ -63,7 +63,7 @@ export function steps(deps, ctx) {
  */
 export async function tick(deps) {
   const ctx = newCtx(deps)
-  for (const [name, fn] of steps(deps, ctx)) await runStep(deps, ctx, name, () => fn(deps, ctx))
+  for (const [name, fn] of steps(deps, ctx)) await runStep(deps, ctx, name, (d) => fn(d, ctx))
   if (deps.queues) await runStep(deps, ctx, 'queues', () => writeQueueView(deps, ctx))
   if (deps.snapshots) await runStep(deps, ctx, 'snapshots', () => writeSnapshotsFile(deps, ctx))
   const state = heartbeatState(deps, ctx)
@@ -73,19 +73,23 @@ export async function tick(deps) {
 
 /**
  * One step, bounded by `stepTimeoutSeconds`: its result (ok or the error) is recorded on the tick, and an error is
- * logged rather than thrown.
- * @param {Deps} deps @param {Ctx} ctx @param {string} name @param {() => Promise<void>} fn
+ * logged rather than thrown. Over the limit, `fn`'s `deps.signal` is aborted: what is in flight finishes, no more begins.
+ * @param {Deps} deps @param {Ctx} ctx @param {string} name @param {(deps: Deps) => Promise<void>} fn
  */
 export async function runStep(deps, ctx, name, fn) {
   const t0 = performance.now()
   const limit = deps.config.stepTimeoutSeconds * 1000
   /** @type {NodeJS.Timeout | undefined} */
   let timer
+  const over = new AbortController()
   try {
     await Promise.race([
-      fn(),
+      fn({ ...deps, signal: over.signal }),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`step exceeded ${deps.config.stepTimeoutSeconds}s`)), limit)
+        timer = setTimeout(() => {
+          over.abort()
+          reject(new Error(`step exceeded ${deps.config.stepTimeoutSeconds}s`))
+        }, limit)
       }),
     ])
     ctx.steps.push({ name, ok: true, ms: Math.round(performance.now() - t0), error: null })

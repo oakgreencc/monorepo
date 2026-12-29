@@ -25,9 +25,9 @@ import { fromJson, toJson } from './snapshot-file.mjs'
  */
 
 /**
- * The last full read per repo, per daemon (its `deps`), tick to tick. Also kept in the store
+ * The last full read per repo, per daemon (its GitHub client: each step has its own deps), tick to tick. Also kept in the store
  * ({@link CACHE_KEYS}), so a restarted daemon probes first instead of reading in full.
- * @type {WeakMap<Deps, Map<string, CachedRead>>}
+ * @type {WeakMap<Deps['github'], Map<string, CachedRead>>}
  */
 const READS = new WeakMap()
 
@@ -39,8 +39,8 @@ export const CACHE_KEYS = {
 
 /** @param {Deps} deps */
 const readsOf = (deps) => {
-  const m = READS.get(deps) ?? new Map()
-  READS.set(deps, m)
+  const m = READS.get(deps.github) ?? new Map()
+  READS.set(deps.github, m)
   return m
 }
 

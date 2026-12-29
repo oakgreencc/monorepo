@@ -43,6 +43,8 @@ When a bot login is set (`graft.botLogin`, or a project's own), cambium trusts o
 
 cambium's SQLite file records which worker processes it started. If it vanishes, nothing on GitHub changes. The next tick's sweep finds issues labelled `running` for this host with no tracked worker and requeues them. That is the entire recovery procedure, and it is automatic.
 
+A worker that is still being started is not lost. cambium records the start before it claims the issue, and requeues it only if the process starting it has died or the start is 30 minutes old.
+
 The same sweep handles a crashed machine, a killed daemon or a worker that died silently. Because the lease is on GitHub and names its host, there is no lock to clean up by hand.
 
 ## Capacity is counted, not queued

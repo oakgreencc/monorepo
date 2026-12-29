@@ -87,11 +87,13 @@ function deps(phase = 'toy') {
   const logs = []
   const d = {
     config: { repos: [{ slug: SLUG }] },
+    clock: { now: () => 0 },
     store: {
       /** @param {string} s @param {number} n */
       worker: (s, n) => workers.get(`${s}#${n}`) ?? null,
       /** @param {string} s @param {number} n */
-      removeWorker: (s, n) => workers.delete(`${s}#${n}`),
+      removeWorker: (s, n) => (workers.delete(`${s}#${n}`) ? 'token' : null),
+      dropLease: () => true,
     },
     spawner: {
       /** @param {any} o */

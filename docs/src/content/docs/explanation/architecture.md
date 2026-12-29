@@ -58,7 +58,7 @@ Check results do not change a pull request's update time, so the probe cannot se
 
 ## One tick
 
-cambium works in ticks, every 30 seconds by default. Each tick reads GitHub, checks its workers, acts on settled PRs, recovers lost leases, starts new work up to a cap, runs the release and upkeep clocks, and writes its heartbeat. Each step has a time limit; a step that fails is logged and the tick moves on. Nothing in a tick waits for an agent: workers are detached processes, and the next tick simply looks again.
+cambium works in ticks, every 30 seconds by default. Each tick reads GitHub, checks its workers, acts on settled PRs, recovers lost leases, starts new work up to a cap, runs the release and upkeep clocks, and writes its heartbeat. Each step has a time limit; a step that fails is logged and the tick moves on. A worker start that outlasts the limit still finishes, and later ticks leave its issue alone meanwhile. Nothing in a tick waits for an agent: workers are detached processes, and the next tick simply looks again.
 
 That is the whole control loop. The details of each step are in [the cambium reference](/reference/cambium/cli/); why queues are labels is in [Queues and labels](/explanation/queues-and-labels/).
 
