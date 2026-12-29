@@ -1,5 +1,6 @@
 // @ts-check
-import { isAbsolute, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 /**
  * Coverage normalized to what the join needs, keyed by absolute file path.
@@ -11,17 +12,27 @@ import { isAbsolute, resolve } from 'node:path'
  */
 
 /**
+ * A relative source path belongs to the first base that has the file, else to the first base.
+ * @param {string[]} bases
+ * @param {string} path
+ */
+function locate(bases, path) {
+  const candidates = bases.map((base) => resolve(base, path))
+  return candidates.find((file) => existsSync(file)) ?? candidates[0]
+}
+
+/**
  * Istanbul's `coverage-final.json` (vitest, jest, nyc, c8).
  * @param {string} text
- * @param {string} root resolves relative paths
+ * @param {...string} bases
  * @returns {Coverage}
  */
-export function parseIstanbul(text, root) {
+export function parseIstanbul(text, ...bases) {
   const data = JSON.parse(text)
   /** @type {Coverage} */
   const out = new Map()
   for (const [key, entry] of Object.entries(data)) {
-    const file = resolve(root, entry.path ?? key)
+    const file = locate(bases, entry.path ?? key)
     const points = Object.entries(entry.statementMap ?? {}).map(([id, loc]) => ({
       line: loc.start.line,
       column: loc.start.column ?? 0,
@@ -39,10 +50,10 @@ export function parseIstanbul(text, root) {
 /**
  * lcov tracefile (`node --test --experimental-test-coverage --test-reporter=lcov`, c8, istanbul).
  * @param {string} text
- * @param {string} root resolves relative SF paths
+ * @param {...string} bases
  * @returns {Coverage}
  */
-export function parseLcov(text, root) {
+export function parseLcov(text, ...bases) {
   /** @type {Coverage} */
   const out = new Map()
   /** @type {FileCoverage | null} */
@@ -55,7 +66,7 @@ export function parseLcov(text, root) {
     const tag = colon === -1 ? line : line.slice(0, colon)
     const rest = colon === -1 ? '' : line.slice(colon + 1)
     if (tag === 'SF') {
-      const file = isAbsolute(rest) ? rest : resolve(root, rest)
+      const file = locate(bases, rest)
       current = out.get(file) ?? { points: [], functions: [] }
       out.set(file, current)
       fnLines = new Map()
@@ -83,10 +94,10 @@ export function parseLcov(text, root) {
 /**
  * Pick the parser from the content, not the name: Istanbul is JSON, lcov is not.
  * @param {string} text
- * @param {string} root
+ * @param {...string} bases
  */
-export function parseCoverage(text, root) {
-  return text.trimStart().startsWith('{') ? parseIstanbul(text, root) : parseLcov(text, root)
+export function parseCoverage(text, ...bases) {
+  return text.trimStart().startsWith('{') ? parseIstanbul(text, ...bases) : parseLcov(text, ...bases)
 }
 
 /**

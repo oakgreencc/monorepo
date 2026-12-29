@@ -51,6 +51,6 @@ Growing a baseline is the one way around a ratchet. Owning the baseline file in 
 
 ## Cheap to run
 
-Both gates are designed to sit in the verify command without slowing it. canker reads the coverage the tests already write, so in Nx a cached test run restores the coverage and canker replays from cache too. deadwood has no dependencies and runs over the git file list.
+Both gates are designed to sit in the verify command without slowing it. canker reads the coverage the tests already write, so in Nx a cached test run restores the coverage and canker replays from cache too. deadwood has no dependencies and reads the git file list, so it is fast enough to run uncached.
 
 Setup is in [Add the CRAP gate](/how-to/add-the-crap-gate/) and [Add the prose gate](/how-to/add-the-prose-gate/).

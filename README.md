@@ -10,7 +10,7 @@ Tooling for any software project: graft (agent writes to GitHub), cambium (the s
 ```sh
 pnpm install
 pnpm start           # the stack from source: canopy (restarts on edits), cambium unless one already runs, mycelium if configured
-pnpm verify          # lint + test, every project, from the Nx cache when unchanged
+pnpm verify          # lint + test, every project, from the Nx cache when unchanged; then deadwood and canker on the whole repo
 ```
 
 User documentation (tutorials, how-to guides, reference, explanation) lives in [`docs/`](docs), a Starlight site.

@@ -11,7 +11,8 @@
       "packages/*/PRODUCT.md",
       "packages/*/CONTEXT.md",
       "packages/*/docs/*.md",
-      "packages/*/skills/**/*.md"
+      "packages/*/skills/**/*.md",
+      "packages/plugin/commands/*.md"
     ]
   },
   "overrides": [{ "files": ["packages/*/test/**"], "comments": false }]
