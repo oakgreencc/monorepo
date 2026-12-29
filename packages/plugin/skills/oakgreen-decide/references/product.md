@@ -47,8 +47,10 @@ Render the draft for the person like this at `confirm`; the JSON fields are in b
 
 - <title>: <one line>
 
-**Mock chosen:** <option> (visual asks only)
+**Options chosen:** <option in words> (<code>), … · <page link> (visual asks only)
 **Facts relied on:** <claim> (<source>), …
 ```
+
+For a visual ask, `choice` names every chosen option in words as well as its code: `Compact header (1B), tasks as lines (2A)`. The page may be private or change later, so a code alone says nothing.
 
 Acceptance checks describe what a user sees or can do, so a task worker and a reviewer can both verify them.

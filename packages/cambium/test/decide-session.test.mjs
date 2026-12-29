@@ -161,6 +161,7 @@ test('decide advance: a scripted session goes open → commit, resuming mid-way 
   const link = /Parts 2\+3: (file:\S+)/.exec(r.text)?.[1]
   assert.ok(link, 'the round links the mock')
   assert.equal(fileURLToPath(link), mock)
+  assert.match(r.text, /^ {4}Controls: file:\S+controls\.html$/m, 'each file has its own line')
 
   // Resume elsewhere: a fresh GitHub holding only the issue and its marker comment, a fresh home.
   const fresh = harness({
@@ -316,4 +317,112 @@ test('decide: usage, an issue with no lens, and a missing output', async () => {
   })
   assert.equal(missing, 1)
   assert.match(noOutput.err.join('\n'), /open needs the session's output: --output <file\|->/)
+})
+
+const PAGE = {
+  url: 'https://claude.ai/artifact/abc--def',
+  options: ['1A Today', '1B Compact', '2A Lines', '2B Cards'],
+}
+const VISUAL_QUESTIONS = [
+  { id: 'header', title: 'Header', text: 'Which header?', choices: ['A: Today', 'B: Compact'], rec: 'Yes: B' },
+  { id: 'list', title: 'List', text: 'How are tasks set apart?', choices: ['A: Lines', 'B: Cards'], rec: 'Yes: A' },
+]
+
+/** A visual ask at `mock`. */
+async function atMock() {
+  const s = session()
+  await s.feed({})
+  await s.feed({ facts: [], frontier: ['header', 'list'], visual: true })
+  assert.equal(s.marker()?.node, 'mock')
+  return s
+}
+
+test('decide advance: one review page covers the options; codes answer the round, and only the final yes commits', async () => {
+  const a = await atMock()
+  let r = await a.feed({ page: PAGE })
+  assert.equal(r.code, 0, r.errs)
+  assert.equal(existsSync(join(decisionDir(a.home, SLUG, N), 'mocks')), false, 'no HTML is written')
+  assert.deepEqual(
+    a.marker()?.input.mocks,
+    PAGE.options.map((option) => ({ option, url: PAGE.url })),
+  )
+
+  // Resume elsewhere, from the marker comment alone.
+  const s = session(
+    harness({ issues: [{ ...fixture(), comments: a.comments().map((/** @type {any} */ c) => ({ ...c })) }] }),
+  )
+  r = await s.feed({ questions: VISUAL_QUESTIONS })
+  assert.equal(r.code, 0, r.errs)
+  assert.ok(r.text.includes(`    1A Today | 1B Compact | 2A Lines | 2B Cards: ${PAGE.url}\n`), r.text)
+  assert.equal(r.text.split(PAGE.url).length - 1, 1, 'the page is linked once')
+  assert.match(r.text, /1\. Header \[header\]: Which header\?\n {5}choices: A: Today \| B: Compact/)
+  assert.match(r.text, /2\. List \[list\]: .*\n {5}choices: A: Lines \| B: Cards/)
+
+  const posted = () => ({
+    answers: s.comments().filter((/** @type {any} */ c) => parseAnswer(c.body)).length,
+    issues: s.h.gh.calls.filter((/** @type {any} */ c) => c.op === 'createIssue').length,
+  })
+  r = await s.feed({ reply: '1B 2A' })
+  assert.equal(r.code, 0, r.errs)
+  assert.equal(s.marker()?.node, 'apply-answers')
+  const answers = [
+    { id: 'header', text: 'Compact (1B)' },
+    { id: 'list', text: 'Lines (2A)' },
+  ]
+  await s.feed({ answers, decided: ['header', 'list'], frontier: [] })
+  assert.deepEqual(s.marker()?.input.rounds[0].answers, answers)
+  r = await s.feed({ draft: { ...DRAFT, choice: 'Compact header (1B), tasks as lines (2A)' } })
+  assert.equal(s.marker()?.node, 'confirm', 'the codes were not the final yes')
+  assert.doesNotMatch(r.text, /Not complete yet/, 'the page counts as the mocks')
+  assert.deepEqual(posted(), { answers: 0, issues: 0 })
+
+  r = await s.feed({ reply: 'yes', confirm: 'yes' })
+  assert.equal(r.code, 0, r.errs)
+  assert.deepEqual(posted(), { answers: 1, issues: 1 })
+  const answer = s.comments().find((/** @type {any} */ c) => parseAnswer(c.body))
+  assert.match(answer.body, /\*\*Decision\*\* \(product\): Compact header \(1B\), tasks as lines \(2A\)/)
+})
+
+test('decide advance: a malformed mock output is refused with its issue; the marker is unchanged', async () => {
+  const s = await atMock()
+  const before = s.body()
+  const mocks = [{ option: '1A Today', html: '<p>today</p>' }]
+  for (const [output, issue] of /** @type {[unknown, RegExp][]} */ ([
+    [{}, /- give either "page" or "mocks"/],
+    [{ page: PAGE, mocks }, /- give either "page" or "mocks"/],
+    [{ mocks: [] }, /- mocks: Too small/],
+    [{ page: { url: PAGE.url, options: [] } }, /- page\.options: Too small/],
+    [{ page: { url: PAGE.url } }, /- page\.options: /],
+    [{ page: { ...PAGE, url: 'not a url' } }, /- page\.url: Invalid URL/],
+    [{ page: { ...PAGE, url: 'file:///tmp/page.html' } }, /- page\.url: Invalid URL/],
+    [{ page: { ...PAGE, title: 'x' } }, /- page: Unrecognized key: "title"/],
+    [{ page: PAGE, extra: 1 }, /- Unrecognized key: "extra"/],
+  ])) {
+    const r = await s.feed(output)
+    assert.equal(r.code, 1, JSON.stringify(output))
+    assert.match(r.errs, issue)
+    assert.equal(s.body(), before)
+  }
+})
+
+test('decide advance: a visual ask with neither a page nor HTML mocks is not complete', async () => {
+  const s = session()
+  await s.feed({})
+  await s.feed({ facts: [], frontier: ['header', 'list'] })
+  await s.feed({ questions: VISUAL_QUESTIONS })
+  await s.feed({ reply: 'yes' })
+  await s.feed({
+    answers: VISUAL_QUESTIONS.map((q) => ({ id: q.id, text: 'yes' })),
+    decided: ['header', 'list'],
+    frontier: [],
+  })
+  await s.feed({ draft: DRAFT })
+  // The ask turned visual with no mock step behind it.
+  const comment = s.comments().find((/** @type {any} */ c) => parseDecideMarker(c.body))
+  comment.body = comment.body.replace('"visual":false', '"visual":true')
+  const before = s.body()
+  const r = await s.feed({ reply: 'yes', confirm: 'yes' })
+  assert.equal(r.code, 1)
+  assert.match(r.errs, /- completeness: a visual ask with no mocks/)
+  assert.equal(s.body(), before)
 })

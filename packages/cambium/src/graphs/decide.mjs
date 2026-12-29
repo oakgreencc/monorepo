@@ -224,7 +224,7 @@ export const decide = defineGraph({
   nodes: [
     about(open, 'Takes the lease and seeds the decision from the issue and its session brief.'),
     about(orient, 'Facts the ask depends on, from the sources the lens names, each with a source; re-costs options.'),
-    about(mock, 'Static HTML for each option; only when the ask is visual.'),
+    about(mock, 'One review page of the options, or static HTML for each; only when the ask is visual.'),
     about(askRound, 'Up to 5 numbered questions, each with a recommendation worded so "yes" accepts; posts them.'),
     about(awaitAnswers, 'Holds for the next reply on the channel; idle past the lease, pauses.'),
     about(applyAnswers, 'Maps the reply onto the questions and recomputes what is decided and what is left.'),
