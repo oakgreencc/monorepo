@@ -116,6 +116,34 @@ test('config: coverage path(s) and Istanbul coverage-final.json joined by absolu
   assert.equal(JSON.parse(r.out).functions, 1)
 })
 
+test('coverage glob: each package report resolves its relative paths from that package, not from the root', () => {
+  const root = project({
+    'canker.json': JSON.stringify({ include: ['packages/*/src/**'], coverage: 'packages/*/coverage/lcov.info' }),
+    'packages/a/package.json': '{}',
+    'packages/a/src/b.mjs': BRANCHY,
+    'packages/a/coverage/lcov.info': lcov(true),
+    'packages/z/package.json': '{}',
+    'packages/z/src/b.mjs': BRANCHY,
+    'packages/z/coverage/lcov.info': lcov(false),
+  })
+  const r = run(root, '--json')
+  assert.equal(r.code, 1)
+  assert.deepEqual(
+    JSON.parse(r.out).offenders.map((o) => [o.file, o.coverage]),
+    [['packages/z/src/b.mjs', 0]],
+  )
+})
+
+test('a report inside a package whose paths are relative to the root still joins', () => {
+  const root = project({
+    'canker.json': JSON.stringify({ include: ['packages/*/src/**'], coverage: 'packages/a/coverage/lcov.info' }),
+    'packages/a/package.json': '{}',
+    'packages/a/src/b.mjs': BRANCHY,
+    'packages/a/coverage/lcov.info': lcov(true).replaceAll('SF:src/', 'SF:packages/a/src/'),
+  })
+  assert.equal(run(root).code, 0)
+})
+
 test('no coverage file: exit 2 with a hint', () => {
   const r = run(project({ 'src/s.mjs': SIMPLE }))
   assert.equal(r.code, 2)

@@ -66,4 +66,29 @@ Give `test` its coverage output and add a cached `crap` target that depends on i
 
 Then add `crap` to the verify command, e.g. `nx affected -t lint test crap`. To cover every project, define the target once in `nx.json` `targetDefaults` instead.
 
+## Use one config for a monorepo
+
+Match every package's report with a glob in the root `canker.json`:
+
+```json
+{
+  "include": ["packages/*/src/**/*.{js,mjs,ts}"],
+  "coverage": ["packages/*/coverage/lcov.info"]
+}
+```
+
+Run canker from a root `project.json`:
+
+```json
+{
+  "name": "workspace",
+  "implicitDependencies": ["*"],
+  "targets": {
+    "canker": { "command": "canker", "dependsOn": ["^test"], "cache": false }
+  }
+}
+```
+
+`^test` runs or restores every package's tests first. Without it, `nx affected` leaves unaffected packages without a report, and canker scores them as 0% covered.
+
 Config keys and scoring: [canker reference](/reference/canker/). Why: [Quality ratchets](/explanation/quality-ratchets/).
