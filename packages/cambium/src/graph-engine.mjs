@@ -26,6 +26,7 @@ import { prFor } from './phases/task.mjs'
 import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { effectivePosition, graphVersionDecision, withHistory } from './marker.mjs'
 import { startsLeft } from './host.mjs'
+import { held, slotsUsed } from './lease.mjs'
 import { each, eachWorker, newCtx, staleLeases } from './tick-ctx.mjs'
 import { holdOf } from './approval.mjs'
 import { byPriorityThenAge, move, NEEDS_APPROVAL, Q, RUNNING } from './labels.mjs'
@@ -141,7 +142,7 @@ const BUSY = new Set([Q.task, Q.intake, Q.promote])
 
 /**
  * The PR graph may assess this pair: its CI has settled and its issue has no Task queued or running (no lease, no
- * tracked worker). `q:human` is allowed; `assess` only takes such an issue back to merge a green PR.
+ * worker tracked or being started). `q:human` is allowed; `assess` only takes such an issue back to merge a green PR.
  * @param {Deps} deps @param {string} slug @param {import('./github.mjs').PullRequest} pr @param {import('./github.mjs').Issue} issue
  */
 export const assessable = (deps, slug, pr, issue) =>
@@ -149,7 +150,7 @@ export const assessable = (deps, slug, pr, issue) =>
   pr.checks !== 'PENDING' &&
   pr.checks !== 'EXPECTED' &&
   !issue.labels.some((l) => BUSY.has(l) || l === RUNNING) &&
-  !deps.store.worker(slug, issue.number)
+  !held(deps, slug, issue.number)
 
 /** A GitHub or CVE advisory id. The bare words "CVE" and "advisory" are not one. */
 const ADVISORY_ID = /\b(?:GHSA(?:-[0-9a-z]{4}){3}|CVE-\d{4}-\d{4,})\b/i
@@ -252,8 +253,8 @@ async function sweep(deps, ctx) {
 }
 
 /**
- * The `q:task` issues to start this tick: no `running`, no tracked worker nor one still being cleaned up after, no
- * open blocker (blockers.mjs), by priority then age, up to the free slots counted from live task workers and what the
+ * The `q:task` issues to start this tick: no `running`, no worker tracked, being started or still being cleaned up
+ * after, no open blocker (blockers.mjs), by priority then age, up to the free slots counted from live task workers and starts, and what the
  * host has room for (host.mjs).
  *
  * The base's health gates it (base-health.mjs): a repo whose base is red starts only its repair issue, which
@@ -262,8 +263,8 @@ async function sweep(deps, ctx) {
  * @param {Deps} deps @param {Ctx} ctx
  */
 export function taskCandidates(deps, ctx) {
-  const { config, store } = deps
-  const free = config.phases.task.cap - store.workers().filter((w) => w.phase === 'task').length
+  const { config } = deps
+  const free = config.phases.task.cap - slotsUsed(deps, 'task')
   /** @type {{ slug: string, issue: Issue, snap: Snapshot }[]} */
   const candidates = []
   /** @type {{ slug: string, issue: Issue, snap: Snapshot }[]} */
@@ -275,7 +276,7 @@ export function taskCandidates(deps, ctx) {
         issue.state !== 'OPEN' ||
         !issue.labels.includes(Q.task) ||
         issue.labels.includes(RUNNING) ||
-        store.worker(slug, issue.number) ||
+        held(deps, slug, issue.number) ||
         deps.spawner.ending(slug, issue.number) ||
         openBlockers(issue).length
       )
@@ -311,7 +312,7 @@ const defaultRecover = (c) => ({ node: 'requeue', input: lostLeaseOf(c) })
 const inOrder =
   (...steps) =>
   async (deps, ctx) => {
-    for (const step of steps) await step(deps, ctx)
+    for (const step of steps) if (!deps.signal?.aborted) await step(deps, ctx)
   }
 
 /**

@@ -21,6 +21,7 @@ import { Q, RUNNING, WHY } from './labels.mjs'
 import { withHistory } from './marker.mjs'
 import { linkIssue, prFor } from './phases/task.mjs'
 import { each } from './tick-ctx.mjs'
+import { held } from './lease.mjs'
 
 /**
  * @typedef {import('./tick-ctx.mjs').Deps} Deps
@@ -55,7 +56,7 @@ export async function resumeUnblocked(deps, ctx) {
           !!entered &&
           unblockedSince(i.blockedBy, entered) &&
           !i.labels.includes(RUNNING) &&
-          !deps.store.worker(slug, i.number) &&
+          !held(deps, slug, i.number) &&
           !ctx.touched.has(key(slug, i.number)) &&
           (i.labels.includes(Q.task) || budgetSpent(i))
         )

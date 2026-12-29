@@ -22,6 +22,7 @@ import { traceWorker } from '../tracing.mjs'
 import { fingerprintOf } from '../triage-inputs.mjs'
 import { HOST_FAILED, hostFailure, workerHostFailure } from '../host.mjs'
 import { recordCost } from '../cost.mjs'
+import { leaseStart, starting } from '../lease.mjs'
 import { stopOverdue } from '../workers.mjs'
 import { task } from './task.mjs'
 
@@ -141,11 +142,12 @@ const startTriage = declare(
       z.object({ to: z.literal('human'), ...failure }),
     ]),
     /**
-     * Claim the issue (marker, then `running`), then start the triage worker in a read-only checkout.
+     * Claim the issue (the lease, lease.mjs, then the marker, then `running`), then start the triage worker in a
+     * read-only checkout.
      * @param {{}} _ @param {DispatchCtx} ctx
      */
     run: async (_, ctx) => {
-      const { config, spawner, store } = ctx
+      const { config, spawner } = ctx
       const { slug, snap } = ctx.subject
       const issue = issueOf(ctx)
       const repo = projectOf(config, slug)
@@ -164,20 +166,26 @@ const startTriage = declare(
       // A human reply since the issue last waited (on a needs-human, defer or blocked reason) is the answer to it.
       const reply = m0.reply ?? replyContextOf(markerOf(issue))
       const replies = reply ? quoted(humanReplies(issue, { since: reply.since, botLogin: repo.botLogin })) : []
-      await land(ctx, 'triaging', {
-        ...m0,
-        reply,
-        // The inputs this worker sees; to-human keeps them on a needs-human verdict, so the stall fallback re-triages it only on a change.
-        fingerprint: {
-          hash: fingerprintOf(issue, snap, { botLogin: repo.botLogin }),
-          at: iso(ctx.tick.now),
-        },
-        deferUntil: null,
-        wakeOn: null,
-        host: config.host,
-        start: iso(ctx.tick.now),
-        input: { attempt: m0.attempt },
-      })
+      const lease = leaseStart(ctx, slug, issue.number, 'dispatch')
+      try {
+        await land(ctx, 'triaging', {
+          ...m0,
+          reply,
+          // The inputs this worker sees; to-human keeps them on a needs-human verdict, so the stall fallback re-triages it only on a change.
+          fingerprint: {
+            hash: fingerprintOf(issue, snap, { botLogin: repo.botLogin }),
+            at: iso(ctx.tick.now),
+          },
+          deferUntil: null,
+          wakeOn: null,
+          host: config.host,
+          start: iso(ctx.tick.now),
+          input: { attempt: m0.attempt },
+        })
+      } catch (err) {
+        lease.drop()
+        throw err
+      }
       const marker = markerOf(issue)
       const queued = [...(snap?.issues.values() ?? [])]
         .filter((i) => i.state === 'OPEN')
@@ -217,6 +225,7 @@ const startTriage = declare(
             }),
         })
       } catch (err) {
+        lease.failed()
         return {
           to: 'retry',
           reason: `could not start triage: ${errText(err)}`,
@@ -224,8 +233,7 @@ const startTriage = declare(
           // The claim already put the marker at triaging; the failure is this node's.
         }
       }
-      ctx.tick.started++
-      store.addWorker({
+      lease.started({
         repo: slug,
         issue: issue.number,
         phase: 'dispatch',
@@ -239,6 +247,7 @@ const startTriage = declare(
         stderr: s.stderr,
         traceparent: ctx.traceparent ?? null,
       })
+      ctx.tick.started++
       ctx.log('info', `started triage worker pid ${s.pid} (attempt ${marker.attempt})`, {
         repo: slug,
         issue: issue.number,
@@ -274,6 +283,7 @@ const triaging = declare(
       const { slug, number, snap, issue, reaped } = ctx.subject
       const w = store.worker(slug, number)
       if (!w) {
+        if (starting(ctx, slug, number)) return { ready: false }
         const host = issue?.stateComment?.marker.host
         if (host && host !== config.host) return { ready: false }
         return { ready: true, output: { exit: 'lost', ...lostLeaseOf(ctx) } }

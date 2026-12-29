@@ -157,7 +157,7 @@ export async function decideTurn(deps, ctx, slug, issue) {
     holder: `cambium@${channel}`,
     idleMs: conf.idleHours * 60 * 60 * 1000,
   }
-  const r = await advance(decide, at, /** @type {any} */ (dctx), { maxTransitions: 32 })
+  const r = await advance(decide, at, /** @type {any} */ (dctx), { maxTransitions: 32, signal: deps.signal })
   const pending = r.error?.cause instanceof Pending || r.error instanceof Pending
   const m = markerAt({ node: r.node, input: r.input, error: pending ? undefined : r.error }, dctx)
   const notes = [...m.input.ignored]
