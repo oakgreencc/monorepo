@@ -127,7 +127,7 @@ A local control in front of the boundary (an editor hook, a publish gate, a merg
 
 ## Validated base
 
-The base commit a green `graft validate` ran against. A publish onto a different base is refused.
+The commit a green `graft validate` ran on. A publish that builds on a commit the validated worktree did not contain is refused.
 
 ## Worker
 

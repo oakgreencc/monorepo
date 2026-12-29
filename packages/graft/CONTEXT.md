@@ -63,7 +63,7 @@ A Tripwire on a Publish — scope, no-verify, validated base, protection, displa
 Content a Publish would silently revert because the worktree's base is older than the branch it lands on.
 
 **Validated base**:
-The base commit a green `graft validate` ran against, recorded so a Publish onto a different base is refused.
+The commit a green `graft validate` ran on, recorded so a Publish that builds on a commit the validated worktree did not contain is refused.
 
 ### Where graft runs
 

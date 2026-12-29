@@ -7,12 +7,13 @@
  *
  *   1. scope          --paths or --all, named — before any credential is read
  *   2. no-verify      skipping the repo's hooks needs a `no-verify` grant
- *   3. validated base the green you are relying on is about THIS base
- *   3b. stacked base  a new branch or PR only on a base agents may merge into
- *                     (gates/stacked-base.mjs); a `merge` grant lifts it. Where
- *                     agents never merge it is replaced by 3c
- *   3c. landing       with `agentMerges: false`, no commit straight onto a
+ *   3. landing        with `agentMerges: false`, no commit straight onto a
  *                     branch PRs land on: that would be a merge
+ *   3b. validated base the green you are relying on held the commit this
+ *                     publish builds on (gates/validated-base.mjs)
+ *   3c. stacked base  a new branch or PR only on a base agents may merge into
+ *                     (gates/stacked-base.mjs); a `merge` grant lifts it. Where
+ *                     agents never merge it is replaced by 3
  *   4. the tree       built locally; the pre-commit hook runs here, and what it
  *                     stages ships
  *   5. the candidate  protection → displacement → payload, judged on the tree
@@ -36,12 +37,22 @@ import { PublishError } from '../errors.mjs'
 import { forgejoPublisher } from '../forgejo/publish.mjs'
 import { BOTH_SCOPES_MESSAGE, noPrNote, sweepMessage } from '../gates/scope.mjs'
 import { stackedBaseRefusal } from '../gates/stacked-base.mjs'
-import { checkValidatedBase, readReceipt } from '../gates/validated-base.mjs'
+import { carryReceipt, judge, judgeReceipt, receiptPath, refusalMessage } from '../gates/validated-base.mjs'
 import { hookRunner } from '../git-hooks.mjs'
 import { allows, grantAdvice } from '../maintainer.mjs'
 import { judgeCandidate } from '../publish/plan.mjs'
-import { advance, dirtyPaths, publishMerge, publishWorktree, resolveBranch } from '../publish/publish.mjs'
-import { localOnly, verdict } from '../status.mjs'
+import {
+  advance,
+  dirtyPaths,
+  holdsAsEdits,
+  isAncestorOf,
+  mergeHead,
+  publishMerge,
+  publishWorktree,
+  resolveBranch,
+} from '../publish/publish.mjs'
+import { localOnly, verdict as localVerdict } from '../status.mjs'
+import { prune } from '../worktree-state.mjs'
 import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
 
 export const PUBLISH_USAGE =
@@ -149,22 +160,46 @@ async function landingGate({ ctx, branch, base, mergesOff, policyBranch }) {
     )
 }
 
-/** Validated-base gate. See gates/validated-base.mjs. */
-function validatedBaseGate({ ctx, base, argv }) {
-  const receipt = readReceipt({ gitDir: ctx.gitDir(), worktree: ctx.root })
-  if (has(argv, '--stale-base-ok')) {
+/**
+ * Did the validated worktree hold `sha`? By ancestry; or, retrying a publish whose response was lost, as its edits.
+ * @param {{ git: Function, receipt: Partial<import('../gates/validated-base.mjs').Receipt>, sha: string, retry: boolean }} input
+ */
+function validatedHeld({ git, receipt, sha, retry }) {
+  if ([receipt.headSha, receipt.mergeSha].some((held) => held && isAncestorOf(git, sha, held))) return true
+  return retry && git(['rev-parse', 'HEAD']).trim() === receipt.headSha && holdsAsEdits(git, sha)
+}
+
+/**
+ * Validated-base gate. See gates/validated-base.mjs. `sha` is the commit the publish builds on, present locally;
+ * `branch` is the branch it heads, or null for the commit a merge brings in; `retry` when publishing to that branch.
+ *
+ * @param {{ ctx: Context, argv: string[], sha: string, branch: string | null, retry?: boolean }} input
+ * @returns {(headSha: string) => void}   call with the commit made: a receipt that passed follows it
+ */
+function validatedBaseGate({ ctx, argv, sha, branch, retry = false }) {
+  const dir = ctx.gitDir()
+  const worktree = ctx.root
+  const found = judgeReceipt({ gitDir: dir, worktree })
+  const receipt = found.state === 'none' ? null : found.receipt
+  const contained = receipt ? validatedHeld({ git: ctx.git, receipt, sha, retry }) : false
+  const verdict = judge(receipt, { sha, worktree, contained })
+  if (verdict === 'foreign') prune(receiptPath(dir))
+  if (!receipt || verdict === 'none' || verdict === 'foreign') return () => {}
+  if (has(argv, '--stale-base-ok'))
     // Said out loud: an escape hatch nobody can see is a silent default.
-    if (receipt) console.log('--stale-base-ok: publishing without checking the validated base.')
-    return
+    console.log('--stale-base-ok: publishing without checking the validated base.')
+  else if (verdict !== 'valid') throw new PublishError(refusalMessage({ verdict, receipt, sha, branch }))
+  return (headSha) => {
+    if (verdict === 'valid') carryReceipt({ gitDir: dir, worktree, headSha })
   }
-  let publishBaseSha = null
-  try {
-    publishBaseSha = ctx.git(['rev-parse', `origin/${base}`]).trim()
-  } catch {
-    publishBaseSha = null // unresolvable base: no opinion
-  }
-  const refusal = checkValidatedBase({ receipt, publishBaseSha, ref: `origin/${base}` })
-  if (refusal) throw new PublishError(refusal)
+}
+
+/** The commit a local merge brings in: in progress, committed, or a fast-forward. @param {Function} git */
+function mergedIn(git) {
+  const merging = mergeHead(git)
+  if (merging) return merging
+  const [head, , second] = git(['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(/\s+/)
+  return second ?? head
 }
 
 // ---------------------------------------------------------------------------
@@ -335,7 +370,6 @@ export async function runPublish(argv, { client: given = null } = {}) {
   } = withClosingTrailers({ message, prBody: prBody ?? undefined, closes: flag(argv, '--closes') ?? undefined })
 
   tryFetch(git, base) // the gates below fail closed on what they cannot see
-  validatedBaseGate({ ctx, base, argv })
   const { mergesOff, policyBranch } = await mergesOffFor({ ctx, base })
   await landingGate({ ctx, branch, base, mergesOff, policyBranch })
 
@@ -344,7 +378,9 @@ export async function runPublish(argv, { client: given = null } = {}) {
   const { head, baseHead } = forgejo
     ? await forgejo.resolveTarget()
     : await resolveTarget({ client, owner, repo, branch, base })
-  if (!forgejo) ensureLocal({ git, head: /** @type {any} */ (head ?? baseHead) })
+  const target = /** @type {{ sha: string, branch: string }} */ (head ?? baseHead)
+  if (!forgejo) ensureLocal({ git, head: target })
+  const carry = validatedBaseGate({ ctx, argv, sha: target.sha, branch: target.branch, retry: Boolean(head) })
   // Read before the write, said after the commit line: a branch nobody opened
   // a PR for is a branch CI never runs on.
   const existing = head ? await (forgejo ? forgejo.openPr() : openPr({ client, owner, repo, branch })) : null
@@ -366,6 +402,7 @@ export async function runPublish(argv, { client: given = null } = {}) {
     gate: candidateGate({ ctx, base, branch, argv, mergesOff }),
     land: forgejo?.land,
   })
+  carry(out.commit.sha)
   const where = `${forgejo?.home() ?? full}@${branch}`
   if (runner.ran.length) console.log(`hooks: ${runner.ran.join(', ')}`)
   if (out.created && baseHead) console.log(`created ${branch} from ${base} @ ${baseHead.sha.slice(0, 7)}`)
@@ -431,7 +468,7 @@ export async function runPublish(argv, { client: given = null } = {}) {
 async function reportLocalOnly({ argv, ...input }) {
   if (has(argv, '--no-advance')) return
   try {
-    console.log(verdict(await localOnly(input)))
+    console.log(localVerdict(await localOnly(input)))
   } catch (e) {
     console.log(`could not check what is local only: ${/** @type {Error} */ (e)?.message ?? e} (graft status)`)
   }
@@ -466,9 +503,6 @@ export async function runMerge(argv, { client: given = null } = {}) {
   const base = flag(argv, '--base') ?? (await ctx.baseBranch())
 
   tryFetch(git, base)
-  // A merge of the base in is exactly when the receipt matters: a receipt
-  // older than the merge means the merged tree was never validated here.
-  validatedBaseGate({ ctx, base, argv })
   const { mergesOff, policyBranch } = await mergesOffFor({ ctx, base })
   await landingGate({ ctx, branch, base, mergesOff, policyBranch })
 
@@ -476,6 +510,8 @@ export async function runMerge(argv, { client: given = null } = {}) {
   if (!head)
     throw new PublishError(`branch ${branch} does not exist on GitHub; merge publishes onto an existing branch`)
   tryFetch(git, branch) // localMerge() reports a stale first parent with the fix
+  // A receipt older than the merge means the merged tree was never validated here.
+  const carry = validatedBaseGate({ ctx, argv, sha: mergedIn(git), branch: null })
 
   const { hooks } = publishHooks({ ctx, skip: skipHooks, branch, remoteSha: head.sha })
   const out = await publishMerge({
@@ -490,6 +526,7 @@ export async function runMerge(argv, { client: given = null } = {}) {
     hooks,
     gate: candidateGate({ ctx, base, branch, argv, mergesOff }),
   })
+  carry(out.commit.sha)
   if (out.kind === 'fast-forward') {
     console.log(`fast-forwarded ${full}@${branch} to ${out.commit.sha.slice(0, 7)}`)
   } else {

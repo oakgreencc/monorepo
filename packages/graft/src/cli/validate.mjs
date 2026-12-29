@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * `graft validate` — run the project's validation in this worktree and, when it
- * is green, record which base it was green ON (gates/validated-base.mjs), so a
- * later publish onto a base that has since moved is refused rather than
+ * is green, record what it was green ON (gates/validated-base.mjs), so a later
+ * publish onto a commit this worktree did not hold is refused rather than
  * shipping a combination nothing executed.
  *
  *   graft validate                 runs `validate.command` from .graft.json
@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process'
 import { flag, has } from '../context.mjs'
 import { writeReceipt } from '../gates/validated-base.mjs'
 import { PublishError } from '../errors.mjs'
+import { mergeHead } from '../publish/publish.mjs'
 import { contextFrom } from './common.mjs'
 
 export async function run(argv) {
@@ -29,8 +30,8 @@ export async function run(argv) {
       'graft validate: nothing to run. Set "validate": { "command": "…" } in .graft.json, or pass one after --.',
     )
 
-  // The base the receipt names must be the one publish will compare against,
-  // and current: fetch it first. A base that cannot be resolved means no
+  // Fetched first, so publish can tell a base that moved since from one this
+  // worktree was already behind. A base that cannot be resolved means no
   // receipt — which the publish gate reads as "unknown", never as "stale".
   const base = flag(own, '--base') ?? (await ctx.baseBranch())
   const { git } = ctx
@@ -41,6 +42,7 @@ export async function run(argv) {
   }
   let baseSha = null
   let headSha = null
+  const mergeSha = mergeHead(git)
   try {
     baseSha = git(['rev-parse', `origin/${base}`]).trim()
     headSha = git(['rev-parse', 'HEAD']).trim()
@@ -60,6 +62,7 @@ export async function run(argv) {
     ref: `origin/${base}`,
     baseSha,
     headSha,
+    mergeSha,
     worktree: ctx.root,
     command,
   })

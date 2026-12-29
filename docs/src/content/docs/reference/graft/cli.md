@@ -42,7 +42,7 @@ Lands the worktree's changes to the named paths as one commit on `<branch>`.
 | `--no-verify` | Skip the repository's git hooks. Needs a `no-verify` grant. |
 | `--allow-large <paths>` | Exempt these paths from the payload gate. |
 | `--allow-displacement` | Publish even though it reverts changes on the branch. |
-| `--stale-base-ok` | Publish onto a base other than the one `graft validate` recorded. |
+| `--stale-base-ok` | Publish even when the worktree `graft validate` ran on lacked the commit this publish builds on. |
 
 Git hooks run, in order, at the equivalent moments: `pre-commit`, `prepare-commit-msg`, `commit-msg`, `pre-push`. With `agentMerges: false`, the output lists the code owners who must review, with their paths, and a publish straight onto a branch PRs land on is refused. Output ends with `commit: … [Verified]`, a `pr:` URL when `--pr` was given, and the [`graft status`](#graft-status) verdict.
 
@@ -140,7 +140,7 @@ The last line is `nothing local that GitHub does not have` when GitHub holds eve
 
 | Verb | Usage | Behaviour |
 | --- | --- | --- |
-| `graft validate` | `graft validate [--base <b>] [-- <command…>]` | Runs `validate.command` (or the given command) and records the base it was green on, for this worktree only. `graft publish` ignores and deletes a record made in another worktree. |
+| `graft validate` | `graft validate [--base <b>] [-- <command…>]` | Runs `validate.command` (or the given command) and records the base and the commit it was green on, for this worktree only. `graft publish` ignores and deletes a record made in another worktree. |
 | `graft protected` | `graft protected [paths…] [--changed] [--ref <ref>]` | What CODEOWNERS and `.graft.json` protect, and why. Says when agents never merge here, so CODEOWNERS paths need no grant. |
 | `graft maintainer` | see below | Scoped, session-bound grants. |
 

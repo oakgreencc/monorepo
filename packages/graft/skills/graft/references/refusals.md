@@ -22,9 +22,13 @@ CODEOWNERS (or `.graft.json` `protected.extra`, or self-protection) says a human
 
 Your worktree's base is older than the branch, and publishing whole files would silently undo the listed changes. Run the recipe in the message (park edits in a wip commit, rebase onto `origin/<base>`, `reset --soft`). `--allow-displacement` only when reverting those files is the intent.
 
-## `validation ran against a different origin/<base>`
+## `validation ran against a different origin/<branch>`
 
-The base moved after `graft validate`. `graft advance <base-or-branch>`, then `graft validate` again. `--stale-base-ok` only when the intervening commits provably cannot touch this change; state why in the PR.
+The commit this publish builds on (the branch's head, or the base's for a new branch) moved after `graft validate`. `graft advance <branch>`, then `graft validate` again. `--stale-base-ok` only when the intervening commits provably cannot touch this change; state why in the PR.
+
+## `validation ran on a worktree that does not contain …`
+
+`origin/<branch>`: the worktree was already behind when it was validated. Same fix. `the commit being merged in`: the green run is older than the merge. `graft validate`, then `graft merge` again.
 
 ## `N paths are not something a publish carries`
 

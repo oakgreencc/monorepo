@@ -16,7 +16,9 @@ Every refusal happens before anything reaches GitHub. Each ends with the command
 | `<branch> is a branch pull requests land on` | [`agentMerges` is `false`](/reference/graft/configuration/#agents-that-never-merge), and the publish or merge would put a commit straight on that branch. | Publishing to a new branch and opening a PR. No grant lifts it. |
 | `cannot be written by the App at all` | A `protected.impossible` path, by default `.github/workflows/**`. | Nothing. A human applies the change. |
 | `this worktree is behind <base>, and publishing would revert N files` | Displacement: the worktree's base is older than the branch. | Rebasing onto `origin/<base>` (recipe in the message), or `--allow-displacement` when reverting is intended. |
-| `validation ran against a different origin/<base>` | The base moved after `graft validate`. | `graft advance`, then `graft validate` again; or `--stale-base-ok`. |
+| `validation ran against a different origin/<branch>` | The branch head, or the base for a new branch, moved after `graft validate`. | `graft advance <branch>`, then `graft validate` again; or `--stale-base-ok`. |
+| `validation ran on a worktree that does not contain origin/<branch>` | The worktree was already behind when `graft validate` ran. | The same. |
+| `validation ran on a worktree that does not contain the commit being merged in` | `graft validate` last ran before the merge. | `graft validate`; or `--stale-base-ok`. |
 | `N paths are not something a publish carries` | A `payload.neverPublish` match, or a path growing by more than `payload.ceilingBytes`. | Removing the path, or `--allow-large <paths>`. |
 | `the <hook> hook exited N` | A repository git hook failed. | Fixing the cause; or `--no-verify` with a `no-verify` grant. |
 | `the <hook> hook is required by .graft.json but is not an executable file` | A `hooks.required` hook is missing or not executable. | Fixing `hooks.path` or the file mode. |
