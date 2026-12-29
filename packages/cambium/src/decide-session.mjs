@@ -11,8 +11,8 @@
  * person's turn with no reply yet. Then it writes the marker, and the next `advance` resumes from the marker alone.
  *
  * Each decision has a folder, `<paths.home>/decide/<owner>__<repo>/issue-<n>/`: a copy of the last checkpoint
- * (`checkpoint.md`) and, for a visual ask, the option mocks as static HTML (`mocks/<option>.html`), which the round
- * links ({@link describePosition}).
+ * (`checkpoint.md`) and, for a visual ask without a review page, the option mocks as static HTML
+ * (`mocks/<option>.html`). The round links the page or the files ({@link describePosition}).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -67,7 +67,20 @@ export const OUTPUTS = Object.freeze({
       notes: z.string().optional(),
     })
     .strict(),
-  mock: z.object({ mocks: z.array(z.object({ option: text, html: text }).strict()).min(1) }).strict(),
+  // One review page covering every option, or a static HTML file per option when no page could be published.
+  mock: z
+    .object({
+      page: z
+        .object({ url: z.url({ protocol: /^https?$/, normalize: true }), options: z.array(text).min(1) })
+        .strict()
+        .optional(),
+      mocks: z
+        .array(z.object({ option: text, html: text }).strict())
+        .min(1)
+        .optional(),
+    })
+    .strict()
+    .refine((o) => !o.page !== !o.mocks, 'give either "page" or "mocks"'),
   'ask-round': z.object({ questions: z.array(Asked).min(1).max(5) }).strict(),
   'await-answers': Reply.strict(),
   'apply-answers': z
@@ -185,10 +198,12 @@ function merge(node, s, out, env) {
     case 'mock':
       return {
         ...s,
-        mocks: out.mocks.map((/** @type {{ option: string, html: string }} */ m) => ({
-          option: m.option,
-          url: env.saveMock(m.option, m.html),
-        })),
+        mocks: out.page
+          ? out.page.options.map((/** @type {string} */ option) => ({ option, url: out.page.url }))
+          : out.mocks.map((/** @type {{ option: string, html: string }} */ m) => ({
+              option: m.option,
+              url: env.saveMock(m.option, m.html),
+            })),
       }
     case 'ask-round':
       return { ...s, rounds: [...s.rounds, { n: s.rounds.length + 1, questions: out.questions, answers: [] }] }
@@ -391,6 +406,13 @@ export async function advanceDecision(d, raw) {
   return { ok: true, marker: next, path, dir }
 }
 
+/** One line per link: a review page is printed once, with every option it covers. @param {DecideState['mocks']} mocks */
+const mockLines = (mocks) =>
+  [...new Set(mocks.map((m) => m.url))].map((url) => {
+    const options = mocks.filter((m) => m.url === url).map((m) => m.option)
+    return `    ${options.join(' | ')}: ${url}`
+  })
+
 /** @param {DecideState['rounds'][number]} r @param {DecideState} s */
 function roundLines(r, s) {
   const lines = [`Round ${r.n}:`]
@@ -399,7 +421,7 @@ function roundLines(r, s) {
     if (q.choices?.length) lines.push(`     choices: ${q.choices.join(' | ')}`)
     lines.push(`     recommendation: ${q.rec}`)
   }
-  if (s.mocks.length) lines.push('  Mocks:', ...s.mocks.map((m) => `    ${m.option}: ${m.url}`))
+  if (s.mocks.length) lines.push('  Mocks:', ...mockLines(s.mocks))
   return lines
 }
 
@@ -417,15 +439,15 @@ const ASKS = /** @type {Record<SessionNode, string>} */ ({
   open: 'Read the issue and its session brief. Output {"question"?, "options"?: [{label, detail, cost}], "lens"?, "visual"?, "notes"?}.',
   orient:
     'Gather the facts the ask depends on, each with a source (file:line, URL). Output {"facts": [{claim, source}], "frontier": ["<open sub-decision>", …], "options"?, "visual"?, "notes"?}.',
-  mock: 'Write one static HTML mock per option. Output {"mocks": [{option, html}]}; cambium saves them next to the checkpoint.',
+  mock: 'Build one page of all the options with the oakgreen-visual-review skill and publish it private. Output {"page": {"url", "options": ["1A <label>", "1B <label>", …]}}. The next round asks the page\'s questions with the same numbers and letters. If publishing is not available, write one static HTML mock per option instead: {"mocks": [{option, html}]}; cambium saves them next to the checkpoint.',
   'ask-round':
-    'Ask at most 5 numbered questions on the frontier, each with a recommendation worded so "yes" accepts. Output {"questions": [{id, title, text, choices?, rec}]}.',
+    'Ask at most 5 numbered questions on the frontier, each with a recommendation worded so "yes" accepts. After a review page, ask its questions first, in its order, with its letters in "choices" ("A: <label>"). Output {"questions": [{id, title, text, choices?, rec}]}.',
   'await-answers':
     'Show the round to the person and wait for their reply. Output {"reply": "<their words>", "author"?}. A reply starting "stop" or "abandon" ends the decision.',
   'apply-answers':
-    'Map the reply onto the round. Output {"answers": [{id, text}], "decided": [ids], "frontier": [still open], "needFacts"?: [facts to look up], "notes"?}.',
+    'Map the reply onto the round; codes such as "1B 2A" are question numbers and choice letters. Output {"answers": [{id, text}], "decided": [ids], "frontier": [still open], "needFacts"?: [facts to look up], "notes"?}.',
   draft:
-    'Write the decision. Output {"draft": {choice, inScope: [], outOfScope: [], acceptance: [≥1], followUps: [{title, body}]}}.',
+    'Write the decision; name an option chosen by code in words too. Output {"draft": {choice, inScope: [], outOfScope: [], acceptance: [≥1], followUps: [{title, body}]}}.',
   confirm:
     'Show the draft and ask the person to accept, edit or abandon it. Output {"reply": "<their words>", "confirm": "yes"|"edit"|"abandon", "notes"?}. "yes" is refused until the decision is complete.',
 })

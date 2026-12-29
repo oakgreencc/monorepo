@@ -51,4 +51,6 @@ Render the draft for the person like this at `confirm`; the JSON fields are in b
 - <title>: <one line> (an ADR to record this decision, when the repo keeps ADRs)
 ```
 
+For a visual ask, `choice` names every chosen option in words as well as its code: `Compact header (1B), tasks as lines (2A)`. The page may be private or change later, so a code alone says nothing.
+
 Acceptance checks are things a task worker can prove: a test that passes, an interface that exists, a command whose output changes. When the repo keeps ADRs, add a follow-up to record this one there.
