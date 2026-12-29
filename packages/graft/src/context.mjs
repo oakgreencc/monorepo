@@ -22,6 +22,8 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { loadProjectConfig, machineMergesOff, parseRemote } from './config.mjs'
+import { forgejoClient } from './forgejo/client.mjs'
+import { forgejoRemote, unknownHost } from './forgejo/hosts.mjs'
 import { clientFor } from './github/app.mjs'
 import { currentSession, grantsDir, listLive, logPath, readGrant } from './maintainer.mjs'
 import { mergesOffIn, policyFrom, readAtRef, readAtRoot } from './protected.mjs'
@@ -42,10 +44,14 @@ const REMOTE_READS = new Set(['fetch', 'ls-remote'])
  *                anything still reaches for the human it fails at once
  *                instead of raising a biometric prompt.
  *
+ * In a Forgejo checkout (`forgejo`) the same holds for that host: HTTPS, as the signed-in user, through
+ * `graft credential`, and no redirect followed.
+ *
  * @param {string[]} args
+ * @param {import('./forgejo/hosts.mjs').ForgejoRemote | null} [forgejo]
  * @returns {{ args: string[], env: Record<string, string> }}
  */
-export function remoteAsApp(args) {
+export function remoteAsApp(args, forgejo = null) {
   if (!REMOTE_READS.has(args[0])) return { args, env: {} }
   const config = [
     'url.https://github.com/.insteadOf=git@github.com:',
@@ -53,11 +59,22 @@ export function remoteAsApp(args) {
     'credential.https://github.com.useHttpPath=true',
     'credential.https://github.com.helper=',
     'credential.https://github.com.helper=!graft credential',
+    ...(forgejo ? forgejoGitConfig(forgejo) : []),
   ]
   return {
     args: [...config.flatMap((c) => ['-c', c]), ...args],
     env: { GIT_SSH_COMMAND: 'false', GIT_TERMINAL_PROMPT: '0' },
   }
+}
+
+/** @param {import('./forgejo/hosts.mjs').ForgejoRemote} forgejo */
+function forgejoGitConfig({ url, owner, repo, ssh }) {
+  return [
+    ...(ssh ? [`url.${url}/${owner}/${repo}.git.insteadOf=${ssh}`] : []),
+    `http.${url}/.followRedirects=false`,
+    `credential.${url}.helper=`,
+    `credential.${url}.helper=!graft credential`,
+  ]
 }
 
 /**
@@ -71,9 +88,9 @@ export function remoteAsApp(args) {
  * @returns {(args: string[], opts?: { env?: Record<string, string>, encoding?: 'utf8' | 'buffer', input?: string }) => any}
  */
 export const gitIn =
-  (dir) =>
+  (dir, forgejo = () => null) =>
   (args, { env, encoding = 'utf8', input } = {}) => {
-    const app = remoteAsApp(args)
+    const app = remoteAsApp(args, REMOTE_READS.has(args[0]) ? forgejo() : null)
     return execFileSync('git', ['-C', dir, ...app.args], {
       encoding: encoding === 'buffer' ? null : encoding,
       maxBuffer: 100 * 1024 * 1024,
@@ -106,7 +123,7 @@ export function resolveContext({
   } catch {
     root = null
   }
-  const git = gitIn(root ?? start)
+  const git = gitIn(root ?? start, () => ctx.forgejo())
 
   const memo = new Map()
   const once = (key, fn) => {
@@ -144,13 +161,18 @@ export function resolveContext({
           if (!owner || !repo) throw new Error(`not an owner/repo: ${named}`)
           return { owner, repo, full: `${owner}/${repo}` }
         }
-        const parsed = ctx.originRepo()
-        if (!parsed)
+        const parsed = ctx.originRepo() ?? ctx.forgejo()
+        if (!parsed) {
+          const host = unknownHost(ctx.originUrl() ?? '')
           throw new Error(
             'cannot tell which GitHub repository this is: no github.com `origin` remote. ' +
-              'Pass --repo <owner/repo> or set "repo" in .graft.json.',
+              'Pass --repo <owner/repo> or set "repo" in .graft.json.' +
+              (host
+                ? `\n\`origin\` is on ${host}, a host graft is not set up for. If it runs Forgejo: graft forgejo login ${host}`
+                : ''),
           )
-        return { ...parsed, full: `${parsed.owner}/${parsed.repo}` }
+        }
+        return { owner: parsed.owner, repo: parsed.repo, full: `${parsed.owner}/${parsed.repo}` }
       })
     },
 
@@ -163,10 +185,32 @@ export function resolveContext({
       }
     },
 
-    /** An authenticated client for the repo's owner, as the App. */
+    /** The `origin` remote's URL, or `null`. */
+    originUrl() {
+      return once('originUrl', () => {
+        try {
+          return git(['remote', 'get-url', 'origin']).trim()
+        } catch {
+          return null
+        }
+      })
+    },
+
+    /**
+     * The Forgejo repository `origin` names, on a host the user signed in to, or `null`. A github.com remote is
+     * `null` before any Forgejo record or credential is looked at. Verbs that need GitHub refuse on it
+     * (cli/common.mjs `contextFrom`).
+     */
+    forgejo() {
+      return once('forgejo', () => (root ? forgejoRemote(ctx.originUrl() ?? '', env) : null))
+    },
+
+    /** An authenticated client: as the App, or on Forgejo as the signed-in user. */
     client() {
       return once('client', async () => {
         if (given) return given
+        const forgejo = ctx.forgejo()
+        if (forgejo) return forgejoClient({ record: forgejo, env, report: progress })
         const { owner, repo } = ctx.repo()
         return clientFor({ owner, repo, project: ctx.config, env, report: progress })
       })
@@ -271,7 +315,7 @@ export function resolveContext({
      */
     mergesOff({ repo = null, branch = ctx.policyBranch() } = {}) {
       const committed = branch ? ctx.policyAt(`origin/${branch}`) : null
-      const origin = ctx.originRepo()
+      const origin = ctx.originRepo() ?? ctx.forgejo()
       const here = committed?.config.repo ?? (origin ? `${origin.owner}/${origin.repo}` : null)
       const target = repo ?? here
       const machine = target ? machineMergesOff(target, env) : null

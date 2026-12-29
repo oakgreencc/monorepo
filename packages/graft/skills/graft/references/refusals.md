@@ -87,3 +87,12 @@ Exit 0 green, 1 red, 2 **unknowable** — the newest run was cancelled/skipped/n
 - **403 not accessible by integration** — the App lacks that permission on purpose (workflows, administration, secrets). Hand it to the human.
 - **404** — wrong repo, or the App is not installed there. `graft doctor`.
 - **422 on git/refs/heads** — the branch moved mid-publish; nothing changed. `graft advance <branch>` and retry.
+
+## Forgejo
+
+In a checkout whose `origin` is on a Forgejo host, publish with `graft publish` as usual (it forks when it has to) and read with `graft api GET` and `graft ci wait`.
+
+- "not supported on Forgejo": the command needs GitHub. Say so in your report; do not work around it with `git push` or curl.
+- "Forgejo's API cannot carry N paths exactly": nothing was committed. Leave the named paths out with `--paths`, or hand them to a human.
+- "the branch moved": `graft advance <branch>`, then publish again.
+- "graft forgejo login <host>" in a refusal: a human signs in, since it needs a browser approval.

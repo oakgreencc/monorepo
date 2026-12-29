@@ -655,6 +655,8 @@ function changedBetween(git, from, tree) {
  * @param {number} [input.pace]
  * @param {PublishHooks} [input.hooks]   the repository's git hooks, see git-hooks.mjs
  * @param {(candidate: Candidate) => void | Promise<void>} [input.gate]   see plan.mjs
+ * @param {(input: { head: Head | null, target: Head, tree: string, message: string }) => Promise<{ sha: string, url: string | null, verified: boolean | null, reason?: string }>} [input.land]
+ *   creates the commit and moves the branch, in place of GitHub's Git Database calls (forgejo/publish.mjs)
  */
 export async function publishWorktree({
   git,
@@ -672,6 +674,7 @@ export async function publishWorktree({
   pace,
   hooks,
   gate,
+  land,
 }) {
   const target = /** @type {Head} */ (head ?? base)
   const { tree } = worktreeTree({
@@ -710,6 +713,11 @@ export async function publishWorktree({
   // pre-push against a local twin of the commit GitHub will create.
   const finalMessage = hooks?.commitMessage ? hooks.commitMessage(message) : message
   await hooks?.prePush?.({ tree, parents: [target.sha], message: finalMessage })
+  if (land) {
+    const commit = await land({ head, target, tree, message: finalMessage })
+    const changed = changedBetween(git, target.sha, tree).map((e) => e.path)
+    return { commit, changed, shipped: null, created: !head, noop: false, message: finalMessage }
+  }
   const known = blobShas(git(['ls-tree', '-r', '-z', target.sha]))
   const shipped = await publishTree({
     git,

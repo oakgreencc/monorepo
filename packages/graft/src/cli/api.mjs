@@ -8,8 +8,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { jobFailed, jobLines, runIdFrom, runLine } from '../actions-jobs.mjs'
-import { flag, has, positionals } from '../context.mjs'
+import { flag, has, positionals, resolveContext } from '../context.mjs'
 import { PublishError } from '../errors.mjs'
+import { notSupported } from '../forgejo/hosts.mjs'
 import { refuseForgedApproval } from '../human-approval.mjs'
 import { mergesOffFor, reasonFor } from '../hooks/guard-pr-writes.mjs'
 import { retryServerErrors } from '../github/app.mjs'
@@ -20,13 +21,15 @@ import { COMMON_VALUE_FLAGS, contextFrom, contextOptions } from './common.mjs'
  * The client, scoped to the right installation. `--repo` wins; else a
  * `/repos/<owner>/<repo>/` path names its own; else the checkout's origin.
  * The token covers the whole installation, so any repo in it works.
+ * `onForgejo` is {@link contextFrom}'s.
  */
-async function clientForPath(argv, path = '', client = null) {
+async function clientForPath(argv, path = '', client = null, onForgejo = /** @type {true | string} */ (true)) {
   const fromPath = /^(?:https:\/\/api\.github\.com)?\/repos\/([^/]+)\/([^/?#]+)/.exec(path)
   const ctx = contextFrom(argv, {
     needRoot: false,
     repo: fromPath ? `${fromPath[1]}/${fromPath[2]}` : null,
     client,
+    onForgejo,
   })
   return { ctx, client: await ctx.client() }
 }
@@ -111,6 +114,11 @@ export async function runApi(argv, { client: given = null, sleep, report = toStd
       `--include shows one answer: it cannot be combined with --paginate or --out.\n\n${API_USAGE}`,
     )
   const extra = headersFrom(argv)
+  // The Forgejo sign-in can do anything its user can, so the raw path only reads with it: no merge, no issue write.
+  if (!['GET', 'HEAD'].includes(method.toUpperCase())) {
+    const forgejo = resolveContext(contextOptions(argv)).forgejo()
+    if (forgejo) throw notSupported(forgejo, `graft api ${method.toUpperCase()} (it only reads there)`)
+  }
   // A merge goes through `graft pr merge`, where the policy is — refused here,
   // before any client, so a runner without the hook is held to it too.
   const merge = restMergeTarget({ method, path })
@@ -183,7 +191,7 @@ export async function runGraphql(argv, { client: given = null, sleep, report = t
   const vars = varsRaw ? JSON.parse(varsRaw) : {}
   // Inline in the document (`body: "<!-- graft:approval …"`), or in a variable.
   refuseForgedApproval([vars, ...query.split('"')])
-  const { client } = await clientForPath(argv, '', given)
+  const { client } = await clientForPath(argv, '', given, 'graft graphql')
   // client.graphql throws on an `errors` array: GraphQL answers 200 even when
   // the call failed entirely, and printing `null` would read as success.
   // A document with no mutation only reads: a 5xx or a dropped connection is
@@ -207,7 +215,12 @@ export async function runJobs(argv) {
     return runId ? 0 : 1
   }
   const fromUrl = /github\.com\/([^/]+)\/([^/]+)\/actions\/runs\//.exec(runArg)
-  const { ctx, client } = await clientForPath(argv, fromUrl ? `/repos/${fromUrl[1]}/${fromUrl[2]}/` : '')
+  const { ctx, client } = await clientForPath(
+    argv,
+    fromUrl ? `/repos/${fromUrl[1]}/${fromUrl[2]}/` : '',
+    null,
+    'graft jobs',
+  )
   const { owner, repo } = ctx.repo()
   const base = `/repos/${owner}/${repo}/actions`
 

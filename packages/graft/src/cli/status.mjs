@@ -20,7 +20,7 @@ export async function run(argv) {
     return 0
   }
   const [branch] = positionals(argv, [...COMMON_VALUE_FLAGS, '--base'])
-  const ctx = contextFrom(argv)
+  const ctx = contextFrom(argv, { onForgejo: 'graft status' })
   const { owner, repo, full } = ctx.repo()
   const client = await ctx.client()
   const base = flag(argv, '--base') ?? (await ctx.baseBranch())

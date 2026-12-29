@@ -12,6 +12,10 @@ Let a coding agent work a GitHub project **as a GitHub App**, with the local `gi
 
 Zero dependencies, Node ≥ 22.
 
+## Forgejo
+
+`graft forgejo login <host>` signs in to a Forgejo host as a user, through an OAuth2 application (macOS only). In a checkout of a repository there, `graft publish` forks if it has to, creates the commit through the API and opens the PR; `graft api GET` and `graft ci wait` read it. Commits are not Verified, and merging, issues, code owner approval and rulesets are refused as not supported. The token has no scopes: it can do anything its user can, so use a separate bot user. [How to set it up](https://github.com/oakgreencc/monorepo/blob/main/docs/src/content/docs/how-to/use-graft-with-forgejo.md).
+
 ## Quick start
 
 ```sh

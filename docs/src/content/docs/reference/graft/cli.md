@@ -192,6 +192,28 @@ graft setup project [--config-in <.graft.json | package.json>] [--base <branch>]
 
 Without a terminal (a `!` command in Claude Code), setup behaves as if `--yes` were given: every question takes its default.
 
+## Forgejo
+
+```
+graft forgejo login <host> [--port <port>]
+```
+
+Signs in to a Forgejo host through its OAuth2 application (authorization code with PKCE). Listens on `127.0.0.1` for the redirect, and accepts the redirected URL pasted into the terminal. `--port` fixes the redirect port; the default is any free one. macOS only. Setup: [Use graft with Forgejo](/how-to/use-graft-with-forgejo/).
+
+In a checkout whose `origin` is on a host you signed in to:
+
+| Verb | On Forgejo |
+| --- | --- |
+| `graft publish` | Publishes to the repository if the user can push to it, else to the user's fork, which it creates if there is none. Opens the PR against the `origin` repository. A fork's base branch that is behind is fast-forwarded. `--draft` puts `WIP:` before the title. The signature is not checked. |
+| `graft advance` | Works, from the fork if the branch is there. |
+| `graft api` | `GET` and `HEAD` only. Paths are under the host's `/api/v1`: `/repos/<owner>/<repo>/pulls/<n>` for a PR's state, `/repos/<owner>/<repo>/pulls/<n>/reviews` for its reviews. |
+| `graft ci wait` | Reads commit statuses. `error` counts as red, `warning` as unknowable. Takes a full commit SHA or a branch. |
+| `graft validate`, `graft protected`, `graft maintainer` | Work as on GitHub. |
+| `graft doctor` | Checks the sign-in. Says that commit signing, code owner approval and branch rules are not checked. |
+| `graft merge`, `graft pr`, `graft issue`, `graft graphql`, `graft jobs`, `graft status`, `graft worktree done`, `graft setup` | Refused: not supported on Forgejo. |
+
+`--repo` and `repo` in `.graft.json` name a repository on the same host there.
+
 ## Worktree bootstrap
 
 A linked worktree is bootstrapped once. Whichever hook runs first writes `<git-dir>/graft-bootstrapped`; the other then does nothing. The main checkout is never bootstrapped.

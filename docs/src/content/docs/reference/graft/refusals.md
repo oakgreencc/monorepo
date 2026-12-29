@@ -59,6 +59,19 @@ Code-owner approval counts on the current head, or on an earlier commit when the
 | did not assign … | GitHub dropped the login: no repository access, or the login is the App itself. |
 | … is unreadable | `issue read` failed with the named status: 404 wrong number or repository, 403 permission. |
 
+## Forgejo refusals
+
+| Refusal | Meaning | Cleared by |
+| --- | --- | --- |
+| `not supported on Forgejo` | The command needs GitHub. Nothing was checked or changed. | Nothing. Use Forgejo's own pages. |
+| `a host graft is not set up for` | `origin` is neither on github.com nor on a Forgejo host you signed in to. | `graft forgejo login <host>` |
+| `Forgejo's API cannot carry N paths exactly` | A symlink, a new or renamed executable file, a mode change, a submodule, a Git LFS file, or a file and a directory swapping places. Nothing was committed. | Leaving those paths out with `--paths`, or a person pushing them. |
+| `the branch moved, or this is not its worktree` | The branch has commits this worktree does not. | `graft advance <branch>`, then publish again. |
+| `the fork … does not have <sha>` | The fork's base branch is behind and cannot be fast-forwarded. Nothing was committed. | Making the fork's base branch match upstream, or deleting the fork. |
+| `the publish is NOT what this worktree holds` | The commit's tree or parent is not the intended one. No PR was opened. The message says where the commit is. | Looking at the branch, then `graft advance` and publishing again. |
+| `refused to refresh the sign-in` | The sign-in was revoked or has lapsed. | `graft forgejo login <host>` |
+| `missing or wrong state` | The redirect does not belong to the sign-in that is waiting. Nothing was saved. | Running the login again and using its URL. |
+
 ## GitHub errors
 
 | Error | Meaning |

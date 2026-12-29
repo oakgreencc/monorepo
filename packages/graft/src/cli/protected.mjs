@@ -21,7 +21,7 @@ export async function run(argv) {
     console.log('usage: graft protected [paths…] [--changed] [--ref <ref>] [-C <dir>]')
     return 0
   }
-  const ctx = contextFrom(argv)
+  const ctx = contextFrom(argv, { onForgejo: true })
   const ref = flag(argv, '--ref')
   const policy = ref ? ctx.policyAt(ref) : ctx.localPolicy()
   const paths = [

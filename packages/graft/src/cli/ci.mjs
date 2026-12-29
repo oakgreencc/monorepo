@@ -12,6 +12,7 @@
 
 import { flag, positionals } from '../context.mjs'
 import { PublishError } from '../errors.mjs'
+import { checkRuns } from '../forgejo/checks.mjs'
 import { pollCheckRunsUntilVerdict, VERDICT_EXIT } from '../github/checks.mjs'
 import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
 
@@ -39,11 +40,12 @@ export async function run(argv, { client: given, sleep, now, say = console.log, 
   if (sub !== 'wait' || !ref || extra.length) throw new PublishError(USAGE)
   const timeoutMs = seconds(argv, '--timeout', 45 * 60_000)
   const intervalMs = seconds(argv, '--interval', 30_000)
-  const ctx = contextFrom(argv, { needRoot: false, client: given })
+  const ctx = contextFrom(argv, { needRoot: false, client: given, onForgejo: true })
   const check = flag(argv, '--check') ?? ctx.config.requiredCheck
   if (!check) throw new PublishError(`no --check given and .graft.json has no "requiredCheck"\n${USAGE}`)
   const { owner, repo } = ctx.repo()
   const client = await ctx.client()
+  const forgejo = ctx.forgejo()
   const out = await pollCheckRunsUntilVerdict({
     client,
     owner,
@@ -53,6 +55,7 @@ export async function run(argv, { client: given, sleep, now, say = console.log, 
     timeoutMs,
     intervalMs,
     report,
+    ...(forgejo ? { read: () => checkRuns({ client, url: forgejo.url, owner, repo, ref }) } : {}),
     ...(sleep ? { sleep } : {}),
     ...(now ? { now } : {}),
   })
