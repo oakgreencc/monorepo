@@ -21,6 +21,10 @@ The services are launchd user agents (macOS): `otelcol`, `cambium`, `mycelium` a
 
 Restarting cambium is safe mid-work: it finishes its current tick, and running workers are adopted by the new process.
 
+## Finish an interrupted update
+
+Run `oakgreen update` again. It resumes the config migration and the restarts that were left. `oakgreen doctor` lists them until they are done. With `autoupdate` on, the next hourly run does it.
+
 ## Update automatically
 
 `autoupdate` is off until you start it. `oakgreen start` with no names leaves it off.
@@ -29,7 +33,7 @@ Restarting cambium is safe mid-work: it finishes its current tick, and running w
 oakgreen start autoupdate
 ```
 
-It checks the registry when it starts and then every hour. When a newer oakgreen or tool is out, it runs a full `oakgreen update`. Otherwise it writes one line to its log.
+It checks the registry when it starts and then every hour. When a newer oakgreen or tool is out, or an earlier update did not finish, it runs a full `oakgreen update`. Otherwise it writes one line to its log.
 
 ## After editing the cambium config
 

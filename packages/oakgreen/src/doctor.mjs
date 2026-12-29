@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { suggestLimits } from '@oakgreencc/cambium/limits'
 import { envFilePath, legacyPaths, MIGRATE, oldShapeOf } from '@oakgreencc/graft/forest'
 import { LABEL_GUIDE_PATH } from './label-guide.mjs'
+import { readPending } from './pending.mjs'
 import {
   QUEUE_LABELS,
   configuredRepos,
@@ -97,6 +98,8 @@ export async function runDoctor(ctx) {
     ),
   )
 
+  checks.push(...pendingChecks(ctx.home))
+
   const graft = await ctx.runTool('graft', ['doctor'], { cwd: ctx.cwd })
   checks.push(
     check(
@@ -171,6 +174,19 @@ export async function runDoctor(ctx) {
     ),
   )
   return checks
+}
+
+/** What an interrupted `oakgreen update` left undone; no check when nothing is. @param {string} home @returns {Check[]} */
+function pendingChecks(home) {
+  const pending = readPending(home)
+  if (!pending) return []
+  const todo = [
+    ...(pending.migrate ? ['oakgreen config migrate'] : []),
+    ...(pending.restart.length ? [`restart ${pending.restart.join(', ')}`] : []),
+  ]
+  return [
+    check('pending update', false, `an update did not finish; still to do: ${todo.join('; ')}`, 'oakgreen update'),
+  ]
 }
 
 /**

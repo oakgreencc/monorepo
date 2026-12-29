@@ -20,13 +20,15 @@
  * cannot hide a version the registry already has, and a "no such version" from npm is retried on the same schedule.
  *
  * After installing, it runs the installed `oakgreen config migrate`, so forest.json is in the shape the new services
- * read before they restart. Every update (not `--check`) ends with the installed oakgreen's `oakgreen doctor`, run as a new process so it is
- * the new version's checks, to show config the new version wants changed. Its result does not change the exit code.
+ * read before they restart. That work is saved before the install (pending.mjs), so the next update finishes what was
+ * left. Every update (not `--check`) ends with the installed oakgreen's `oakgreen doctor`, a new process so it is the
+ * new version's checks, to show config the new version wants changed. Its result does not change the exit code.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readPending, writePending } from './pending.mjs'
 import { SERVICES, restart, statusOf } from './services.mjs'
 import { TOOLS } from './tools.mjs'
 
@@ -258,7 +260,7 @@ export function realUpdater({ exec, spawn, cwd, current, fetch }) {
 
 /**
  * `oakgreen update [--check | --auto]`. `--auto` (the autoupdate job's hourly run) prints one line and stops when
- * everything is current, skipping the version list and doctor; otherwise it is a full update.
+ * everything is current and no work is pending, skipping the version list and doctor; otherwise it is a full update.
  *
  * @param {{ check: boolean, auto?: boolean }} opts
  * @param {{ updater: Updater, services: import('./services.mjs').Ports, platform?: string, out: (s: string) => void,
@@ -300,8 +302,15 @@ async function update({ check, auto }, { updater, services, platform, out, sleep
   }
   // The autoupdate job's log gets a timestamp per run.
   if (auto) out(`${new Date().toISOString()} `)
+  // What an earlier update of this install left undone. A source checkout is not the install it belongs to.
+  const left = where && !check ? readPending(services.home) : null
   if (!self && !stale.length) {
     out(`oakgreen ${updater.current} is up to date\n`)
+    if (left) {
+      out('finishing what an earlier update left undone\n')
+      showVersions()
+      return finish(left, { updater, services, out })
+    }
     if (auto) return { ok: true, installed: false }
     showVersions()
     return { ok: true }
@@ -337,6 +346,10 @@ async function update({ check, auto }, { updater, services, platform, out, sleep
     out(`… the registry does not serve ${missing.join(' ')} yet; looking again in ${REGISTRY_WAITS[attempt]}s\n`)
     await sleep(REGISTRY_WAITS[attempt] * 1000)
   }
+  const darwin = (platform ?? process.platform) === 'darwin'
+  const toRestart = async () => [...new Set([...(left?.restart ?? []), ...(darwin ? await runningOf(services) : [])])]
+  const pending = { migrate: true, restart: await toRestart() }
+  writePending(services.home, pending)
   out(`installing ${specs.join(' ')} into ${where.prefix}…\n`)
   for (let attempt = 0; ; attempt++) {
     try {
@@ -344,32 +357,75 @@ async function update({ check, auto }, { updater, services, platform, out, sleep
       break
     } catch (err) {
       const msg = /** @type {Error} */ (err)?.message ?? String(err)
-      if (!NOT_ON_REGISTRY.test(msg) || attempt >= REGISTRY_WAITS.length)
+      if (!NOT_ON_REGISTRY.test(msg) || attempt >= REGISTRY_WAITS.length) {
+        writePending(services.home, left)
         return { ok: false, installed: false, error: msg }
+      }
       out(`… npm cannot find a version yet; trying again in ${REGISTRY_WAITS[attempt]}s\n`)
       await sleep(REGISTRY_WAITS[attempt] * 1000)
     }
   }
   for (const l of lines) out(`✓ ${l}\n`)
   showVersions()
-  if (updater.migrate) {
-    out('\nbringing config into the shape the new version reads: oakgreen config migrate\n')
-    const code = await updater.migrate().catch((/** @type {Error} */ err) => {
-      out(`✗ oakgreen config migrate did not run: ${err?.message ?? err}\n`)
-      return null
-    })
-    if (code !== 0) out('! oakgreen config migrate did not finish; run it, then restart the services: oakgreen start\n')
+  // A service started while npm ran may be on the old code too.
+  pending.restart = await toRestart()
+  writePending(services.home, pending)
+  return finish(pending, { updater, services, out })
+}
+
+/** The daemons that have a process. @param {import('./services.mjs').Ports} services */
+async function runningOf(services) {
+  const names = []
+  for (const s of SERVICES) if (await isRunning(services, s)) names.push(s.name)
+  return names
+}
+
+/**
+ * A periodic job (autoupdate) never counts: each run starts on the installed code, and its process may be this update.
+ * @param {import('./services.mjs').Ports} services @param {import('./services.mjs').Service} s
+ */
+async function isRunning(services, s) {
+  if (s.interval) return false
+  const st = await statusOf(services, s)
+  return st.loaded && st.pid !== null
+}
+
+/**
+ * Migrate the config, then restart the services, clearing each from the saved work once it succeeds; what fails stays
+ * for the next update. A service that no longer runs was stopped: it is cleared, not started.
+ * @param {import('./pending.mjs').Pending} pending
+ * @param {{ updater: Updater, services: import('./services.mjs').Ports, out: (s: string) => void }} io
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+async function finish(pending, { updater, services, out }) {
+  if (pending.migrate) {
+    let code = /** @type {number | null} */ (0)
+    if (updater.migrate) {
+      out('\nbringing config into the shape the new version reads: oakgreen config migrate\n')
+      code = await updater.migrate().catch((/** @type {Error} */ err) => {
+        out(`✗ oakgreen config migrate did not run: ${err?.message ?? err}\n`)
+        return null
+      })
+    }
+    if (code === 0) {
+      pending.migrate = false
+      writePending(services.home, pending)
+    } else
+      out(
+        '! oakgreen config migrate did not finish; the next `oakgreen update` tries again. Or run it, then restart the services: oakgreen start\n',
+      )
   }
-  if ((platform ?? process.platform) !== 'darwin') return { ok: true }
   let ok = true
-  for (const s of SERVICES) {
-    const st = await statusOf(services, s)
-    // A periodic job (autoupdate) starts each run on the installed code; its running process may be this update.
-    if (s.interval || !st.loaded || st.pid === null) continue
-    out(`… ${s.name.padEnd(8)} restarting onto the new version\n`)
-    const r = await restart(services, s)
-    out(`${r.ok ? '✓' : '✗'} ${s.name.padEnd(8)} ${r.detail}\n`)
-    ok &&= r.ok
+  for (const s of SERVICES.filter((x) => pending.restart.includes(x.name))) {
+    if (await isRunning(services, s)) {
+      out(`… ${s.name.padEnd(8)} restarting onto the new version\n`)
+      const r = await restart(services, s)
+      out(`${r.ok ? '✓' : '✗'} ${s.name.padEnd(8)} ${r.detail}\n`)
+      ok &&= r.ok
+      if (!r.ok) continue
+    }
+    pending.restart = pending.restart.filter((n) => n !== s.name)
+    writePending(services.home, pending)
   }
   return ok ? { ok } : { ok, error: 'installed, but a service did not restart; see above' }
 }
