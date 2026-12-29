@@ -51,5 +51,8 @@
   "dependencies": {
     "@oakgreencc/cambium": "workspace:*",
     "@oakgreencc/graft": "workspace:*"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
   }
 }

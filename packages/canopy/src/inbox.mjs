@@ -5,7 +5,7 @@
 
 /**
  * @typedef {import('./queues.mjs').Item & { kind: 'human' | 'stranded' | 'cost', key: string, at: string | null,
- *   tags: string[], pr?: import('./queues.mjs').Stranded['pr'], cost?: import('./cost.mjs').ItemCost | null }} InboxItem
+ *   askedAt?: string | null, tags: string[], pr?: import('./queues.mjs').Stranded['pr'], cost?: import('./cost.mjs').ItemCost | null }} InboxItem
  *   `kind: 'cost'`: a session candidate, in the Inbox only because its task spend is over cambium's `costFlagUsd`
  *   with no merged PR (cost.mjs `withCosts`). `at` is the time the list sorts by: last update for `q:human`, the
  *   PR's close for a stranded issue, none for a session candidate. `tags` are filter ids, `<facet>:<value>`.
@@ -48,6 +48,7 @@ export function inboxItems(gh) {
       kind: /** @type {const} */ ('stranded'),
       key: `${i.repo}#${i.number}`,
       at: i.pr.closedAt || i.updatedAt || i.createdAt,
+      askedAt: i.pr.closedAt,
       tags: tagsOf(i, 'stranded'),
     })),
     ...(gh.flagged || []).map((i) => ({
