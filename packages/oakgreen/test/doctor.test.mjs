@@ -308,3 +308,18 @@ test('an invalid cambium section skips the host limits', async () => {
   assert.deepEqual([by['cambium limits'].required, by['cambium limits'].ok], [false, false])
   assert.match(by['cambium limits'].detail, /^skipped: .*devices\.perhost/)
 })
+
+test('a repo set up before the stall label existed is told to run setup', async () => {
+  const gh = fakeGithub({ 'o/r': ALL_LABELS.filter((l) => l !== 'stall') })
+  const r = await run(['doctor', '--json', '--repo', 'o/r'], {
+    home: tempDir(),
+    cwd: tempDir(),
+    env: {},
+    exec: fakeExec({}).exec,
+    github: gh.client,
+  })
+  const labels = JSON.parse(r.out).checks.find((/** @type {any} */ c) => c.name === 'queue labels o/r')
+  assert.equal(labels.ok, false)
+  assert.equal(labels.detail, 'missing stall')
+  assert.equal(labels.fix, 'oakgreen setup --repo o/r')
+})
