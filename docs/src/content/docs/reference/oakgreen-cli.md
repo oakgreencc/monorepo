@@ -73,6 +73,7 @@ Each `projects` entry is one repository, keyed by `owner/name`.
 | `cambium` | Per-repository cambium settings: [cambium configuration](/reference/cambium/configuration/#projects). |
 | `mycelium` | Where the repository's intake comes from: [mycelium settings](/reference/mycelium/#settings). |
 | `canopy` | `{ "hidden": true }` leaves the repository off the page. |
+| `graft` | `{ "agentMerges": false }`: agents never merge here. See [graft configuration](/reference/graft/configuration/#agents-that-never-merge). |
 
 cambium acts on projects with a `path` or a `cambium` subsection, mycelium on those with a `mycelium` subsection, canopy on every one not hidden. A per-project secret is never written in `forest.json`: the project names its key in `~/.oakgreen/env` (`{ "env": "KEY" }`). Any other key in an entry is refused.
 
@@ -156,6 +157,9 @@ launchd user agents, macOS only. Handled in this order:
 | `cambium config` | `forest.json` has a `cambium` section | yes |
 | `cambium status` | `cambium status --json --config <file>` exits 0 and reports a heartbeat. Not run without a config. | yes |
 | `cambium heartbeat` | the heartbeat's `tick.finishedAt` is within 3 × `daemon.tickSeconds` | yes |
+| `cambium devices` | [`devices`](/reference/cambium/configuration/#devices) is set, to no more than this machine can take. Passes with neither Xcode nor an Android SDK. | no |
+| `cambium task cap` | `phases.task.cap` is set, to no more than this machine can take beside those devices | no |
+| `cambium starts and gc` | `starts` and `gc.minFreeDiskGb`, defaults included, suit this machine | no |
 | `queue labels <repo>` | every [queue label](/reference/cambium/labels-and-state/) exists on the repository | yes |
 | `mycelium <project> <source>` | per project with a `mycelium` subsection, per enabled source: every setting it needs. With no such project, `mycelium <source>` fails for a source the machine-wide settings enable. | yes |
 | `canker config` | `canker.json` or a `"canker"` key in `package.json` at the git root | no |
@@ -166,7 +170,24 @@ Repositories checked: `--repo`, else every entry of `forest.json`'s `projects`.
 
 Heartbeat file: `paths.heartbeat`, else `<paths.home>/state.json`, else `~/.oakgreen/cambium/state.json`.
 
-Queue labels checked: `q:intake q:task q:human q:promote running why:budget why:reject why:approve why:triage why:rescue ask:decide ask:verify ask:chore ask:approve ask:session wait:deferred wait:blocked needs:approval red-base rescue watch`.
+Queue labels checked: `q:intake q:task q:human q:promote running why:budget why:reject why:approve why:triage why:rescue ask:decide ask:verify ask:chore ask:approve ask:session wait:deferred wait:blocked needs:approval red-base rescue stall watch`.
+
+### Host limits
+
+The checks `cambium devices`, `cambium task cap` and `cambium starts and gc` compare `forest.json` with numbers worked out for the machine. They only suggest. The `fix` has the lines to paste into the `cambium` section, and `forest.json` is never changed.
+
+| Counted | As |
+| --- | --- |
+| The rest of the machine | 8 GB, or half the memory if that is less, plus swap in use while no device is booted |
+| One job | 3 GB and 4 CPUs |
+| One booted simulator or emulator, with the job that drives it | 6 GB, or what the booted ones measure if that is more |
+| Kept free | `starts.minFreeMemoryPercent`, at least 10% |
+
+- With no simulator booted, the output says its cost is an estimate. Doctor never boots one.
+- A value is too high when even a quiet machine could not take it. A value below the suggestion passes.
+- When a reading fails, the lowest numbers are suggested.
+- A 32 GB machine with 12 CPUs gets 2 simulators per host, 1 per job and a task cap of 2.
+- With `--json`, each of these checks has `data`: the readings (`machine`), a simulator's cost (`deviceCost`) and the `limits` with their `suggested` values.
 
 ## Setup steps
 

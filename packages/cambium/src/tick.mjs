@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * One tick: Read → Reconcile → Watch → Sweep → Adopt → Host → Schedule → Decide → Release → Workflows → Stalls → Upkeep →
- * GC → Briefs, then the queue view, the snapshots file and the heartbeat. Every collaborator is injected
+ * GC → Briefs → Devices, then the queue view, the snapshots file and the heartbeat. Every collaborator is injected
  * (tick-ctx.mjs `Deps`); the daemon is a loop around this function. Each step is bounded by `stepTimeoutSeconds`;
  * a step that throws or times out is recorded and the tick moves on. Nothing here waits on a worker.
  *
@@ -18,6 +18,7 @@ import { watchWorkflows } from './watch.mjs'
 import { watchStalls } from './merge-stall.mjs'
 import { hostStep } from './host.mjs'
 import { gcStep } from './gc.mjs'
+import { devicesStep } from './device-slots.mjs'
 import { briefsStep } from './briefs.mjs'
 import { heartbeatState, writeQueueView, writeSnapshotsFile } from './heartbeat.mjs'
 
@@ -28,7 +29,7 @@ import { heartbeatState, writeQueueView, writeSnapshotsFile } from './heartbeat.
  */
 
 /**
- * The steps this tick runs, in order. Paused: Read, Host (and Briefs) only. Draining: everything but Schedule.
+ * The steps this tick runs, in order. Paused: Read, Host, Briefs and Devices only. Draining: everything but Schedule.
  * @param {Deps} deps @param {Ctx} ctx @returns {[string, StepFn][]}
  */
 export function steps(deps, ctx) {
@@ -50,6 +51,8 @@ export function steps(deps, ctx) {
     ['upkeep', !paused && GRAPH_STEPS.upkeep],
     ['gc', !paused && Boolean(deps.gc) && gcStep],
     ['briefs', Boolean(deps.briefs) && briefsStep],
+    // Paused too: a dead job's devices are shut down whatever the mode.
+    ['devices', Boolean(deps.devices) && devicesStep],
   ]
   return /** @type {[string, StepFn][]} */ (all.filter(([, fn]) => fn))
 }
@@ -60,7 +63,7 @@ export function steps(deps, ctx) {
  */
 export async function tick(deps) {
   const ctx = newCtx(deps)
-  for (const [name, fn] of steps(deps, ctx)) await runStep(deps, ctx, name, () => fn(deps, ctx))
+  for (const [name, fn] of steps(deps, ctx)) await runStep(deps, ctx, name, (d) => fn(d, ctx))
   if (deps.queues) await runStep(deps, ctx, 'queues', () => writeQueueView(deps, ctx))
   if (deps.snapshots) await runStep(deps, ctx, 'snapshots', () => writeSnapshotsFile(deps, ctx))
   const state = heartbeatState(deps, ctx)
@@ -70,19 +73,23 @@ export async function tick(deps) {
 
 /**
  * One step, bounded by `stepTimeoutSeconds`: its result (ok or the error) is recorded on the tick, and an error is
- * logged rather than thrown.
- * @param {Deps} deps @param {Ctx} ctx @param {string} name @param {() => Promise<void>} fn
+ * logged rather than thrown. Over the limit, `fn`'s `deps.signal` is aborted: what is in flight finishes, no more begins.
+ * @param {Deps} deps @param {Ctx} ctx @param {string} name @param {(deps: Deps) => Promise<void>} fn
  */
 export async function runStep(deps, ctx, name, fn) {
   const t0 = performance.now()
   const limit = deps.config.stepTimeoutSeconds * 1000
   /** @type {NodeJS.Timeout | undefined} */
   let timer
+  const over = new AbortController()
   try {
     await Promise.race([
-      fn(),
+      fn({ ...deps, signal: over.signal }),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`step exceeded ${deps.config.stepTimeoutSeconds}s`)), limit)
+        timer = setTimeout(() => {
+          over.abort()
+          reject(new Error(`step exceeded ${deps.config.stepTimeoutSeconds}s`))
+        }, limit)
       }),
     ])
     ctx.steps.push({ name, ok: true, ms: Math.round(performance.now() - t0), error: null })

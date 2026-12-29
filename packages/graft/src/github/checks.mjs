@@ -90,7 +90,8 @@ export function checkVerdict(checkRuns, check) {
  *
  * @param {{ client: import('./app.mjs').Client, owner: string, repo: string, ref: string, check: string,
  *   intervalMs?: number, timeoutMs?: number, sleep?: (ms: number) => Promise<void>,
- *   now?: () => number, report?: (line: string) => void }} input
+ *   now?: () => number, report?: (line: string) => void, read?: () => Promise<any[]> }} input
+ *   `read`: the ref's check runs from elsewhere than GitHub (forgejo/checks.mjs)
  * @returns {Promise<WaitResult>}
  */
 export async function pollCheckRunsUntilVerdict({
@@ -104,6 +105,7 @@ export async function pollCheckRunsUntilVerdict({
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = Date.now,
   report = () => {},
+  read,
 }) {
   const deadline = now() + timeoutMs
   const path = `/repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}/check-runs?check_name=${encodeURIComponent(check)}&per_page=100`
@@ -116,9 +118,9 @@ export async function pollCheckRunsUntilVerdict({
   for (;;) {
     polls++
     try {
-      const got = await client.api(path)
+      const runs = read ? await read() : (await client.api(path))?.check_runs
       failed = 0
-      const { verdict, run } = checkVerdict(got?.check_runs, check)
+      const { verdict, run } = checkVerdict(runs, check)
       last = run ?? last
       if (verdict === 'unknowable')
         return done(verdict, `${check} concluded ${run?.conclusion}, which is not an answer`)

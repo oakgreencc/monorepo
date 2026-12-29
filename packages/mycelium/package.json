@@ -1,6 +1,6 @@
 {
   "name": "@oakgreencc/mycelium",
-  "version": "0.0.33",
+  "version": "0.0.38",
   "description": "Intake connectors, run as a launchd agent: Discord posts, App Store / Google Play reviews and in-app bug reports become deduplicated q:intake intent issues on GitHub.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -36,7 +36,7 @@
   ],
   "scripts": {
     "lint": "biome check .",
-    "test": "node --test 'test/*.test.mjs'"
+    "test": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'test/*.test.mjs'"
   },
   "engines": {
     "node": ">=22"
@@ -46,7 +46,14 @@
     "provenance": true
   },
   "nx": {
-    "name": "mycelium"
+    "name": "mycelium",
+    "targets": {
+      "test": {
+        "outputs": [
+          "{projectRoot}/coverage"
+        ]
+      }
+    }
   },
   "dependencies": {
     "@oakgreencc/graft": "workspace:*",

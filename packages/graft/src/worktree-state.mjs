@@ -148,8 +148,14 @@ export const present = (p) => {
 export const inheritedInTree = (root) => IN_TREE_STATE.filter((p) => present(join(root, p)))
 
 /**
- * @typedef {{ ref: string, baseSha: string, headSha?: string, worktree?: string, command?: string, validatedAt: string }} Receipt
+ * @typedef {{ ref: string, baseSha: string, headSha?: string, mergeSha?: string, worktree?: string, command?: string, validatedAt: string }} Receipt
  */
+
+/**
+ * Does the receipt name another worktree? One from before the binding names none, and is trusted as before.
+ * @param {Partial<Receipt>} receipt  @param {string | null} [worktree]
+ */
+export const isForeign = (receipt, worktree) => Boolean(worktree && receipt.worktree && receipt.worktree !== worktree)
 
 /**
  * The receipt on disk, judged for `worktree`: `ok`, `none`, or `foreign` (it
@@ -168,8 +174,7 @@ export function judgeReceipt({ gitDir: dir, worktree = null }) {
     return { state: 'none' }
   }
   if (!parsed?.baseSha) return { state: 'none' }
-  // A receipt from before the binding names no worktree; it is trusted as before.
-  if (worktree && parsed.worktree && parsed.worktree !== worktree) return { state: 'foreign', receipt: parsed, path }
+  if (isForeign(parsed, worktree)) return { state: 'foreign', receipt: parsed, path }
   return { state: 'ok', receipt: parsed }
 }
 

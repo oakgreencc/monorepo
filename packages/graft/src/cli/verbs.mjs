@@ -22,6 +22,7 @@ export const VERBS = {
   ci: () => import('./ci.mjs').then((m) => m.run),
   worktree: () => import('./worktree.mjs').then((m) => m.run),
   hook: () => import('../hooks/index.mjs').then((m) => m.run),
+  forgejo: () => import('./forgejo.mjs').then((m) => m.run),
   setup: () => import('../setup/index.mjs').then((m) => m.run),
   doctor: () => import('../setup/doctor.mjs').then((m) => m.run),
 }
@@ -36,6 +37,7 @@ export const SUBVERBS = Object.freeze({
   pr: ['merge', 'update', 'ready', 'draft', 'approve', 'approval', 'disarm'],
   issue: ['read', 'create', 'comment', 'close', 'edit', 'assign', 'label', 'block', 'unblock'],
   ci: ['wait'],
+  forgejo: ['login'],
   worktree: ['done'],
   maintainer: ['status', 'grant', 'on', 'revoke', 'off'],
   setup: ['app', 'project'],

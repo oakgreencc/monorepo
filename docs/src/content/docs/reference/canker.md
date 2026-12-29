@@ -46,7 +46,7 @@ canker: 1 of 2 functions over CRAP 30
 | Files | `.js .mjs .cjs .jsx .ts .mts .cts .tsx` |
 | Complexity | 1, plus one per `if`, `?:`, `for`, `for…in`, `for…of`, `while`, `do…while`, `case` (not `default`), `catch`, `&&`, `\|\|`, `??`, `&&=`, `\|\|=`, `??=`. Nested functions count separately. |
 | Coverage | Each statement or line belongs to the innermost containing function. A function with no statements uses its call count. A file absent from every report is 0% covered. |
-| Reports | Istanbul `coverage-final.json` (vitest, jest, nyc, c8) or lcov. Relative `SF:` paths resolve from the project root. The first report in `coverage` order wins a file. |
+| Reports | Istanbul `coverage-final.json` (vitest, jest, nyc, c8) or lcov. Relative `SF:` paths resolve from the nearest directory above the report that has a `package.json`, else from the project root. The first report in `coverage` order wins a file. |
 
 ## Configuration
 
@@ -60,7 +60,7 @@ canker: 1 of 2 functions over CRAP 30
 | `coverage` | `["coverage/coverage-final.json", "coverage/lcov.info"]` |
 | `baseline` | `"canker-baseline.json"` |
 
-Globs (`**`, `*`, `?`, `{a,b}`) match paths relative to the project root. Setting `include` or `exclude` replaces the default list. Missing coverage paths are skipped; if none exists, exit 2.
+Globs (`**`, `*`, `?`, `{a,b}`) match paths relative to the project root. `coverage` takes globs too, e.g. `packages/*/coverage/lcov.info`. Setting `include` or `exclude` replaces the default list. Missing coverage paths are skipped; if none exists, exit 2.
 
 ## Baseline
 

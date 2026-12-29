@@ -1,74 +1,123 @@
 {
   "packages/cambium/src/briefs.mjs": {
-    "renderBrief": 31
+    "renderBrief": 35
   },
   "packages/cambium/src/cli.mjs": {
+    "main": 36.55,
     "gc": 42
   },
   "packages/cambium/src/config.mjs": {
-    "resolveConfig": 36
+    "resolveConfig": 38
   },
-  "packages/cambium/src/github.mjs": {
-    "normalize": 37
+  "packages/cambium/src/graph-engine.mjs": {
+    "runIssue": 36.85
   },
   "packages/cambium/src/graph/validate.mjs": {
     "validateGraph": 38.2
   },
   "packages/cambium/src/graphs/pr.mjs": {
-    "run": 35
+    "run": 69
+  },
+  "packages/cambium/src/limits.mjs": {
+    "suggestLimits": 60
   },
   "packages/cambium/src/phases/rescue.mjs": {
-    "findStuck": 67
+    "findStuck": 70
+  },
+  "packages/cambium/src/stall.mjs": {
+    "checkRepo": 36
   },
   "packages/cambium/src/tracing.mjs": {
-    "workerSpans#2": 103.03
+    "workerSpans#2": 112.03
   },
   "packages/cambium/src/update.mjs": {
     "<anonymous>#2": 42
   },
+  "packages/canopy/src/census.mjs": {
+    "census": 50
+  },
+  "packages/canopy/src/cli.mjs": {
+    "main": 35
+  },
   "packages/canopy/src/graph-layout.mjs": {
     "layoutGraph": 57
   },
+  "packages/canopy/src/health-view.mjs": {
+    "bannersOf": 32
+  },
+  "packages/canopy/src/history.mjs": {
+    "apply": 39,
+    "record": 69
+  },
   "packages/canopy/src/markdown.mjs": {
     "blocks": 47.72
+  },
+  "packages/canopy/src/server.mjs": {
+    "<anonymous>#7": 38
+  },
+  "packages/canopy/src/sessions.mjs": {
+    "transcriptOf": 61
   },
   "packages/deadwood/src/comments.mjs": {
     "scanComments": 36
   },
   "packages/graft/src/cli/api.mjs": {
-    "runApi": 66.81,
-    "runJobs": 100.33
+    "runApi": 31.67,
+    "runJobs": 38.38
+  },
+  "packages/graft/src/cli/pr.mjs": {
+    "run": 35.34
   },
   "packages/graft/src/cli/protected.mjs": {
-    "run": 210
+    "run": 240
   },
   "packages/graft/src/cli/publish.mjs": {
-    "runMerge": 85.42
+    "runPublish": 39.03
   },
   "packages/graft/src/cli/validate.mjs": {
     "run": 182
   },
+  "packages/graft/src/forest.mjs": {
+    "parseEnvFile": 72.71
+  },
   "packages/graft/src/github/app.mjs": {
     "cachedInstallationToken": 82.17
   },
+  "packages/graft/src/hooks/index.mjs": {
+    "run": 47.01
+  },
+  "packages/graft/src/pr-policy.mjs": {
+    "mergeVerdict": 32
+  },
   "packages/graft/src/setup/doctor.mjs": {
-    "run": 1613.91
+    "run": 183.67
   },
   "packages/graft/src/setup/index.mjs": {
-    "run": 306
+    "run": 37.87
   },
   "packages/graft/src/setup/project.mjs": {
     "suggestValidate": 77.87,
     "setupProject": 5040.33
   },
   "packages/mycelium/src/cli.mjs": {
-    "main": 43.56
+    "main": 60.58
   },
   "packages/oakgreen/src/cli.mjs": {
-    "main": 35.02
+    "main": 44.12
+  },
+  "packages/oakgreen/src/migrate.mjs": {
+    "planMigration": 32,
+    "reshape": 41.16,
+    "runMigrate": 30.1
+  },
+  "packages/oakgreen/src/setup.mjs": {
+    "runSetup": 35.04
   },
   "packages/oakgreen/src/tools.mjs": {
     "<anonymous>#2": 56
+  },
+  "packages/oakgreen/src/update.mjs": {
+    "update": 32
   },
   "packages/runner-watchdog/src/runner-watchdog.mjs": {
     "appendLog": 42

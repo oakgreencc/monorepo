@@ -3,6 +3,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSy
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { applyReload } from './config.mjs'
+import { realDevices } from './devices.mjs'
+import { GUARD_EVERY_MS, guardDisk } from './disk-guard.mjs'
 import { gcRunner } from './gc.mjs'
 import { graftGitHub } from './github.mjs'
 import { readHost } from './host.mjs'
@@ -86,10 +88,10 @@ export function makeLogger({
 
 /**
  * @param {import('./config.mjs').Config} config
- * @param {{ echo?: (line: string) => void }} [opts]
+ * @param {{ echo?: (line: string) => void, configPath?: string }} [opts] `configPath`: the forest.json it came from
  * @returns {import('./tick-ctx.mjs').Deps & { store: import('./store.mjs').Store }}
  */
-export function realDeps(config, { echo } = {}) {
+export function realDeps(config, { echo, configPath } = {}) {
   const store = openStore(config.paths.db)
   const { log, events } = makeLogger({
     file: join(config.paths.logs, 'cambium.log'),
@@ -99,6 +101,7 @@ export function realDeps(config, { echo } = {}) {
   const github = graftGitHub({ config })
   const spawner = processSpawner({
     config,
+    configPath,
     log,
     live: () => store.workers().map((w) => w.worktree),
     // `cambium gc` is another process than the daemon.
@@ -115,6 +118,7 @@ export function realDeps(config, { echo } = {}) {
     spawner,
     procs: realProcs,
     host: () => readHost([config.paths.home, ...config.repos.map((r) => r.path)]),
+    devices: realDevices,
     gc: gcRunner({ config, store, github, spawner, procs: realProcs, now: Date.now }, log),
     briefs: { dir: join(config.paths.home, 'briefs') },
     log,
@@ -157,14 +161,23 @@ export function acquireLock(store, procs, pid) {
  * @param {import('./tick-ctx.mjs').Deps} deps
  * @param {{
  *   signal?: AbortSignal, wait?: (ms: number, signal?: AbortSignal) => Promise<unknown>, once?: boolean,
- *   reload?: () => import('./config.mjs').Config, env?: Record<string, string | undefined>,
+ *   reload?: () => import('./config.mjs').Config, env?: Record<string, string | undefined>, guardEveryMs?: number,
  * }} [opts]
+ *   The disk guard (disk-guard.mjs) runs every `guardEveryMs` beside the ticks, not in them: a long tick must not
+ *   delay it.
  *   After each tick, with `update.auto`, {@link autoUpdate} may install a newer cambium; the loop then ends so
  *   the process exits and launchd starts the new version.
  */
 export async function runDaemon(
   deps,
-  { signal, wait = (ms, s) => sleep(ms, undefined, { signal: s }), once = false, reload, env = process.env } = {},
+  {
+    signal,
+    wait = (ms, s) => sleep(ms, undefined, { signal: s }),
+    once = false,
+    reload,
+    env = process.env,
+    guardEveryMs = GUARD_EVERY_MS,
+  } = {},
 ) {
   let n = 0
   /** @type {string | null} */
@@ -184,6 +197,14 @@ export async function runDaemon(
     warned = warning
   }
   deps.log('info', `cambium up on ${deps.config.host}: ${deps.config.repos.map((r) => r.slug).join(', ')}`)
+  let guarding = false
+  const guard = async () => {
+    if (guarding) return
+    guarding = true
+    await guardDisk(deps).catch((err) => deps.log('error', `disk guard: ${err?.message ?? err}`))
+    guarding = false
+  }
+  const guardTimer = once ? undefined : setInterval(guard, guardEveryMs)
   while (!signal?.aborted) {
     if (n > 0) reloadConfig()
     deps.tickNumber = ++n
@@ -205,6 +226,7 @@ export async function runDaemon(
       break
     }
   }
+  clearInterval(guardTimer)
   deps.log('info', 'cambium stopping; workers keep running and are re-adopted on restart')
   return n
 }

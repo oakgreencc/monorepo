@@ -216,6 +216,8 @@ Each is one `graft` call as the App, for an issue in a watched repository. A req
 | `requeue` | Removes `q:human` and the issue's `why:*` labels, adds `q:task`.                                                                           |
 | `close`   | Closes the issue as not planned, commenting `text` or a default line.                                                                      |
 
+The Inbox sends one action per item at a time. Pressing `⌘`/`Ctrl` `Enter` again while an answer is being sent does nothing, and text you type meanwhile stays in the box. A failed action shows the error and keeps your answer. A sent action dims the item's row until the item leaves the Inbox or cambium asks again.
+
 Your login is the `canopy` section's `login`, else `$GITHUB_USER`, else the first of cambium's `decide.answerers.github`, else `gh api user`, else `$USER`.
 
 ## Queue view

@@ -1,10 +1,10 @@
 // @ts-check
 import assert from 'node:assert/strict'
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { satisfies } from '../src/doctor.mjs'
-import { ALL_LABELS, NOW, fakeExec, fakeGithub, run, tempDir } from './helpers.mjs'
+import { ALL_LABELS, MACHINE, NOW, fakeExec, fakeGithub, run, tempDir } from './helpers.mjs'
 
 const beat = (/** @type {number} */ agoS) =>
   JSON.stringify({
@@ -14,9 +14,16 @@ const beat = (/** @type {number} */ agoS) =>
     tick: { finishedAt: new Date(NOW - agoS * 1000).toISOString() },
   })
 
-function healthy() {
+/** What suits {@link MACHINE}. */
+const LIMITS = {
+  devices: { perHost: 2, perJob: 1, minFreeDiskGb: 5 },
+  phases: { task: { cap: 2, maxTurns: 300 } },
+}
+
+/** @param {any} [cambium] forest.json's section */
+function healthy(cambium = LIMITS) {
   const home = tempDir({
-    '.oakgreen/forest.json': JSON.stringify({ projects: { 'o/r': { path: '/x' } }, cambium: {} }),
+    '.oakgreen/forest.json': JSON.stringify({ projects: { 'o/r': { path: '/x' } }, cambium }),
     '.oakgreen/cambium/state.json': beat(10),
   })
   const cwd = tempDir({
@@ -52,6 +59,9 @@ test('a healthy machine passes every check and exits 0', async () => {
     'cambium config',
     'cambium status',
     'cambium heartbeat',
+    'cambium devices',
+    'cambium task cap',
+    'cambium starts and gc',
     'queue labels o/r',
     'mycelium',
     'canker config',
@@ -230,4 +240,86 @@ test('mycelium: each project with a mycelium subsection is checked on its own', 
   const r = await run(['doctor', '--json'], { ...ports, env: { MYCELIUM_DISCORD_TOKEN: 't' } })
   assert.equal(checkOf(r, 'mycelium o/r discord').ok, true)
   assert.match(checkOf(r, 'mycelium o/s asc').detail, /missing MYCELIUM_ASC_KEY_ID/)
+})
+
+/** The host-limit checks by name, for a `cambium` section on a machine. @param {any} cambium @param {any} [machine] */
+async function limits(cambium, machine = {}) {
+  const { ports } = healthy(cambium)
+  const file = join(ports.home, '.oakgreen/forest.json')
+  const before = readFileSync(file, 'utf8')
+  const io = { ...ports, readMachine: async () => ({ ...MACHINE, ...machine }) }
+  const r = await run(['doctor', '--json'], io)
+  assert.equal(readFileSync(file, 'utf8'), before, 'doctor writes nothing')
+  const by = Object.fromEntries(JSON.parse(r.out).checks.map((/** @type {any} */ c) => [c.name, c]))
+  return { code: r.code, by, file, text: (await run(['doctor'], io)).out }
+}
+
+test('unset host limits are suggested with the lines to paste, and doctor still passes', async () => {
+  const { code, by, file, text } = await limits({ phases: { task: { maxTurns: 300 } } })
+  assert.equal(code, 0)
+  const c = by['cambium devices']
+  assert.deepEqual([c.ok, c.required], [false, false])
+  assert.match(c.detail, /perHost not set, 2 suits this machine; perJob not set, 1 suits/)
+  assert.match(c.detail, /32 GB of memory .* allowed 8 GB; .* simulator about 6 GB \(an estimate; none is booted/)
+  assert.equal(
+    c.fix,
+    `in the "cambium" section of ${file}, in place of any line of the same name:\n"devices": {"perHost":2,"perJob":1,"minFreeDiskGb":5}`,
+  )
+  // What the key already holds is kept.
+  assert.match(by['cambium task cap'].fix, /\n"phases": \{"task":\{"maxTurns":300,"cap":2\}\}$/)
+  assert.equal(by['cambium starts and gc'].ok, true)
+  assert.match(text, /^✗ cambium devices: .* \(optional\)\n {4}32 GB .*\n {4}fix: in the .*\n {6}"devices": \{/m)
+})
+
+test('--json carries the readings and the suggested numbers', async () => {
+  const { by } = await limits({})
+  const { machine, deviceCost, limits: own } = by['cambium devices'].data
+  assert.deepEqual(machine, MACHINE)
+  assert.deepEqual(deviceCost, { gb: 6, measured: null, estimated: true })
+  assert.deepEqual(
+    own.map((/** @type {any} */ l) => [l.name, l.set, l.suggested, l.state]),
+    [
+      ['devices.perHost', null, 2, 'unset'],
+      ['devices.perJob', null, 1, 'unset'],
+      ['devices.minFreeDiskGb', null, 5, 'unset'],
+    ],
+  )
+})
+
+test('a host limit set too high fails as optional and says why', async () => {
+  const { code, by } = await limits({ devices: { ...LIMITS.devices, perHost: 6 }, phases: { task: { cap: 9 } } })
+  assert.equal(code, 0)
+  assert.match(by['cambium devices'].detail, /^perHost 6 is too high: 6 with a job each need about 54 GB/)
+  assert.match(by['cambium devices'].fix, /"perHost":2,"perJob":1/)
+  assert.match(by['cambium task cap'].detail, /^task.cap 9 is too high: 9 jobs and 2 devices need about 39 GB/)
+})
+
+test('without Xcode or an Android SDK there is no simulator suggestion; a full disk is to be freed', async () => {
+  const { by } = await limits({}, { simulatorTools: false, freeDiskGb: 8 })
+  assert.deepEqual([by['cambium devices'].ok, by['cambium devices'].fix], [true, null])
+  assert.match(by['cambium devices'].detail, /^no Xcode or Android SDK/)
+  assert.equal(by['cambium task cap'].ok, false)
+  assert.match(by['cambium starts and gc'].detail, /only 8 GB is free, so no worker starts/)
+  assert.match(by['cambium starts and gc'].fix, /^free up disk space, to at least 20 GB/)
+})
+
+test('an invalid cambium section skips the host limits', async () => {
+  const { by } = await limits({ devices: { perhost: 2 } })
+  assert.deepEqual([by['cambium limits'].required, by['cambium limits'].ok], [false, false])
+  assert.match(by['cambium limits'].detail, /^skipped: .*devices\.perhost/)
+})
+
+test('a repo set up before the stall label existed is told to run setup', async () => {
+  const gh = fakeGithub({ 'o/r': ALL_LABELS.filter((l) => l !== 'stall') })
+  const r = await run(['doctor', '--json', '--repo', 'o/r'], {
+    home: tempDir(),
+    cwd: tempDir(),
+    env: {},
+    exec: fakeExec({}).exec,
+    github: gh.client,
+  })
+  const labels = JSON.parse(r.out).checks.find((/** @type {any} */ c) => c.name === 'queue labels o/r')
+  assert.equal(labels.ok, false)
+  assert.equal(labels.detail, 'missing stall')
+  assert.equal(labels.fix, 'oakgreen setup --repo o/r')
 })

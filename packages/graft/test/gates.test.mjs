@@ -5,10 +5,11 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  checkValidatedBase,
+  judge,
   judgeReceipt,
   readReceipt,
   receiptPath,
+  refusalMessage,
   writeReceipt,
 } from '../src/gates/validated-base.mjs'
 import { VERSION, compareVersions, versionRefusal } from '../src/gates/version.mjs'
@@ -35,31 +36,29 @@ test('versionRefusal: silent without a floor or at/above it; names both versions
   assert.match(refusal, /requires graft >= 9\.0\.0, and this is 0\.1\.0/)
 })
 
-test('validated base: no receipt or no base sha is "unknown", never "stale"', () => {
-  assert.equal(checkValidatedBase({ receipt: null, publishBaseSha: A, ref: 'origin/main' }), null)
-  assert.equal(checkValidatedBase({ receipt: { baseSha: A }, publishBaseSha: null, ref: 'origin/main' }), null)
+test('judge: one verdict for each way a receipt relates to the commit a publish builds on', () => {
+  const receipt = { ref: 'origin/main', baseSha: B, headSha: A, worktree: '/w/one' }
+  const target = { sha: B, worktree: '/w/one', contained: false }
+  assert.equal(judge(null, target), 'none')
+  assert.equal(judge({ ref: 'origin/main' }, target), 'none')
+  assert.equal(judge(receipt, { ...target, worktree: '/w/two', contained: true }), 'foreign')
+  assert.equal(judge(receipt, target), 'behind-base')
+  assert.equal(judge(receipt, { ...target, sha: C }), 'stale')
+  assert.equal(judge(receipt, { ...target, contained: true }), 'valid')
+  assert.equal(judge({ baseSha: B }, target), 'valid', 'a receipt that names no HEAD is taken at its word')
 })
 
-test('validated base: the same base passes; a stacked publish passes on the receipt HEAD', () => {
-  assert.equal(checkValidatedBase({ receipt: { baseSha: A }, publishBaseSha: A, ref: 'origin/main' }), null)
-  assert.equal(
-    checkValidatedBase({ receipt: { baseSha: A, headSha: B }, publishBaseSha: B, ref: 'origin/parent' }),
-    null,
-  )
-})
-
-test('validated base: a moved base is refused, with the advance-and-revalidate fix and the override', () => {
-  const text = String(
-    checkValidatedBase({
-      receipt: { ref: 'origin/main', baseSha: A, headSha: B, validatedAt: '2026-09-23T00:00:00Z' },
-      publishBaseSha: C,
-      ref: 'origin/main',
-    }),
-  )
-  assert.match(text, /validation ran against a different origin\/main/)
-  assert.match(text, /on HEAD bbbbbbbbbbbb/)
-  assert.match(text, /graft advance main/)
-  assert.match(text, /--stale-base-ok/)
+test('validated base: a refusal names both commits, the fix and the override', () => {
+  const receipt = { ref: 'origin/main', baseSha: A, headSha: B, validatedAt: '2026-09-23T00:00:00Z' }
+  const stale = refusalMessage({ verdict: 'stale', receipt, sha: C, branch: 'main' })
+  assert.match(stale, /validation ran against a different origin\/main/)
+  assert.match(stale, /on HEAD bbbbbbbbbbbb/)
+  assert.match(stale, /cccccccccccc/)
+  assert.match(stale, /graft advance main\n\s+graft validate/)
+  assert.match(stale, /--stale-base-ok/)
+  const behind = refusalMessage({ verdict: 'behind-base', receipt, sha: A, branch: 'main' })
+  assert.match(behind, /a worktree that does not contain origin\/main/)
+  assert.match(behind, /graft advance main\n\s+graft validate/)
 })
 
 test('receipt: written under the git dir, read back; garbage or a missing baseSha reads as none', (t) => {

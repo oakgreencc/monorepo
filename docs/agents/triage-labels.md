@@ -55,6 +55,7 @@ It records the reply as theirs, and cambium triages the issue again on the next 
 | `wait:blocked`  | In q:intake: waits on its open blocked-by issues  |
 | `red-base`      | Repair issue for a red base branch                |
 | `rescue`        | Root-cause ticket filed by the rescue graph       |
+| `stall`         | Caught in a blocked-by loop (cambium stall check) |
 | `watch`         | A watched workflow is failing (cambium watch)     |
 
 ## Skills with their own triage roles

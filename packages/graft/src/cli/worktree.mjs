@@ -44,7 +44,7 @@ export async function run(argv, { client: given, say = console.log } = {}) {
   }
   const [sub, branch, ...extra] = positionals(argv, COMMON_VALUE_FLAGS)
   if (sub !== 'done' || extra.length) throw new PublishError(USAGE)
-  const ctx = contextFrom(argv, { client: given ?? null })
+  const ctx = contextFrom(argv, { client: given ?? null, onForgejo: 'graft worktree done' })
   const { git } = ctx
   const root = /** @type {string} */ (ctx.root)
   if (!isLinkedWorktree(git))

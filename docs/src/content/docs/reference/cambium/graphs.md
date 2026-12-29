@@ -22,6 +22,7 @@ Steps act once; waits hold until polled ready. Each node declares the queue labe
 | Release    | [Release graphs](#release-prepare) per repo.                                                          |
 | Stalls     | Warns once about each [stalled](#stalled-merges) PR that is not an agent's.                           |
 | Upkeep     | Reaper, [stall](#stall) fallback, then the [rescue](#rescue) sweep.                                   |
+| Devices    | Lists booted simulators and emulators, and shuts down those of jobs that are over ([configuration](/reference/cambium/configuration/#devices)). Also runs while paused. |
 | Heartbeat  | Writes the [state file](/reference/cambium/heartbeat/).                                               |
 
 ## task
@@ -334,6 +335,8 @@ Every `stall.everyMinutes`, per repo, in order. No agent decides.
 | Cycle                | Open issues whose open "blocked by" links form a cycle.                                                         | `stall` label on each member, and a `warn`. Removed once the cycle is gone.                     |
 | Chain into `q:human` | `wait:blocked`, parked `stall.graceMinutes`, its open blockers leading to a `q:human` issue.                     | `stall` label on the parked issues and the end issue. Removed once nothing waits on it.        |
 | Starved              | No `q:task`, nothing `running`, `q:intake` only `wait:*` issues, no merge for `stall.starvedHours`.             | One `warn` when it starts, one `info` when it ends. The heartbeat's `repos[].stall` shows it.  |
+
+In a repo without the `stall` label, the check logs one warning naming `oakgreen setup --repo <owner/name>` and labels the issues once the label exists.
 
 Then the `q:human` issues involved (a cycle's members, a chain's end, what starved issues wait on) go back to `q:intake` without their `why:*`, if their triage inputs changed. Never `why:approve`, an issue holding `running`, or the rest of `q:human`.
 

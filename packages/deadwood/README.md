@@ -62,7 +62,7 @@ The baseline lists markdown paths and each file's density (rounded up to 4 place
 
 ## Wiring it into Nx
 
-deadwood is repo-wide, so it runs as a target on a root project that depends on every project. Any change anywhere marks it affected, and Nx caches it on the whole tree. In the root `package.json`:
+deadwood is repo-wide, so it runs as a target on a root project that depends on every project. Any change anywhere marks it affected. Leave it uncached: it reads git's list of tracked files, and `git add` changes that list without changing the file contents Nx hashes, so a cached pass can hide a new offender. In the root `package.json`:
 
 ```json
 {
@@ -71,7 +71,7 @@ deadwood is repo-wide, so it runs as a target on a root project that depends on 
     "name": "workspace",
     "implicitDependencies": ["*"],
     "targets": {
-      "deadwood": { "command": "deadwood", "cache": true }
+      "deadwood": { "command": "deadwood", "cache": false }
     }
   },
   "scripts": {

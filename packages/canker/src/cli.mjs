@@ -1,6 +1,6 @@
 // @ts-check
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { analyze } from './complexity.mjs'
 import { ConfigError, loadConfig } from './config.mjs'
@@ -74,9 +74,10 @@ function run(argv, cwd, stdout, stderr) {
 
   const coverage = mergeCoverage(
     config.coverage
+      .flatMap((p) => (/[*?{]/.test(p) ? listFiles(root, matcher([p], [])) : [p]))
       .map((p) => resolve(root, p))
       .filter((p) => existsSync(p))
-      .map((p) => parseCoverage(readFileSync(p, 'utf8'), root)),
+      .map((p) => parseCoverage(readFileSync(p, 'utf8'), packageOf(p, root), root)),
   )
   if (coverage.size === 0) {
     throw new InputError(`no coverage at ${config.coverage.join(', ')} — run the tests with coverage first`)
@@ -138,6 +139,18 @@ function run(argv, cwd, stdout, stderr) {
     )
   }
   return ok ? 0 : 1
+}
+
+/**
+ * The nearest directory above a report that has a package.json, or root: test runners write paths relative to it.
+ * @param {string} report
+ * @param {string} root
+ */
+function packageOf(report, root) {
+  for (let dir = dirname(report); dir.startsWith(`${root}${sep}`); dir = dirname(dir)) {
+    if (existsSync(resolve(dir, 'package.json'))) return dir
+  }
+  return root
 }
 
 /** @param {string} path */

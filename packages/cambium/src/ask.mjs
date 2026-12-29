@@ -16,6 +16,7 @@
  * architecture, interfaces, dependencies, data). Required on an interactive decide; an unknown value reads as absent.
  */
 import { z } from 'zod'
+import { missingLabelOf } from './labels.mjs'
 
 export const ASK_KINDS = /** @type {const} */ (['decide', 'verify', 'chore', 'approve'])
 /** Marks an ask whose answer a live session with the code would help (`interactive`). */
@@ -69,9 +70,6 @@ export function askError(raw) {
 /** The labels an ask adds beside `q:human`. @param {AskT | null | undefined} ask @returns {string[]} */
 export const askLabels = (ask) => (ask ? [`ask:${ask.kind}`, ...(ask.interactive ? [ASK_SESSION] : [])] : [])
 
-/** graft's refusal to add a label the repo does not have (graft/src/github/issues.mjs `labelIssue`). */
-const MISSING_LABEL = /label '[^']+' does not exist/
-
 /**
  * Hand an issue to a human with its ask's labels, or without them when the repo refuses them: a repo set up before
  * the `ask:*` labels existed lacks them, and the ask is in the state comment anyway. Without this the hand-off
@@ -85,7 +83,7 @@ export async function withAskLabels(ctx, where, ask, handOff) {
     await handOff(askLabels(ask))
   } catch (err) {
     const msg = /** @type {Error} */ (err)?.message ?? String(err)
-    if (!ask || !MISSING_LABEL.test(msg)) throw err
+    if (!ask || !missingLabelOf(err)) throw err
     ctx.log('warn', `${msg}; → q:human without ask labels (\`oakgreen setup\` adds them)`, where)
     await handOff([])
   }

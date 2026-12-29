@@ -257,6 +257,31 @@ export function stateFindings({ root, gitDir, gitCommonDir, now = Date.now() }) 
   return out
 }
 
+/**
+ * A Forgejo checkout: does the sign-in work, and which protections graft cannot see there. The checks after this
+ * one are about GitHub's rules and the wiring `graft setup` writes for it.
+ *
+ * @param {import('../forgejo/hosts.mjs').ForgejoRemote} forgejo
+ * @param {{ client: () => Promise<any> }} ctx
+ * @returns {Promise<Finding[]>}
+ */
+export async function forgejoFindings({ host, owner, repo }, ctx) {
+  /** @type {Finding[]} */
+  const out = []
+  try {
+    const client = await ctx.client()
+    const { login } = await client.api('/user')
+    out.push(ok(`signed in to ${host} as ${login}`, `graft has all of ${login}'s access: the token has no scopes`))
+    const { permissions } = await client.api(`/repos/${owner}/${repo}`)
+    out.push(ok(permissions?.push ? `${login} can push to ${owner}/${repo}` : `${login} publishes through a fork`))
+  } catch (err) {
+    out.push(fail(`Forgejo sign-in on ${host}`, /** @type {Error} */ (err).message))
+  }
+  for (const what of ['commit signing', 'code owner approval', 'branch rules'])
+    out.push(warn(`${what}: not checked`, `not supported on Forgejo; look at the repository's settings on ${host}`))
+  return out
+}
+
 /** @param {Finding[]} findings */
 export function render(findings) {
   const mark = { ok: '✓', warn: '!', fail: '✗' }
@@ -329,6 +354,12 @@ export async function run(argv, deps = {}) {
     add(fail('repository', /** @type {Error} */ (err).message))
   }
 
+  const forgejo = ctx.forgejo()
+  if (forgejo) {
+    add(...(await forgejoFindings(forgejo, ctx)))
+    return finish(findings, argv)
+  }
+
   // --- the App ------------------------------------------------------------
   let base = ctx.config.baseBranch
   if (owner) {
@@ -370,9 +401,22 @@ export async function run(argv, deps = {}) {
       }
     }
   }
-  if (base) {
-    const bases = mergeableBases(ctx.config, base)
-    add(ok(`base ${base}; agents may merge into: ${bases.length ? bases.join(', ') : 'nothing (humans merge)'}`))
+  try {
+    const off = ctx.mergesOff({ repo: owner ? `${owner}/${repo}` : null, branch: ctx.policyBranch() ?? base })
+    if (off) add(ok(`${base ? `base ${base}; ` : ''}agents never merge here (agentMerges is false in ${off})`))
+    else if (base) {
+      const bases = mergeableBases(ctx.config, base)
+      add(ok(`base ${base}; agents may merge into: ${bases.length ? bases.join(', ') : 'nothing (humans merge)'}`))
+    }
+    if (!off && ctx.config.agentMerges === false)
+      add(
+        warn(
+          'agentMerges is false in this worktree only',
+          'it counts once it is on the base branch and fetched here; until then agents may merge',
+        ),
+      )
+  } catch (err) {
+    add(fail('agentMerges', /** @type {Error} */ (err).message))
   }
 
   // --- CODEOWNERS -----------------------------------------------------------

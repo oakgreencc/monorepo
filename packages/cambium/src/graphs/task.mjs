@@ -22,6 +22,7 @@ import { traceWorker } from '../tracing.mjs'
 import { recordCost } from '../cost.mjs'
 import { baseRed, isRepair } from '../base-health.mjs'
 import { HOST_FAILED, hostFailure, workerHostFailure } from '../host.mjs'
+import { leaseStart, starting } from '../lease.mjs'
 import { stopOverdue } from '../workers.mjs'
 
 /**
@@ -147,12 +148,12 @@ const startWorker = declare(
       z.object({ to: z.literal('human'), ...failure }),
     ]),
     /**
-     * Claim the issue and start its worker: marker, then `running`, then the process. A crash between the claim
-     * and the spawn leaves a stale lease that the sweep recovers.
+     * Claim the issue and start its worker: the lease (lease.mjs), the marker, `running`, then the process. A crash
+     * between the claim and the spawn leaves a lease with a dead owner, and the sweep recovers the issue.
      * @param {{}} _ @param {TaskCtx} ctx
      */
     run: async (_, ctx) => {
-      const { config, spawner, store } = ctx
+      const { config, spawner } = ctx
       const { slug, snap, foreground = false } = ctx.subject
       const issue = issueOf(ctx)
       const repo = projectOf(config, slug)
@@ -176,15 +177,21 @@ const startWorker = declare(
       const pr = known?.state === 'OPEN' ? known : null
       // Sticky: a retry keeps the branch (and so the worktree topic) its first attempt chose.
       const branch = pr?.branch ?? m0.branch ?? branchName(convention.branch, issue.number, issue.title)
-      await land(ctx, 'worker-running', {
-        ...m0,
-        phase: 'task',
-        host: config.host,
-        start: iso(ctx.tick.now),
-        branch,
-        pr: pr?.number ?? m0.pr ?? null,
-        input: { branch, attempt: m0.attempt },
-      })
+      const lease = leaseStart(ctx, slug, issue.number, 'task')
+      try {
+        await land(ctx, 'worker-running', {
+          ...m0,
+          phase: 'task',
+          host: config.host,
+          start: iso(ctx.tick.now),
+          branch,
+          pr: pr?.number ?? m0.pr ?? null,
+          input: { branch, attempt: m0.attempt },
+        })
+      } catch (err) {
+        lease.drop()
+        throw err
+      }
       const marker = markerOf(issue)
 
       /** @type {import('../workers.mjs').Started} */
@@ -211,9 +218,11 @@ const startWorker = declare(
               agentsMd,
               maxAttempts: caps.maxAttempts,
               merge: repo.merge,
+              devices: config.devices,
             }),
         })
       } catch (err) {
+        lease.failed()
         // The claim already put the marker at worker-running; the failure is this node's.
         const reason = `could not start the worker: ${/** @type {Error} */ (err)?.message ?? err}`
         return {
@@ -223,8 +232,7 @@ const startWorker = declare(
           at: 'start-worker',
         }
       }
-      ctx.tick.started++
-      store.addWorker({
+      lease.started({
         repo: slug,
         issue: issue.number,
         phase: 'task',
@@ -238,6 +246,7 @@ const startWorker = declare(
         stderr: s.stderr,
         traceparent: ctx.traceparent ?? null,
       })
+      ctx.tick.started++
       const where = { repo: slug, issue: issue.number }
       if (s.reused) ctx.log('warn', `continuing in the previous worktree ${s.worktree}: ${s.reused}`, where)
       ctx.log('info', `started task worker pid ${s.pid} (attempt ${marker.attempt}, ${branch})`, where)
@@ -271,6 +280,7 @@ const workerRunning = declare(
       const { slug, number, snap, issue, reaped } = ctx.subject
       const w = store.worker(slug, number)
       if (!w) {
+        if (starting(ctx, slug, number)) return { ready: false }
         const host = issue?.stateComment?.marker.host
         if (host && host !== config.host) return { ready: false }
         return { ready: true, output: { exit: 'failed', ...lostLeaseOf(ctx) } }

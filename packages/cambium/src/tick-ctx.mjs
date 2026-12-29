@@ -6,6 +6,7 @@
  */
 import { key, MIN } from './issue-state.mjs'
 import { RUNNING } from './labels.mjs'
+import { expireLeases, held } from './lease.mjs'
 
 /**
  * @typedef {import('./github.mjs').Issue} Issue
@@ -30,14 +31,18 @@ import { RUNNING } from './labels.mjs'
  *   telemetry?: import('./tracing.mjs').Telemetry,
  *   updater?: import('./update.mjs').Updater,
  *   host?: () => Promise<import('./host.mjs').HostReading>,
+ *   devices?: import('./devices.mjs').DeviceSys,
  *   gc?: (opts?: { lowDisk?: boolean }) => Promise<unknown>,
  *   briefs?: { dir: string, fs?: import('./briefs.mjs').BriefFs },
  *   daemonStartedAt?: number,
  *   pid?: number,
+ *   signal?: AbortSignal,
  * }} Deps
+ *   `signal`: aborted once this step is over its limit (tick.mjs `runStep`): no further item or graph node starts.
  *   `queues`: writes the queue view canopy reads (queue-view.mjs); `prev` is the last one written, whose boards a repo
  *   not read this tick keeps. `snapshots`: writes each repo's full snapshot (snapshot-file.mjs), for followers.
  *   `host`: this machine's readings, which gate worker starts and the self-update (host.mjs); absent: no gate.
+ *   `devices`: this machine's simulators and emulators; absent: none are looked at or shut down.
  *   `daemonFeed`: a follower's view of a live daemon's snapshots (graph-engine.mjs `runIssue`); the tick ignores it.
  * @typedef {{ name: string, ok: boolean, ms: number, error: string | null }} StepResult
  * @typedef {{
@@ -45,14 +50,16 @@ import { RUNNING } from './labels.mjs'
  *   readErrors: Map<string, string>, touched: Set<string>, steps: StepResult[],
  *   reads: Map<string, import('./read.mjs').ReadKind>,
  *   host: { reading: import('./host.mjs').HostReading, held: import('./host.mjs').Hold[] } | null, started: number,
+ *   devices: import('./device-slots.mjs').DevicesView | null,
  * }} Ctx
  *   `reads`: per repo read this tick, whether it probed and reused the last snapshot or read it in full.
  *   `host`: the host's readings and the limits they are over (null: not read). `started`: workers started this tick.
  * @typedef {(deps: Deps, ctx: Ctx) => Promise<void>} StepFn
  */
 
-/** @param {Deps} deps @returns {Ctx} */
+/** A tick's context; leases nobody holds any more go first. @param {Deps} deps @returns {Ctx} */
 export function newCtx(deps) {
+  expireLeases(deps)
   return {
     now: deps.clock.now(),
     mode: deps.store.mode(),
@@ -63,18 +70,19 @@ export function newCtx(deps) {
     steps: [],
     host: null,
     started: 0,
+    devices: null,
   }
 }
 
 /**
- * Run each item's work on its own: one failure is logged, the rest still run.
- *
+ * Run each item's work on its own: one failure is logged, the rest still run, until `deps.signal` is aborted.
  * @template T
  * @param {Deps} deps @param {T[]} items @param {(item: T) => Promise<void>} fn
  * @param {(item: T) => { repo?: string, issue?: number }} where
  */
 export async function each(deps, items, fn, where) {
   for (const item of items) {
+    if (deps.signal?.aborted) return
     try {
       await fn(item)
     } catch (err) {
@@ -98,6 +106,7 @@ export const RETRY_MAX_MS = 60 * MIN
  */
 export async function eachWorker(deps, ctx, workers, fn) {
   for (const w of workers) {
+    if (deps.signal?.aborted) return
     if (w.retryAt != null && w.retryAt > ctx.now) continue
     try {
       await fn(w)
@@ -114,13 +123,13 @@ export async function eachWorker(deps, ctx, workers, fn) {
 }
 
 /**
- * Open issues labelled `running` on this host (or no host) with no tracked worker, untouched this tick.
+ * Open issues labelled `running` on this host (or no host), no worker tracked or starting, untouched this tick.
  * @param {Deps} deps @param {Ctx} ctx @param {string} slug @param {Snapshot} snap
  */
 export function staleLeases(deps, ctx, slug, snap) {
   return [...snap.issues.values()].filter((issue) => {
     if (issue.state !== 'OPEN' || !issue.labels.includes(RUNNING)) return false
-    if (ctx.touched.has(key(slug, issue.number)) || deps.store.worker(slug, issue.number)) return false
+    if (ctx.touched.has(key(slug, issue.number)) || held(deps, slug, issue.number)) return false
     const host = issue.stateComment?.marker.host
     return !host || host === deps.config.host
   })

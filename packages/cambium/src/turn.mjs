@@ -8,12 +8,14 @@
  * - writes the target node's `enter` when an edge lands on it (a wait's labels and marker);
  * - stops at END (`end`), or at a wait that is not ready (`waiting`);
  * - stops on reaching the entry node again (`gated`): only a scheduler admits entries, under its caps;
- * - stops on entering a wait (`waiting`, polled next tick), unless the wait is `pollOnEntry`.
+ * - stops on entering a wait (`waiting`, polled next tick), unless the wait is `pollOnEntry`;
+ * - stops before the next node once its step is over its limit (`aborted`, the ctx's `signal`).
  *
  * A node error is rethrown as the node's own error (the step logs it). A worker whose running node the turn left
  * is torn down only after the turn's writes succeeded.
  */
 import { projectOf } from './config.mjs'
+import { endRun } from './device-slots.mjs'
 import { advance, END } from './graph/index.mjs'
 import { markerTrace, turnTracer } from './tracing.mjs'
 
@@ -22,7 +24,7 @@ import { markerTrace, turnTracer } from './tracing.mjs'
  * @typedef {import('./graph/define.mjs').Graph} Graph
  * @typedef {import('./graph/advance.mjs').Transition} Transition
  * @typedef {{ node: string, input: unknown }} Position
- * @typedef {'waiting' | 'gated' | 'end'} TurnReason
+ * @typedef {'waiting' | 'gated' | 'end' | 'aborted'} TurnReason
  * @typedef {{ transitions: Transition[], reason: TurnReason, node: string, input: unknown }} Turn
  *   `node`/`input` is where the turn stopped.
  * @typedef {{ node: string, phase: string, readOnly: boolean }} WorkerSpec
@@ -70,7 +72,7 @@ export async function driveTurn(g, c, at, { worker, trace } = {}) {
   /** @type {TurnReason} */
   let reason
   for (;;) {
-    const r = await advance(g, pos, c, { maxTransitions: 1, instrument: traced.instrument })
+    const r = await advance(g, pos, c, { maxTransitions: 1, instrument: traced.instrument, signal: c.signal })
     if (r.error) throw r.error.cause instanceof Error ? r.error.cause : r.error
     transitions.push(...r.transitions)
     traced.sync()
@@ -78,7 +80,7 @@ export async function driveTurn(g, c, at, { worker, trace } = {}) {
     if (t && t.to !== END) await nodeIn(g, t.to).enter?.(t.next, c)
     pos = { node: r.node, input: r.input }
     if (r.reason !== 'limit') {
-      reason = r.reason === 'waiting' ? 'waiting' : 'end'
+      reason = r.reason === 'waiting' || r.reason === 'aborted' ? r.reason : 'end'
       break
     }
     if (r.node === g.entry.node) {
@@ -91,7 +93,9 @@ export async function driveTurn(g, c, at, { worker, trace } = {}) {
       break
     }
   }
-  if (worker && transitions.some((t) => t.from === worker.node)) releaseWorker(c, c.subject, worker)
+  // Aborted: the node that writes the worker's outcome has not run, so its row stays for the next tick.
+  if (worker && reason !== 'aborted' && transitions.some((t) => t.from === worker.node))
+    releaseWorker(c, c.subject, worker)
   return { transitions, reason, ...pos }
 }
 
@@ -106,19 +110,31 @@ export function releaseWorker(deps, s, { phase, readOnly }) {
 }
 
 /**
- * Drop a finished worker's row, stop what it left running and clean up its checkout (kept, with a warning, when it
- * holds local-only work). Not awaited: the repo's cleanup commands may take minutes, and a tick may not
- * (workers.mjs `Spawner.end`, `ending`).
+ * Drop a finished worker's row (its lease is `ending` meanwhile), shut down its devices, stop what it left running and
+ * clean up its checkout, kept with a warning when it holds local-only work. Not awaited: it may take minutes.
  * @param {Deps} deps @param {import('./store.mjs').Worker} w @param {boolean} readOnly
  */
 export function endWorker(deps, w, readOnly) {
-  deps.store.removeWorker(w.repo, w.issue)
+  const token = deps.store.removeWorker(w.repo, w.issue, deps.clock.now())
+  const ended = () => token && deps.store.dropLease(w.repo, w.issue, token)
+  const at = { repo: w.repo, issue: w.issue }
+  const devices = (last = false) =>
+    endRun(deps, w.stdout, { last }).catch((err) => deps.log('warn', `devices: ${err?.message ?? err}`, at))
+  const first = devices()
   const repo = projectOf(deps.config, w.repo)
-  if (!repo) return
-  const kept = (/** @type {string | null} */ why) =>
-    deps.log('warn', `kept worktree ${w.worktree}: ${why}`, { repo: w.repo, issue: w.issue })
+  if (!repo) {
+    ended()
+    return
+  }
+  const kept = (/** @type {string | null} */ why) => deps.log('warn', `kept worktree ${w.worktree}: ${why}`, at)
   deps.spawner
     .end({ repo, worktree: w.worktree, branch: w.branch, issue: w.issue, readOnly, run: w.stdout })
     .then((t) => !t.removed && kept(t.reason))
     .catch((err) => kept(err?.message ?? String(err)))
+    .then(ended)
+    // `cambium run` may have closed the store by now; the row then goes by its age.
+    .catch(() => {})
+    // Again once its processes are gone: one of them may have been booting a device.
+    .then(() => first)
+    .then(() => devices(true))
 }

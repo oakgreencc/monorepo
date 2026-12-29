@@ -11,7 +11,8 @@
  *                                   without a human's grant and a code-owner review.
  *
  *   forest.json → `graft`,          the MACHINE's identity: which GitHub App acts
- *   and `projects[slug].app`        for which repo, then owner (forest.mjs). App keys live in
+ *   and `projects[slug].app`        for which repo, then owner (forest.mjs), and whether agents
+ *   and `projects[slug].graft`      may merge there (`agentMerges`). App keys live in
  *   (`~/.oakgreen/forest.json`)
  *                                   `$GRAFT_HOME/apps/<slug>/` (`~/.oakgreen/graft`
  *                                   by default), 0600. Never tracked. The only key
@@ -24,7 +25,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadForest, oakgreenDir } from './forest.mjs'
+import { forestPath, loadForest, oakgreenDir, projectsOf, readForest } from './forest.mjs'
 
 /** The project file, at the repository root. */
 export const PROJECT_FILE = '.graft.json'
@@ -46,6 +47,15 @@ export const DEFAULTS = Object.freeze({
    * `[baseBranch]`; `[]` means agents never merge — a human clicks every one.
    */
   mergeableBases: /** @type {string[] | null} */ (null),
+
+  /**
+   * `false`: agents open PRs and never merge them. No grant lifts that, and in
+   * exchange publishing a path only CODEOWNERS protects, or onto any base,
+   * needs none. Counts only as committed on the base branch
+   * (`Context.mergesOff`); forest.json's `projects[slug].graft.agentMerges` is
+   * the machine's own copy, and `false` in either wins.
+   */
+  agentMerges: /** @type {boolean} */ (true),
 
   /**
    * The required status check on the base, by name — what "green" means for
@@ -220,7 +230,9 @@ export function parseProjectConfig(text, source = PROJECT_FILE) {
   } catch (err) {
     throw new Error(`${source}: ${/** @type {Error} */ (err).message}`)
   }
-  return /** @type {ProjectConfig} */ (merge(DEFAULTS, raw))
+  const config = /** @type {ProjectConfig} */ (merge(DEFAULTS, raw))
+  if (typeof config.agentMerges !== 'boolean') throw new Error(`${source}: agentMerges must be true or false`)
+  return config
 }
 
 /** The bases `graft pr merge` accepts. */
@@ -258,6 +270,22 @@ export function loadUserConfig(env = process.env) {
   for (const p of loaded.projects) if (p.app) apps[p.slug.toLowerCase()] = p.app
   const section = /** @type {UserConfig} */ (loaded.section)
   return Object.keys(apps).length ? { ...section, apps } : section
+}
+
+/**
+ * Where this machine says agents never merge in `slug`: forest.json's `projects[slug].graft.agentMerges: false`, or
+ * `null` when it does not. Throws when forest.json cannot be read or is not valid: that is no answer.
+ *
+ * @param {string} slug `owner/name`, any case
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | null}
+ */
+export function machineMergesOff(slug, env = process.env) {
+  const { path, forest } = readForest(forestPath(undefined, { env }))
+  const hit = Object.entries(projectsOf(forest)).find(
+    ([s, p]) => s.toLowerCase() === slug.toLowerCase() && p.graft?.agentMerges === false,
+  )
+  return hit ? `${path} (projects["${hit[0]}"].graft)` : null
 }
 
 /**

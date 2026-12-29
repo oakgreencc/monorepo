@@ -19,6 +19,16 @@ import { parseMarker } from '@oakgreencc/cambium/marker'
 const ASK_KINDS = ['decide', 'verify', 'chore', 'approve']
 const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? v.trim() : '')
 
+const toPerson = (/** @type {any} */ m) => m?.node === 'to-human' && m.status !== 'done'
+
+/** When cambium handed the issue to the person (its `stateSince`), else null. A comment on the issue does not move it. */
+export function askedAt(/** @type {string | null | undefined} */ body) {
+  const m = /** @type {any} */ (parseMarker(body))
+  if (!toPerson(m)) return null
+  const times = [m.enteredAt, m.history?.at(-1)?.at].filter((t) => Number.isFinite(Date.parse(t)))
+  return times.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null
+}
+
 /**
  * What the state comment asks the person, or null when it asks nothing: its marker must stand at `to-human` and not
  * be done. cambium's typed ask (cambium ask.mjs) when the marker carries one; else the hand-off's reason, which says
@@ -27,7 +37,7 @@ const str = (/** @type {unknown} */ v) => (typeof v === 'string' ? v.trim() : ''
  */
 export function askOf(body) {
   const m = /** @type {any} */ (parseMarker(body))
-  if (!m || m.node !== 'to-human' || m.status === 'done') return null
+  if (!toPerson(m)) return null
   const a = m.ask
   if (a && str(a.question))
     return {

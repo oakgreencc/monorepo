@@ -22,6 +22,10 @@
  * `--auto` merges it now, pinned to the approved head, when GitHub calls it
  * clean, and says so when it does not.
  *
+ * Where agents never merge (`agentMerges: false`, in the repository's policy or
+ * this machine's forest.json), `merge` is refused before any of that, and no
+ * grant lifts it.
+ *
  * `update` brings a PR up to date with its base (`update-branch`). It lands
  * nothing on the base, so it carries no policy — and it is the first step of
  * the red-base rescue, so it must stay reachable while the line is stopped.
@@ -35,13 +39,13 @@
  */
 
 import { codeOwnerApproval, stalePolicy, strict } from '../code-owner-approval.mjs'
-import { mergeableBases } from '../config.mjs'
+import { machineMergesOff, mergeableBases } from '../config.mjs'
 import { flag, has, positionals } from '../context.mjs'
 import { allows, grantAdvice } from '../maintainer.mjs'
 import { APPROVAL_LABEL, approvalState, canApprove, covers, renderApproval } from '../human-approval.mjs'
 import { commentOnIssue } from '../github/issues.mjs'
 import { baseHealth, mergeVerdict, rescueFacts } from '../pr-policy.mjs'
-import { keyDiffers, policyFrom, snapshot } from '../protected.mjs'
+import { keyDiffers, mergesOffIn, policyFrom, snapshot } from '../protected.mjs'
 import { PublishError } from '../errors.mjs'
 import { COMMON_VALUE_FLAGS, contextFrom } from './common.mjs'
 import { SUBVERBS } from './verbs.mjs'
@@ -72,6 +76,31 @@ async function fileAt(client, owner, repo, path, ref) {
  */
 export async function policyOnBase({ client, owner, repo, base }) {
   return policyFrom(await snapshot((p) => fileAt(client, owner, repo, p, base)))
+}
+
+/**
+ * Where it says agents never merge this PR, or `null`: this machine's forest.json, or the policy on GitHub of the PR's
+ * base, the repository's default branch, or a branch either names as `baseBranch`. A PR into a branch with no policy
+ * of its own (a promotion branch) is still the repository's. The worktree only adds a branch to look at.
+ *
+ * @param {{ ctx: import('../context.mjs').Context, client: import('../github/app.mjs').Client, owner: string, repo: string, pr: any, policy: import('../protected.mjs').Policy }} input
+ *   `policy`: the PR base's, already read
+ */
+async function mergesOffOnGitHub({ ctx, client, owner, repo, pr, policy }) {
+  // GitHub follows a renamed repository; forest.json may hold either name.
+  for (const slug of new Set([`${owner}/${repo}`, pr.base.repo?.full_name ?? `${owner}/${repo}`])) {
+    const machine = machineMergesOff(slug, ctx.env)
+    if (machine) return machine
+  }
+  const branches = new Set([pr.base.ref, await ctx.baseBranch(), await ctx.defaultBranch()])
+  // A Set's iteration also visits what is added on the way.
+  for (const base of branches) {
+    const p = base === pr.base.ref ? policy : await policyOnBase({ client, owner, repo, base })
+    const off = mergesOffIn(p, base)
+    if (off) return off
+    if (p.config.baseBranch) branches.add(p.config.baseBranch)
+  }
+  return null
 }
 
 /**
@@ -157,7 +186,7 @@ export async function run(argv, { client: given } = {}) {
   const [sub, numberArg] = positionals(argv, [...COMMON_VALUE_FLAGS, '--method', '--as', '--head'])
   const number = Number(numberArg)
   if (!SUBS.includes(sub) || !Number.isInteger(number) || number <= 0) throw new PublishError(USAGE)
-  const ctx = contextFrom(argv, { needRoot: false, client: given })
+  const ctx = contextFrom(argv, { needRoot: false, client: given, onForgejo: `graft pr ${sub}` })
   const { owner, repo, full } = ctx.repo()
   const client = await ctx.client()
   const pr = await client.api(`/repos/${owner}/${repo}/pulls/${number}`)
@@ -190,6 +219,12 @@ export async function run(argv, { client: given } = {}) {
 
   const base = pr.base.ref
   const policy = await policyOnBase({ client, owner, repo, base })
+  const mergesOff = await mergesOffOnGitHub({ ctx, client, owner, repo, pr, policy })
+  if (mergesOff)
+    throw new PublishError(
+      `refusing to merge ${full}#${number}: agents never merge in this repository (agentMerges is false in ${mergesOff}).\n\n` +
+        'A person reviews and merges it on GitHub. Hand the PR over; nothing an agent can run changes this.',
+    )
   const baseConfig = policy.config
   const check = baseConfig.requiredCheck
   const get = (path) => client.api(path)

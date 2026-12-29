@@ -7,7 +7,8 @@
  * turns raw merges away inside Claude Code, but any other runner calls
  * `graft api PUT …/pulls/<n>/merge` straight through — so the verbs refuse it
  * themselves, before any client is built. There is no escape flag: the
- * override is a maintainer grant with the `merge` scope, on `graft pr merge`.
+ * override is a maintainer grant with the `merge` scope, on `graft pr merge`
+ * (and none at all where `agentMerges` is false).
  *
  * What passes: `GET …/merge` ("is it merged?"), `PUT …/update-branch` (lands
  * nothing on the base), and GraphQL queries that merely mention a merge field.

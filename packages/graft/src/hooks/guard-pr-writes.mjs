@@ -34,6 +34,8 @@
  * mentions one, which is a denial with a readable reason.
  */
 
+import { resolveContext } from '../context.mjs'
+import { isSlug } from '../forest.mjs'
 import { MERGE_MUTATIONS } from '../raw-merge.mjs'
 
 /** A merge expressed as a REST path. The number is loose so `$N` is caught too. */
@@ -80,18 +82,40 @@ const GRAPHQL_HOW = {
 }
 
 /**
+ * Where it says agents never merge in the target's repository (the checkout's, when the call names none), for the
+ * denial's wording. The merge is refused either way, so what cannot be read is `null`.
+ *
+ * @param {{ repo?: string | null }} target
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv }} where
+ */
+export function mergesOffFor(target, { cwd, env }) {
+  try {
+    return resolveContext({ cwd, env }).mergesOff({ repo: isSlug(target.repo) ? target.repo : null })
+  } catch {
+    return null
+  }
+}
+
+/**
  * The denial text for a set of targets.
  *
  * @param {{ kind: string, repo?: string | null, number?: string | null, field?: string }[]} targets
  * @param {string} [subject]  what is refused — the hook's "command", the CLI's "call"
+ * @param {string | null} [mergesOff]  where it says agents never merge here
  */
-export function reasonFor(targets, subject = 'command') {
+export function reasonFor(targets, subject = 'command', mergesOff = null) {
   const t = targets[0]
   const n = t.number && /^\d+$/.test(t.number) ? t.number : '<n>'
   const how =
     t.kind === 'graphql'
       ? (GRAPHQL_HOW[t.field ?? ''] ?? GRAPHQL_HOW.enablePullRequestAutoMerge)
       : `merges ${t.repo}#${t.number} through the REST API`
+  if (mergesOff)
+    return (
+      `Blocked: this ${subject} ${how}, and agents never merge in this repository\n` +
+      `(agentMerges is false in ${mergesOff}).\n\n` +
+      'A person reviews and merges the PR on GitHub. Hand it over.'
+    )
   return (
     `Blocked: this ${subject} ${how}, which skips the project's merge policy.\n\n` +
     'Merge through graft, which checks the base, the protected paths in the diff, and\n' +
@@ -111,12 +135,13 @@ export const event = 'PreToolUse'
  * Once a merge write HAS matched, every path ends in a denial.
  *
  * @param {any} input
+ * @param {{ env?: NodeJS.ProcessEnv }} [opts]
  */
-export function decide(input) {
+export function decide(input, { env } = {}) {
   const targets = findTargets(input?.tool_input?.command ?? '')
   if (!targets.length) return null
   try {
-    return reasonFor(targets)
+    return reasonFor(targets, 'command', mergesOffFor(targets[0], { cwd: input.cwd, env }))
   } catch (err) {
     return `Blocked: guard failed while checking this PR write: ${/** @type {Error} */ (err).message}`
   }

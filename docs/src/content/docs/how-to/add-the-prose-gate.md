@@ -55,9 +55,11 @@ deadwood checks the whole repository, so run it from a root project that depends
 "nx": {
   "name": "workspace",
   "implicitDependencies": ["*"],
-  "targets": { "deadwood": { "command": "deadwood", "cache": true } }
+  "targets": { "deadwood": { "command": "deadwood", "cache": false } }
 }
 ```
+
+Keep it uncached. `git add` changes the file list deadwood reads, but not the contents Nx hashes, so a cached pass can hide a new offender.
 
 Then add `deadwood` to the verify command, e.g. `nx run-many -t lint test deadwood`.
 

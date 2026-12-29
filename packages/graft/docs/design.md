@@ -19,6 +19,20 @@ That is why CODEOWNERS is the manifest: the tripwire and the boundary read the s
 | Maintainer grants (`maintainer/<session>.json`) + log | `<git-common-dir>/graft/`               | untracked, shared by worktrees of a clone |
 | Validation receipt                                    | `<git-dir>/graft/validated-base.json`   | per worktree, untracked                   |
 
+## The validated-base check
+
+`graft validate` records `origin/<base>`, HEAD and any `MERGE_HEAD` at a green run. `graft publish` and `graft merge` judge that receipt against the commit they build on: the branch's head when the branch exists, else the base's head; for a merge, the commit merged in. `judge` in `src/gates/validated-base.mjs` answers one of:
+
+| Verdict       | Meaning                                                           | Publish                 |
+| ------------- | ----------------------------------------------------------------- | ----------------------- |
+| `none`        | no receipt                                                        | goes on                 |
+| `foreign`     | recorded in another worktree                                      | goes on, receipt pruned |
+| `valid`       | the validated worktree held the commit                            | goes on                 |
+| `behind-base` | validate fetched the commit, but the worktree it ran on lacked it | refused                 |
+| `stale`       | the validation never saw the commit                               | refused                 |
+
+A publish that passes moves the receipt to the commit it made, since that commit is this worktree's own content. `--stale-base-ok` skips the check and says so.
+
 ## Port map from SeKtor
 
 | SeKtor                                     | graft                                              | Change                                                                                     |

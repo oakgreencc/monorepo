@@ -1,6 +1,6 @@
 {
   "name": "oakgreen",
-  "version": "0.0.148",
+  "version": "0.0.158",
   "description": "Umbrella CLI for the oakgreen stack: `oakgreen doctor` checks a machine and repository, `oakgreen setup` bootstraps what is missing, and `oakgreen <tool>` runs graft, canker, deadwood, cambium, mycelium or canopy.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -30,7 +30,7 @@
   ],
   "scripts": {
     "lint": "biome check .",
-    "test": "node --test 'test/*.test.mjs'"
+    "test": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'test/*.test.mjs'"
   },
   "engines": {
     "node": ">=22.13"
@@ -48,6 +48,13 @@
     "@oakgreencc/mycelium": "workspace:*"
   },
   "nx": {
-    "name": "oakgreen"
+    "name": "oakgreen",
+    "targets": {
+      "test": {
+        "outputs": [
+          "{projectRoot}/coverage"
+        ]
+      }
+    }
   }
 }

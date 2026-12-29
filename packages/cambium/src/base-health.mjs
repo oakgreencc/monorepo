@@ -20,6 +20,7 @@
  */
 import { iso, key } from './issue-state.mjs'
 import { Q } from './labels.mjs'
+import { held } from './lease.mjs'
 
 /** Marks the repair issue. Not a `why:` label: those leave with `q:human` (labels.mjs `move`). */
 export const REPAIR_LABEL = 'red-base'
@@ -186,7 +187,7 @@ export async function trackBaseHealth(deps, ctx) {
       /** @type {number[]} */
       const closed = []
       for (const n of h.repairs) {
-        const worked = deps.store.worker(slug, n) || snap.prs.some((p) => p.state === 'OPEN' && p.closes.includes(n))
+        const worked = held(deps, slug, n) || snap.prs.some((p) => p.state === 'OPEN' && p.closes.includes(n))
         if (worked || ctx.touched.has(key(slug, n))) continue
         await deps.github.close(
           slug,

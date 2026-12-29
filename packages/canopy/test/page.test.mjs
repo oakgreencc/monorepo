@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm'
 import * as format from '../src/format.mjs'
 import * as graphsView from '../src/graphs-view.mjs'
 import * as healthView from '../src/health-view.mjs'
+import * as inboxActs from '../src/inbox-acts.mjs'
 import * as inboxView from '../src/inbox-view.mjs'
 import * as intakeView from '../src/intake-view.mjs'
 import { INLINED, PAGE } from '../src/page.mjs'
@@ -13,9 +14,20 @@ import * as queueView from '../src/queue-view.mjs'
 import * as tracesView from '../src/traces-view.mjs'
 import * as boardView from '../src/board-view.mjs'
 import * as censusView from '../src/census.mjs'
-import { viewState, T0 } from './fixtures.mjs'
+import { iso, viewState, T0 } from './fixtures.mjs'
 
-const VIEWS = { format, healthView, queueView, inboxView, intakeView, tracesView, graphsView, boardView, censusView }
+const VIEWS = {
+  format,
+  healthView,
+  queueView,
+  inboxView,
+  inboxActs,
+  intakeView,
+  tracesView,
+  graphsView,
+  boardView,
+  censusView,
+}
 const script = PAGE.split('<script>')[1].split('</script>')[0]
 
 test('the page is one self-contained document: inline CSS and JS, no outside requests', () => {
@@ -70,6 +82,7 @@ test('the inlined view functions run on their own, with nothing from the page ar
     ['census', [s, T0]],
     ['timelineModel', [{ ticks: [{ at: new Date(T0 - 6e4).toISOString(), ok: true }] }, T0 - 864e5, T0]],
     ['backlogAge', [s.github.columns, T0]],
+    ['inboxActs', [{}, { type: 'send', key: 'o/r#1', kind: 'done', at: iso(T0) }]],
     ['actionsOf', ['comment', { labels: ['q:human'] }]],
   ])
   for (const [name, args] of calls) {

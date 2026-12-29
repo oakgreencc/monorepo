@@ -14,6 +14,10 @@
  *                the PR still needs the code owner's review on GitHub.
  *   ordinary     everything else. CI is the gate.
  *
+ * Where agents never merge (`agentMerges: false`), CODEOWNERS alone no longer
+ * asks for the grant: a person reviews and merges every PR anyway. The other
+ * two reasons for PROTECTED still do (`judge`'s `mergesOff`).
+ *
  * WHAT THIS IS NOT. An agent has a shell and can write any file on disk. The
  * boundary is CODEOWNERS enforced by a ruleset on GitHub, where the agent
  * cannot reach. What this buys locally is intent: a protected path is never
@@ -130,15 +134,16 @@ export function createPolicy({
 
   /**
    * @param {string} path repo-relative POSIX path
+   * @param {{ codeowners?: boolean }} [opts] `codeowners: false` leaves CODEOWNERS out: what else protects it?
    * @returns {Protection | null}
    */
-  function check(path) {
+  function check(path, { codeowners: owned = true } = {}) {
     const p = normalise(path)
     if (!p) return null
     const imp = impossible.find((x) => x.re?.test(p))
     if (imp)
       return { tier: 'impossible', path: p, why: `matches \`${imp.pattern}\` (protected.impossible)`, owners: [] }
-    const owners = ownersOf(rules, p, prot.owners ?? [])
+    const owners = owned ? ownersOf(rules, p, prot.owners ?? []) : []
     if (owners.length)
       return { tier: 'protected', path: p, why: `owned by ${owners.join(' ')} in ${codeowners.path}`, owners }
     const ex = extra.find((x) => x.re?.test(p))
@@ -183,6 +188,17 @@ export function createPolicy({
 }
 
 /** @typedef {ReturnType<typeof createPolicy>} Policy */
+
+/**
+ * Where the policy read from `branch` says agents never merge (`agentMerges: false`), for a message, or `null`.
+ *
+ * @param {Policy} policy
+ * @param {string} branch
+ */
+export function mergesOffIn(policy, branch) {
+  if (policy.config.agentMerges !== false) return null
+  return `${policy.configSource === PACKAGE_FILE ? `${PACKAGE_FILE} "${PACKAGE_KEY}"` : policy.configSource} on \`${branch}\``
+}
 
 /** Repo-relative POSIX form: `./a`, `a/../a` and `a` agree; a path climbing out is `''`. */
 export function normalise(path) {
@@ -299,14 +315,31 @@ export async function snapshot(fetchText) {
  * `keyChanged(path, key)` answers for key-protected hits (KEYED): `false`
  * drops the hit, anything else keeps it. Without it they are kept.
  *
- * @param {{ paths: string[], policies: Policy[], grant?: import('./maintainer.mjs').GrantView | null, scope?: string, keyChanged?: ((path: string, key: string) => boolean | null) | null }} input
- * @returns {{ impossible: Protection[], protected: Protection[], lifted: boolean, ok: boolean }}
+ * `mergesOff()` is asked only about a path with an owner. True (agents never
+ * merge here) drops a hit CODEOWNERS alone makes; one that `protected.extra` or
+ * self-protection also makes stays, for that reason. Either way the path is in
+ * `owned`: its owners must review the PR.
+ *
+ * @param {{ paths: string[], policies: Policy[], grant?: import('./maintainer.mjs').GrantView | null, scope?: string, keyChanged?: ((path: string, key: string) => boolean | null) | null, mergesOff?: () => boolean }} input
+ * @returns {{ impossible: Protection[], protected: Protection[], owned: Protection[], lifted: boolean, ok: boolean }}
  */
-export function judge({ paths, policies, grant = null, scope = 'protected', keyChanged = null }) {
+export function judge({
+  paths,
+  policies,
+  grant = null,
+  scope = 'protected',
+  keyChanged = null,
+  mergesOff = () => false,
+}) {
   const hits = new Map()
+  const owned = new Map()
   for (const path of paths) {
     for (const policy of policies) {
-      const h = policy.check(path)
+      let h = policy.check(path)
+      if (h?.owners.length && mergesOff()) {
+        if (!owned.has(h.path)) owned.set(h.path, h)
+        h = policy.check(path, { codeowners: false })
+      }
       if (h) {
         if (!hits.has(h.path)) hits.set(h.path, h)
         break
@@ -317,7 +350,13 @@ export function judge({ paths, policies, grant = null, scope = 'protected', keyC
   const impossible = all.filter((h) => h.tier === 'impossible')
   const guarded = all.filter((h) => h.tier === 'protected')
   const lifted = guarded.length > 0 && !!grant && allows(grant, scope)
-  return { impossible, protected: guarded, lifted, ok: !impossible.length && (!guarded.length || lifted) }
+  return {
+    impossible,
+    protected: guarded,
+    owned: [...owned.values()],
+    lifted,
+    ok: !impossible.length && (!guarded.length || lifted),
+  }
 }
 
 /**

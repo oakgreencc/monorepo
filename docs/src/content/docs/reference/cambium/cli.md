@@ -14,7 +14,7 @@ Every command takes `--config <file>`: the `forest.json` whose `cambium` section
 | Command                   | Behaviour                                                                                                                                                   |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cambium start [--once]`  | Foreground daemon, one tick every `tickSeconds`. `--once` runs a single tick. SIGTERM/SIGINT stop it after the current tick; workers keep running and are re-adopted on restart. One daemon per database. |
-| `cambium status [--json]` | Mode, last tick, queue counts, blocked issues with their blockers, workers, the [host limits](/reference/cambium/configuration/#starts) holding worker starts, the worktrees the last [GC](/reference/cambium/configuration/#gc) sweep kept with their size and reason, failed steps. Exit 1 when there is no heartbeat or it is older than 3 ticks. `--json` returns `{ "mode", "heartbeat" }`, also while the daemon is down. |
+| `cambium status [--json]` | Mode, last tick, queue counts, blocked issues with their blockers, workers, the [host limits](/reference/cambium/configuration/#starts) holding worker starts, the booted simulators and emulators with the job each belongs to, the jobs waiting for a [device slot](#device-slots), the worktrees the last [GC](/reference/cambium/configuration/#gc) sweep kept with their size and reason, failed steps. Exit 1 when there is no heartbeat or it is older than 3 ticks. `--json` returns `{ "mode", "heartbeat" }`, also while the daemon is down. |
 | `cambium pause`           | Read and heartbeat only: no transitions, no starts. Running workers are left alone.                                                                          |
 | `cambium drain`           | Reconcile, watch and sweep as usual; start nothing new.                                                                                                      |
 | `cambium resume`          | Back to `running`.                                                                                                                                          |
@@ -48,6 +48,28 @@ The mode is stored in the SQLite database (`paths.db`, table `control`).
 | `cambium decide advance <o/n#n> --output <file\|-> [--as <login>] [--lens <l>]` | Check one step's output (JSON, `-` reads stdin) against the current step's schema. A bad output is refused with every problem listed, exit 1, and nothing changes. A good one runs the step, writes the marker and prints the next step. |
 
 `--as` names the person deciding (default `$GITHUB_USER`, then `$USER`); the answer comment credits them. `--lens` (`product` or `technical`) is needed only when the issue's ask has none. The `/oakgreen:decide` command in the oakgreen plugin runs these for you: see [Answer the human queue](/how-to/answer-the-human-queue/#decide-in-a-session).
+
+## Device slots
+
+For workers: they work only inside a worker cambium started. The limits are the [`devices`](/reference/cambium/configuration/#devices) settings.
+
+| Command | Behaviour |
+| --- | --- |
+| `cambium device claim <name> [--wait <seconds>]` | Take a slot before booting a device. `<name>` is a simulator's UDID, an emulator's serial or an AVD name. Waits its turn for up to 90 seconds, or `--wait` (0 to 540). |
+| `cambium device claim --prefix <text> [--wait <seconds>]` | The same, for a device a script is about to create, by the start of its name. At least 5 characters, and no existing device's name may start with it. One claim per device. |
+| `cambium device release <name>` | Shut the device down and free its slot. Takes the name or prefix that was claimed. If the shutdown fails, the slot is kept. |
+| `cambium device list` | The slots in use, what the job holds, and why cambium shut one of its devices down. |
+
+`claim` exits with:
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | The job has the slot. |
+| `75` | No slot yet. Asking again within 60 seconds keeps the place in the queue. |
+| `3` | The job is at `devices.perJob`. The message lists what it holds and how to give one back. |
+| `1` | Refused: the device is booted and not the job's, another job has claimed it, or the name is not valid. |
+
+Time spent waiting does not count towards the worker's `wallClockMinutes`, and is written to its log.
 
 ## Maintenance
 

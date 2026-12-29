@@ -16,6 +16,7 @@ import { findStuck, rescuesOf, stillStuck } from './phases/rescue.mjs'
 import { branchIssue } from './snapshot.mjs'
 import { each, eachWorker } from './tick-ctx.mjs'
 import { driveTurn } from './turn.mjs'
+import { held, slotsUsed } from './lease.mjs'
 
 /**
  * @typedef {import('./tick-ctx.mjs').Deps} Deps
@@ -36,9 +37,6 @@ const RESCUE_WORKER = { node: 'diagnosing', phase: PHASE, readOnly: true }
  */
 export const driveRescue = (deps, ctx, subject, at) =>
   driveTurn(rescue, { ...deps, tick: ctx, subject }, at, { worker: RESCUE_WORKER })
-
-/** Live workers per phase. @param {Deps} deps @param {string} phase */
-const live = (deps, phase) => deps.store.workers().filter((w) => w.phase === phase).length
 
 /**
  * The repo's snapshot with the issues `numbers` read in where it lacks them. A copy: the tick's own snapshot is left as
@@ -91,10 +89,10 @@ export function stuckIn(deps, ctx, slug, view, { closed = [], recheck = false, b
     staleHours: config.rescue.staleHours,
     graceMinutes: config.rescue.graceMinutes,
     free: {
-      task: room ? config.phases.task.cap - live(deps, 'task') : 0,
-      dispatch: room ? config.phases.dispatch.cap - live(deps, 'dispatch') : 0,
+      task: room ? config.phases.task.cap - slotsUsed(deps, 'task') : 0,
+      dispatch: room ? config.phases.dispatch.cap - slotsUsed(deps, 'dispatch') : 0,
     },
-    busy: busy ?? ((n) => ctx.touched.has(key(slug, n)) || Boolean(deps.store.worker(slug, n))),
+    busy: busy ?? ((n) => ctx.touched.has(key(slug, n)) || held(deps, slug, n)),
     closed,
     recheck,
   })
@@ -137,7 +135,7 @@ async function sweep(deps, ctx) {
   const last = Number(store.get('rescue.lastRun') ?? 0)
   if (!config.rescue.everyMinutes || ctx.now - last < config.rescue.everyMinutes * MIN) return
   store.set('rescue.lastRun', String(ctx.now))
-  let free = config.phases.rescue.cap - live(deps, PHASE)
+  let free = config.phases.rescue.cap - slotsUsed(deps, PHASE)
   for (const [slug, snap] of ctx.snaps) {
     /** @type {{ view: Snapshot, closed: PullRequest[] }} */
     let read
@@ -216,7 +214,7 @@ export async function runRescue(deps, { slug, number, out, newCtx }) {
     }
     return { ok: true }
   }
-  if (deps.store.worker(slug, number)) return { ok: false, error: `${slug}#${number} has a tracked worker` }
+  if (held(deps, slug, number)) return { ok: false, error: `${slug}#${number} has a worker, or one starting` }
   const pre = await withIssues(deps, slug, view, [number])
   const stuck = stuckIn(deps, ctx, slug, pre, { closed }).find((s) => s.number === number)
   if (!stuck) return { ok: false, error: `${slug}#${number} is not stuck` }

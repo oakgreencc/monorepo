@@ -103,6 +103,8 @@ export const NOT_AGENT = Object.freeze({
   setup: 'a human runs it: it opens a browser and creates a GitHub App',
   'setup app': 'a human runs it',
   'setup project': 'a human runs it',
+  forgejo: 'a human runs it: it needs an approval in a browser',
+  'forgejo login': 'a human runs it',
   'maintainer grant': 'a human types it as `! graft …`, which no rule gates; an agent running it is refused',
   'maintainer on': 'as maintainer grant',
   'pr approve': "a person's approval, recorded by canopy or `cambium answer`; an agent running it is refused",

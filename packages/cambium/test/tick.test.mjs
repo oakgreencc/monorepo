@@ -507,6 +507,7 @@ scenario('heartbeat: the documented shape', async () => {
     'costFlagUsd',
     'counts',
     'daemon',
+    'devices',
     'events',
     'gc',
     'graphs',

@@ -8,6 +8,7 @@ import * as format from './format.mjs'
 import * as healthView from './health-view.mjs'
 import * as queueView from './queue-view.mjs'
 import * as inboxView from './inbox-view.mjs'
+import * as inboxActs from './inbox-acts.mjs'
 import * as intakeView from './intake-view.mjs'
 import * as tracesView from './traces-view.mjs'
 import * as graphsView from './graphs-view.mjs'
@@ -18,7 +19,18 @@ import * as censusView from './census.mjs'
  * The page's pure parts, inlined into its script: the tested functions by their source (`String(fn)`), and the
  * view modules' constants as JSON. Each view module's functions use nothing but their arguments and each other.
  */
-const VIEWS = [format, healthView, queueView, inboxView, intakeView, tracesView, graphsView, boardView, censusView]
+const VIEWS = [
+  format,
+  healthView,
+  queueView,
+  inboxView,
+  inboxActs,
+  intakeView,
+  tracesView,
+  graphsView,
+  boardView,
+  censusView,
+]
 export const INLINED = [
   ...[
     inboxItems,
@@ -821,6 +833,7 @@ const lens = (it) => { const t = lensOf(it); return t ? h('span', { class: 'mute
 
 function inboxSplit(gh, multi, now) {
   const all = inboxItems(gh)
+  acts = inboxActs(acts, { type: 'seen', items: all })
   // Grouped by what answering takes (inbox.mjs inboxGroups); the sort holds within each group.
   let viewed = viewOf(all, { sort: ibSort === 'board' ? 'newest' : ibSort, tags: ibTags })
   if (ibSort === 'board') viewed = boardOrder(viewed)
@@ -858,7 +871,7 @@ function inboxSplit(gh, multi, now) {
 
   const focusable = sel ? sel.key : shown[0] && shown[0].key
   const row = (it) => {
-    const c = waitClock(it.at, now, it.createdAt), g = groupOf(it), a = actionsOf(g, it)[0], st = acted.get(it.key)
+    const c = waitClock(it.at, now, it.createdAt), g = groupOf(it), a = actionsOf(g, it)[0], st = actOf(it.key)
     return h('li', { class: 'row' + (st && st.status === 'ok' ? ' acted' : ''), role: 'option', 'data-key': it.key, 'data-fk': 'row:' + it.key,
         'aria-selected': String(it.key === ibSel), tabindex: it.key === focusable ? 0 : -1 },
       h('span', { class: 'ac ac-' + acuityOf(it), title: it.priority ? 'priority:' + it.priority : 'no priority' }),
@@ -880,7 +893,7 @@ function inboxSplit(gh, multi, now) {
 
   const d = sel || gone ? details.get(sel ? sel.key : ibSel) : null
   const prs = sel || gone ? panePrs(gh.prs, sel || gone) : []
-  const sig = JSON.stringify([ibSel, sel, prs, gone && gone.updatedAt, traceIdx[ibSel], ago(sel && sel.at, now), acted.get(ibSel) || null,
+  const sig = JSON.stringify([ibSel, sel, prs, gone && gone.updatedAt, traceIdx[ibSel], ago(sel && sel.at, now), actOf(ibSel),
     d && [d.loading && !d.data, d.error, d.stale, d.data, ago(d.fetchedAt, now),
       d.data && [ago(d.data.createdAt, now), d.data.status && ago(d.data.status.updatedAt, now), d.data.comments.map((c) => ago(c.createdAt, now))]]])
   const old = $('ib-pane')
@@ -978,15 +991,17 @@ function issuePane(sel, gone, d, prs, multi, now, sig) {
 }
 
 // ---- Actions: what resolves an item, sent to canopy's server, which writes through graft. ----
-// acted: key -> { kind, status: 'pending' | 'ok' | 'err', message, at }; drafts: key -> the answer being written.
-const acted = new Map(), drafts = new Map()
+// Each item's last action and the answer being written (inbox-acts.mjs).
+let acts = {}
+const actOf = (key) => (acts[key] && acts[key].act) || null
+const draftOf = (key) => (acts[key] && acts[key].draft) || ''
 let sessionP = null
 const session = () => (sessionP ||= fetch('/api/session', { cache: 'no-store' }).then((r) => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).catch((e) => { sessionP = null; throw e }))
 const ACT_WORD = { answer: 'Answer sent', done: 'Marked done', approve: 'Approved', requeue: 'Requeued', close: 'Closed' }
 const ACT_NEXT = { answer: 'cambium reads it on its next tick.', done: 'cambium wakes it on its next tick.', approve: 'cambium takes it from here.', requeue: 'a worker picks it up from q:task.', close: 'it leaves the loop.' }
 
 function actButton(a, it, primary) {
-  const st = acted.get(it.key), busy = st && st.status === 'pending'
+  const st = actOf(it.key), busy = st && st.status === 'pending'
   const cls = 'act' + (primary && a.kind !== 'close' ? ' pri' : a.kind === 'close' ? ' danger' : primary ? '' : ' quiet')
   if (a.kind === 'session') {
     const cmd = it.decideCommand || (it.brief && it.brief.command), link = it.decideLink || (it.brief && it.brief.link)
@@ -999,11 +1014,11 @@ function actButton(a, it, primary) {
 // The card leads with what the person is asked (inbox-view.mjs askCard): a decision's question and choices, or a
 // chore's steps; then the answer box and the actions. data.ask arrives with the issue read; until then, one sentence.
 function actBox(it, ask) {
-  const g = groupOf(it), as = actionsOf(g, it), st = acted.get(it.key), c = askCard(g, ask)
+  const g = groupOf(it), as = actionsOf(g, it), st = actOf(it.key), c = askCard(g, ask)
   const compose = as.some((a) => a.kind === 'compose')
   const md = (src, cls) => h('div', { class: 'md ' + cls }, markdown(src, h, { repo: it.repo }))
   const ta = compose ? h('textarea', { id: 'answer', 'data-fk': 'answer', 'data-key': it.key, placeholder: c.placeholder, 'aria-label': 'Answer for #' + it.number }) : null
-  if (ta) ta.value = drafts.get(it.key) || ''
+  if (ta) ta.value = draftOf(it.key)
   const buttons = as.map((a, i) => a.kind === 'compose'
     ? h('button', { type: 'button', class: 'act' + (i === 0 ? ' pri' : ''), 'data-act': 'answer', 'data-act-key': it.key, 'data-fk': 'act:answer:' + it.key, title: a.title, disabled: st && st.status === 'pending' ? '' : null }, 'Send answer')
     : actButton(a, it, i === 0))
@@ -1024,9 +1039,11 @@ async function runAct(kind, key) {
   if (!it) return
   const a = actionsOf(groupOf(it), it).find((x) => x.kind === kind)
   if (a && a.confirm && !confirm(a.confirm)) return
-  const text = kind === 'answer' ? (drafts.get(key) || '').trim() : ''
-  if (kind === 'answer' && !text) { acted.set(key, { kind, status: 'err', message: 'Write an answer first.' }); if (last) render(last); return $('answer')?.focus() }
-  acted.set(key, { kind, status: 'pending', message: 'Sending…' })
+  const next = inboxActs(acts, { type: 'send', key, kind, at: last.now })
+  if (next === acts) return
+  acts = next
+  if (actOf(key).status === 'err') { render(last); return $('answer')?.focus() }
+  const text = actOf(key).text.trim()
   // The PR as this page shows it: an approval is of that commit.
   const shown = (last && last.github && last.github.prs || []).find((p) => p.repo === it.repo && p.closes.includes(it.number))
   if (last) render(last)
@@ -1038,11 +1055,10 @@ async function runAct(kind, key) {
     const j = await r.json().catch(() => ({}))
     if (r.status === 403) sessionP = null
     if (!r.ok || j.ok === false) throw new Error(j.error || 'HTTP ' + r.status)
-    acted.set(key, { kind, status: 'ok', message: (ACT_WORD[kind] || 'Done') + ' — ' + (ACT_NEXT[kind] || '') + (j.message ? ' (' + j.message + ')' : ''), at: Date.now() })
-    if (kind === 'answer') drafts.delete(key)
+    acts = inboxActs(acts, { type: 'sent', key, message: (ACT_WORD[kind] || 'Done') + ' — ' + (ACT_NEXT[kind] || '') + (j.message ? ' (' + j.message + ')' : '') })
     pollSoon(500)
   } catch (err) {
-    acted.set(key, { kind, status: 'err', message: 'Not done: ' + ((err && err.message) || 'no answer') + '. Check the issue on GitHub before trying again.' })
+    acts = inboxActs(acts, { type: 'failed', key, message: 'Not done: ' + ((err && err.message) || 'no answer') + '. Check the issue on GitHub before trying again.' })
   }
   if (last) render(last)
 }
@@ -2130,7 +2146,7 @@ $('main').addEventListener('keydown', (e) => {
   e.preventDefault()
   go(DEBUG[(DEBUG.indexOf(tab) + step + DEBUG.length) % DEBUG.length], true)
 })
-$('main').addEventListener('input', (e) => { if (e.target.id === 'answer') drafts.set(e.target.dataset.key, e.target.value) })
+$('main').addEventListener('input', (e) => { if (e.target.id === 'answer') acts = inboxActs(acts, { type: 'type', key: e.target.dataset.key, text: e.target.value }) })
 $('main').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-go]')
   if (b) return go(b.dataset.go, true)

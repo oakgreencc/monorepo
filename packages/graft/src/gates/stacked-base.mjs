@@ -13,6 +13,9 @@
  * Staged work is two issues, the second blocked by the first (`graft issue
  * block <second> --by <first>`), each with its own PR into a mergeable base. A human who wants a stack anyway grants `merge`.
  *
+ * Where agents never merge (`agentMerges: false`) the gate does not apply:
+ * people land every PR, so no base is out of an agent's reach.
+ *
  * Publishing to an EXISTING branch is left alone: the branch, and any PR on
  * it, already exist, and refusing a fix to them helps nobody.
  */

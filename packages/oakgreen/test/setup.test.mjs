@@ -40,6 +40,7 @@ test('creates the missing labels and a config skeleton, then is a no-op', async 
     gh.created.map((c) => c.label.name),
     ALL_LABELS.filter((l) => l !== 'q:intake'),
   )
+  assert.ok(gh.created.some((c) => c.label.name === 'stall'))
   assert.ok(gh.created.every((c) => c.repo === 'o/r' && /^[0-9a-f]{6}$/.test(c.label.color)))
   const forest = JSON.parse(readFileSync(join(home, '.oakgreen/forest.json'), 'utf8'))
   assert.deepEqual(forest.projects, { 'o/r': { path: cwd, baseBranch: 'main', app: null } })

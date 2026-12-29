@@ -163,7 +163,7 @@ export function mergeHead(git) {
 }
 
 /** @param {Function} git @param {string} a @param {string} b */
-const isAncestorOf = (git, a, b) => {
+export const isAncestorOf = (git, a, b) => {
   try {
     git(['merge-base', '--is-ancestor', a, b])
     return true
@@ -476,6 +476,30 @@ export async function moveRef({ client, owner, repo, branch, sha, create = false
 // Advancing the worktree
 // ---------------------------------------------------------------------------
 
+/** The `paths` whose worktree content is not `target`'s. @param {Function} git @param {string} target @param {string[]} paths */
+function differingFrom(git, target, paths) {
+  const targetBlob = new Map(
+    (paths.length ? nulSplit(git(['ls-tree', '-r', '-z', target, '--', ...paths])) : [])
+      .map((rec) => /^\d{6} blob ([0-9a-f]{40})\t(.*)$/s.exec(rec))
+      .filter(Boolean)
+      .map((m) => [m[2], m[1]]),
+  )
+  return paths.filter((p) => {
+    const want = targetBlob.get(p) ?? null // null: absent in target
+    let have = null
+    try {
+      have = git(['hash-object', '--', p]).trim()
+    } catch {
+      have = null // absent on disk
+    }
+    return want !== have
+  })
+}
+
+/** Does the worktree hold, as edits, all `target` changed since HEAD? @param {Function} git @param {string} target */
+export const holdsAsEdits = (git, target) =>
+  !differingFrom(git, target, nulSplit(git(['diff', '--no-renames', '--name-only', '-z', 'HEAD', target]))).length
+
 /**
  * Move the worktree's `HEAD` to `target` — the commit just published, or the
  * branch head someone else published — WITHOUT destroying work.
@@ -569,22 +593,7 @@ export function advance({ git, target }) {
   // A colliding path is fine when the worktree already holds target's content
   // — which is every path this publish just wrote. Anything else is a real
   // conflict between local edits and the branch.
-  const targetBlob = new Map(
-    (collide.length ? nulSplit(git(['ls-tree', '-r', '-z', target, '--', ...collide])) : [])
-      .map((rec) => /^\d{6} blob ([0-9a-f]{40})\t(.*)$/s.exec(rec))
-      .filter(Boolean)
-      .map((m) => [m[2], m[1]]),
-  )
-  const conflicts = collide.filter((p) => {
-    const want = targetBlob.get(p) ?? null // null: absent in target
-    let have = null
-    try {
-      have = git(['hash-object', '--', p]).trim()
-    } catch {
-      have = null // absent on disk
-    }
-    return want !== have
-  })
+  const conflicts = differingFrom(git, target, collide)
   if (conflicts.length) {
     throw new PublishError(
       `refusing to advance: ${conflicts.length} path${conflicts.length === 1 ? '' : 's'} changed on the branch AND ` +
@@ -655,6 +664,8 @@ function changedBetween(git, from, tree) {
  * @param {number} [input.pace]
  * @param {PublishHooks} [input.hooks]   the repository's git hooks, see git-hooks.mjs
  * @param {(candidate: Candidate) => void | Promise<void>} [input.gate]   see plan.mjs
+ * @param {(input: { head: Head | null, target: Head, tree: string, message: string }) => Promise<{ sha: string, url: string | null, verified: boolean | null, reason?: string }>} [input.land]
+ *   creates the commit and moves the branch, in place of GitHub's Git Database calls (forgejo/publish.mjs)
  */
 export async function publishWorktree({
   git,
@@ -672,6 +683,7 @@ export async function publishWorktree({
   pace,
   hooks,
   gate,
+  land,
 }) {
   const target = /** @type {Head} */ (head ?? base)
   const { tree } = worktreeTree({
@@ -710,6 +722,11 @@ export async function publishWorktree({
   // pre-push against a local twin of the commit GitHub will create.
   const finalMessage = hooks?.commitMessage ? hooks.commitMessage(message) : message
   await hooks?.prePush?.({ tree, parents: [target.sha], message: finalMessage })
+  if (land) {
+    const commit = await land({ head, target, tree, message: finalMessage })
+    const changed = changedBetween(git, target.sha, tree).map((e) => e.path)
+    return { commit, changed, shipped: null, created: !head, noop: false, message: finalMessage }
+  }
   const known = blobShas(git(['ls-tree', '-r', '-z', target.sha]))
   const shipped = await publishTree({
     git,

@@ -59,6 +59,8 @@ Bodies always come from a file (`--body-file -` reads stdin); an inline `--body`
 
 graft refuses before writing anything, and each refusal ends with the exact next command. Run that command. Overrides (`--allow-displacement`, `--stale-base-ok`, `--allow-large <paths>`) exist for the case the message describes; pass one only when that case is true, and say so in your report.
 
+**Agents never merge here** — when a publish, `graft doctor` or a refusal says `agentMerges is false`, open the PR and stop: a person reviews and merges it, and no grant changes that. CODEOWNERS paths need no grant there; name the reviewers the publish printed in your report. Any `--base` is allowed.
+
 **Protected paths** — anything CODEOWNERS assigns an owner, plus `.graft.json`, CODEOWNERS itself, and `.claude/settings.json`. Editing or publishing one needs a human's **grant**. Stop, tell the human what you need and why, and relay the command from the refusal:
 
 ```

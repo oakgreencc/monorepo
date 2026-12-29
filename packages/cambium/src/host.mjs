@@ -7,6 +7,8 @@
  * - {@link hostStep} reads once per tick, just before Schedule, and compares the readings with the config's `starts`
  *   limits. Every phase asks {@link startsLeft} before it starts a worker: 0 while a limit is crossed, else what is
  *   left of `starts.perTick`. Running workers are never touched, nor is a foreground `cambium run`.
+ * - {@link noteDisk} keeps the low-disk emergency (`devices.minFreeDiskGb`), which holds starts and device slots;
+ *   disk-guard.mjs acts on it.
  * - {@link hostFailure} and {@link workerHostFailure} recognise a full disk or exhausted memory in a failure, which
  *   then costs the issue no attempt (outcome {@link HOST_FAILED}).
  */
@@ -30,8 +32,11 @@ import { promisify } from 'node:util'
  *   freeDiskGb: number | null, freeMemoryPercent: number | null, swapPercent: number | null, loadPerCpu: number | null,
  *   errors: string[],
  * }} HostReading
- * @typedef {{ limit: Exclude<keyof StartLimits, 'perTick'>, value: number, threshold: number, message: string }} Hold
+ * @typedef {{ limit: Exclude<keyof StartLimits, 'perTick'> | 'devices.minFreeDiskGb', value: number, threshold: number, message: string }} Hold
  *   A limit the host is over: the measured `value` and the configured `threshold`.
+ * @typedef {{ at: number, freeDiskGb: number, endedAt: number | null }} Emergency
+ *   Free disk is under `devices.minFreeDiskGb`. `at`: when it was last seen so. `endedAt`: when the devices of ended
+ *   jobs were shut down for it, null until then.
  */
 
 /** The history outcome of a run that failed for want of disk or memory: requeued at the same attempt. */
@@ -131,7 +136,7 @@ export async function readHost(paths, platform = process.platform) {
 export function holdsOf(r, limits) {
   /** @type {Hold[]} */
   const holds = []
-  /** @param {Hold['limit']} limit @param {string} what @param {number | null} value @param {string} unit */
+  /** @param {Exclude<keyof StartLimits, 'perTick'>} limit @param {string} what @param {number | null} value @param {string} unit */
   const check = (limit, what, value, unit) => {
     const threshold = limits[limit]
     const min = limit.startsWith('min')
@@ -168,11 +173,51 @@ export async function takeReading(deps) {
   return reading
 }
 
+/** An emergency nobody has confirmed for this long (the daemon stopped) holds nothing. */
+export const EMERGENCY_STALE_MS = 2 * 60 * 1000
+
+const EMERGENCY = 'devices.emergency'
+
+/**
+ * The low-disk emergency under way, or null. Any process may ask.
+ * @param {import('./store.mjs').Store} store @param {import('./config.mjs').Config} config @param {number} now
+ * @returns {Emergency | null}
+ */
+export function emergencyOf(store, config, now) {
+  const raw = config.devices.minFreeDiskGb === null ? null : store.get(EMERGENCY)
+  /** @type {Emergency | null} */
+  const e = raw ? JSON.parse(raw) : null
+  return e && now - e.at <= EMERGENCY_STALE_MS ? e : null
+}
+
+/** @param {import('./store.mjs').Store} store @param {Emergency | null} e */
+export const setEmergency = (store, e) => store.set(EMERGENCY, e ? JSON.stringify(e) : '')
+
+/**
+ * Start, confirm or end the emergency from a reading of free disk; an unknown one (null) changes nothing.
+ * @param {Deps} deps @param {number | null} freeDiskGb @returns {Emergency | null} the one under way
+ */
+export function noteDisk({ store, config, clock }, freeDiskGb) {
+  const min = config.devices.minFreeDiskGb
+  const now = clock.now()
+  const was = emergencyOf(store, config, now)
+  if (min === null || freeDiskGb === null) return was
+  const is = freeDiskGb < min ? { at: now, freeDiskGb, endedAt: was?.endedAt ?? null } : null
+  if (is || store.get(EMERGENCY)) setEmergency(store, is)
+  return is
+}
+
 /** The tick's `host` step: read the host, and hold or resume starts. Logged when the limits hit change. @param {Deps} deps @param {Ctx} ctx */
 export async function hostStep(deps, ctx) {
   const reading = await takeReading(deps)
   if (!reading) return
   const held = holdsOf(reading, deps.config.starts)
+  const emergency = noteDisk(deps, reading.freeDiskGb)
+  if (emergency) {
+    const [value, threshold] = [emergency.freeDiskGb, Number(deps.config.devices.minFreeDiskGb)]
+    const message = `free disk ${value} GB is below the limit of ${threshold} GB (devices.minFreeDiskGb)`
+    held.push({ limit: 'devices.minFreeDiskGb', value, threshold, message })
+  }
   ctx.host = { reading, held }
   const limits = held.map((h) => h.limit).join(',')
   if (limits === (deps.store.get('starts.held') ?? '')) return
@@ -183,7 +228,10 @@ export async function hostStep(deps, ctx) {
 
 /** How many more workers may start this tick, whatever their phase. @param {Deps} deps @param {Ctx} ctx */
 export const startsLeft = (deps, ctx) =>
-  ctx.host?.held.length ? 0 : Math.max(0, deps.config.starts.perTick - ctx.started)
+  // The emergency may have begun since the host step read the disk.
+  ctx.host?.held.length || emergencyOf(deps.store, deps.config, deps.clock.now())
+    ? 0
+    : Math.max(0, deps.config.starts.perTick - ctx.started)
 
 // ---- Failures the host caused
 

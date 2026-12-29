@@ -725,6 +725,36 @@ export function fakeSpawner(procs) {
 }
 
 /**
+ * A host's simulators and emulators. A test adds to `all` and sets `booted`; `down` are the ids shut down, in order.
+ * @param {(Partial<import('../src/devices.mjs').Device> & { id: string })[]} [seed]
+ */
+export function fakeDevices(seed = []) {
+  /** @param {Partial<import('../src/devices.mjs').Device> & { id: string }} d @returns {import('../src/devices.mjs').Device} */
+  const device = (d) => ({ platform: 'ios', name: d.id, booted: true, run: null, ...d })
+  const s = {
+    all: seed.map(device),
+    /** @type {string[]} */
+    down: [],
+    /** What each tool said this time. @type {import('../src/devices.mjs').Listing['tools']} */
+    tools: {},
+    /** Set → a shutdown fails with it. */
+    fail: /** @type {Error | null} */ (null),
+    /** @param {Partial<import('../src/devices.mjs').Device> & { id: string }} d */
+    boot(d) {
+      s.all = [...s.all.filter((x) => x.id !== d.id), device(d)]
+    },
+    booted: () => s.all.filter((d) => d.booted).map((d) => d.id),
+    list: async () => ({ devices: structuredClone(s.all), tools: s.tools }),
+    async shutdown(/** @type {import('../src/devices.mjs').Device} */ d) {
+      if (s.fail) throw s.fail
+      s.down.push(d.id)
+      for (const x of s.all) if (x.id === d.id) x.booted = false
+    },
+  }
+  return s
+}
+
+/**
  * @param {{ issues?: FakeIssue[], prs?: FakePr[], config?: any, store?: import('../src/store.mjs').Store }} [seed]
  */
 export function harness({ issues, prs, config: raw = {}, store } = {}) {

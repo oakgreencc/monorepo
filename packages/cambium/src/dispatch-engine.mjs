@@ -22,6 +22,7 @@ import { iso, key, markerOf, setLabels, setMarker } from './issue-state.mjs'
 import { byPriorityThenAge, move, Q, RUNNING, WAIT, WHY } from './labels.mjs'
 import { newMarker, withHistory } from './marker.mjs'
 import { startsLeft } from './host.mjs'
+import { held, slotsUsed } from './lease.mjs'
 import { settingsOf } from './config.mjs'
 import { humanReplies, replyAuthor, stateSince } from './human-reply.mjs'
 import { each, eachWorker, staleLeases } from './tick-ctx.mjs'
@@ -42,7 +43,6 @@ const TRIAGE_WORKER = { node: 'triaging', phase: PHASE, readOnly: true }
  * One issue's turn through the dispatch graph from `at`, through the turn driver (turn.mjs). A new issue's
  * cambium.issue root continues mycelium's intake span from the body, so these node and wait spans join the intake
  * trace (tracing.mjs `issueTrace`); the marker carries it on into the task graph.
- *
  * @param {Deps} deps @param {Ctx} ctx @param {Subject} subject @param {{ node: string, input: unknown }} at
  */
 export const driveDispatch = (deps, ctx, subject, at) =>
@@ -80,16 +80,13 @@ async function sweep(deps, ctx) {
 }
 
 /**
- * The `q:intake` issues to triage this tick: no `running`, no tracked worker, by priority then age, up to the free
- * slots counted from live triage workers and what the host has room for (host.mjs). `woken`: the deferred issues a completed run woke ({@link runsWoke}).
+ * The `q:intake` issues to triage: no `running`, no worker tracked or starting, by priority then age, up to the free
+ * slots and the host's room (host.mjs). `woken`: the deferred issues a completed run woke ({@link runsWoke}).
  * @param {Deps} deps @param {Ctx} ctx @param {Set<string>} [woken]
  */
 export function intakeCandidates(deps, ctx, woken = new Set()) {
-  const { config, store } = deps
-  const free = Math.min(
-    config.phases.dispatch.cap - store.workers().filter((w) => w.phase === PHASE).length,
-    startsLeft(deps, ctx),
-  )
+  const { config } = deps
+  const free = Math.min(config.phases.dispatch.cap - slotsUsed(deps, PHASE), startsLeft(deps, ctx))
   if (free <= 0) return []
   /** @type {{ slug: string, issue: import('./github.mjs').Issue, snap: import('./github.mjs').Snapshot }[]} */
   const candidates = []
@@ -99,7 +96,7 @@ export function intakeCandidates(deps, ctx, woken = new Set()) {
         issue.state === 'OPEN' &&
         issue.labels.includes(Q.intake) &&
         !issue.labels.includes(RUNNING) &&
-        !store.worker(slug, issue.number) &&
+        !held(deps, slug, issue.number) &&
         (replied(deps, slug, issue) ||
           (!deferredPast(issue, ctx.now, woken.has(key(slug, issue.number))) && !openBlockers(issue).length))
       )
@@ -182,7 +179,7 @@ function restingIntake(deps, ctx) {
         issue.state === 'OPEN' &&
         issue.labels.includes(Q.intake) &&
         !issue.labels.includes(RUNNING) &&
-        !deps.store.worker(slug, issue.number)
+        !held(deps, slug, issue.number)
       )
         out.push({ slug, issue, snap })
   return out
@@ -261,7 +258,7 @@ async function wake(deps, ctx) {
           i.labels.includes(Q.human) &&
           !i.labels.includes(WHY.approve) &&
           !i.labels.includes(RUNNING) &&
-          !deps.store.worker(slug, i.number) &&
+          !held(deps, slug, i.number) &&
           !isLiveDecision(i.decideComment?.marker) &&
           !ctx.touched.has(key(slug, i.number)),
       ),

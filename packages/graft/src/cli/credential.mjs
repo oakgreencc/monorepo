@@ -16,13 +16,17 @@
  * authored as a human — while a commit the App creates through the API is
  * Verified as the App.
  *
- * SILENCE MEANS "NOT MINE". Anything that is not https://github.com, a repo no
+ * A Forgejo host the user signed in to (`graft forgejo login`) is answered with that user's token.
+ *
+ * SILENCE MEANS "NOT MINE". Any other host than those and https://github.com, a repo no
  * App is configured for, or a failure of any kind returns no answer, so git
  * falls through to its next helper instead of having a wrong answer forced on
  * it. Failures are said on stderr.
  */
 
 import { readFileSync } from 'node:fs'
+import { loadHosts } from '../forgejo/hosts.mjs'
+import { accessToken } from '../forgejo/oauth.mjs'
 import { projectFor } from '../context.mjs'
 import { readAppCredentials, cachedInstallationToken } from '../github/app.mjs'
 
@@ -41,10 +45,14 @@ export function parseCredentialInput(text) {
  * token source, injectable so a test can see which App was chosen.
  *
  * @param {Record<string, string>} fields
- * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, mint?: typeof cachedInstallationToken }} [deps]
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, mint?: typeof cachedInstallationToken, forgejoToken?: typeof accessToken }} [deps]
  */
-export async function answer(fields, { cwd = process.cwd(), env = process.env, mint = cachedInstallationToken } = {}) {
-  if (fields.protocol !== 'https' || fields.host !== 'github.com') return null
+export async function answer(
+  fields,
+  { cwd = process.cwd(), env = process.env, mint = cachedInstallationToken, forgejoToken = accessToken } = {},
+) {
+  if (fields.host !== 'github.com') return forgejoAnswer(fields, env, forgejoToken)
+  if (fields.protocol !== 'https') return null
   const [owner, repo] = (fields.path ?? '').replace(/\.git$/, '').split('/')
   if (!owner || !repo) return null
 
@@ -61,6 +69,17 @@ export async function answer(fields, { cwd = process.cwd(), env = process.env, m
     return `username=x-access-token\npassword=${token}\n`
   } catch (err) {
     console.error(`graft credential: ${owner}/${repo}: ${/** @type {Error} */ (err).message.split('\n')[0]}`)
+    return null
+  }
+}
+
+/** @param {Record<string, string>} fields @param {NodeJS.ProcessEnv} env @param {typeof accessToken} token */
+async function forgejoAnswer(fields, env, token) {
+  try {
+    const record = loadHosts(env).find((h) => h.url === `${fields.protocol}://${fields.host}`)
+    return record ? `username=${record.user}\npassword=${await token({ record, env })}\n` : null
+  } catch (err) {
+    console.error(`graft credential: ${fields.host}: ${/** @type {Error} */ (err).message.split('\n')[0]}`)
     return null
   }
 }

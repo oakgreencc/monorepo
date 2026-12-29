@@ -1,6 +1,6 @@
 {
   "name": "@oakgreencc/cambium",
-  "version": "0.0.104",
+  "version": "0.0.113",
   "description": "The scheduler daemon: reads the q:* queues from GitHub every tick, runs headless claude workers in their own worktrees up to a cap, and makes every queue transition itself.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -30,6 +30,7 @@
     "./graph/langgraph": "./src/graph/langgraph.mjs",
     "./labels": "./src/labels.mjs",
     "./layout": "./src/layout.mjs",
+    "./limits": "./src/limits.mjs",
     "./marker": "./src/marker.mjs",
     "./package.json": "./package.json",
     "./queue-view": "./src/queue-view.mjs"
@@ -41,7 +42,7 @@
   ],
   "scripts": {
     "lint": "biome check .",
-    "test": "node --test 'test/*.test.mjs'"
+    "test": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info 'test/*.test.mjs'"
   },
   "engines": {
     "node": ">=22.13"
@@ -51,7 +52,14 @@
     "provenance": true
   },
   "nx": {
-    "name": "cambium"
+    "name": "cambium",
+    "targets": {
+      "test": {
+        "outputs": [
+          "{projectRoot}/coverage"
+        ]
+      }
+    }
   },
   "dependencies": {
     "@oakgreencc/graft": "workspace:*",

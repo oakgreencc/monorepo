@@ -14,17 +14,16 @@
  *
  * Discipline cannot close that window: with several agents merging through the
  * day, the base can move between an agent's last validation and its publish.
- * So `graft validate` records which base it was green on, and `graft publish`
- * refuses when it is about to cut from a different one.
+ * So `graft validate` records what it was green on, and `graft publish` refuses
+ * when it is about to build on something else.
  *
  * ---------------------------------------------------------------------------
- * TWO SHAS. The receipt records `origin/<base>` at validation (`baseSha`) AND
- * the commit the worktree sat on (`headSha`). For a worktree cut from the base
- * they coincide. For a STACKED publish (`--base <parent-branch>`, cutting from
- * a parent PR's tip that the worktree was advanced onto) the second is the one
- * that matters. Knowing only the first refused every stacked publish, which
- * taught agents to pass the override by reflex — the laundering the gate
- * exists to stop.
+ * JUDGED AGAINST THE COMMIT THE PUBLISH BUILDS ON: the branch's head when the
+ * branch exists, else the base's; for `graft merge`, the commit merged in. The
+ * green counts when the validated worktree held that commit. So the receipt
+ * records what the worktree sat on (`headSha`, plus `mergeSha` in the middle
+ * of a merge), and not only `origin/<base>` at validation (`baseSha`): validate
+ * fetches, so `baseSha` can be a commit the worktree did not have.
  *
  * ---------------------------------------------------------------------------
  * WHERE. `<git-dir>/graft/validated-base.json`: the per-worktree git dir, so the
@@ -43,7 +42,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { judgeReceipt, prune, receiptPath } from '../worktree-state.mjs'
+import { isForeign, judgeReceipt, prune, receiptPath } from '../worktree-state.mjs'
 
 // Where the receipt lives, and how one from another worktree is judged: worktree-state.mjs.
 export { judgeReceipt, receiptPath } from '../worktree-state.mjs'
@@ -54,10 +53,19 @@ export { judgeReceipt, receiptPath } from '../worktree-state.mjs'
  * Record a green run. Never throws: a receipt that cannot be written must not
  * turn a green run red; the cost is a refusal at publish time, which is safe.
  *
- * @param {{ gitDir: string, ref: string, baseSha: string | null, headSha?: string | null, worktree?: string | null, command?: string }} input
+ * @param {{ gitDir: string, ref: string, baseSha: string | null, headSha?: string | null, mergeSha?: string | null, worktree?: string | null, command?: string, validatedAt?: string }} input
  * @returns {Receipt | null}
  */
-export function writeReceipt({ gitDir, ref, baseSha, headSha = null, worktree = null, command }) {
+export function writeReceipt({
+  gitDir,
+  ref,
+  baseSha,
+  headSha = null,
+  mergeSha = null,
+  worktree = null,
+  command,
+  validatedAt = new Date().toISOString(),
+}) {
   if (!baseSha) return null
   const path = receiptPath(gitDir)
   try {
@@ -66,9 +74,10 @@ export function writeReceipt({ gitDir, ref, baseSha, headSha = null, worktree = 
       ref,
       baseSha,
       ...(headSha ? { headSha } : {}),
+      ...(mergeSha ? { mergeSha } : {}),
       ...(worktree ? { worktree } : {}),
       ...(command ? { command } : {}),
-      validatedAt: new Date().toISOString(),
+      validatedAt,
     }
     writeFileSync(path, `${JSON.stringify(receipt, null, 2)}\n`)
     return receipt
@@ -93,38 +102,81 @@ export function readReceipt({ gitDir, worktree = null }) {
 }
 
 /**
- * `null` when publishing is fine, or a refusal message.
+ * After a publish, the commit it made holds this worktree's own content, so a
+ * receipt that was good for the publish is good for that commit too. Without
+ * this, the publish would make its own receipt stale for the next one.
  *
- * Deliberately quiet when there is NO receipt: this catches a
- * validated-then-drifted tree; it does not make local validation mandatory
- * (the pre-push hook and CI do that). A missing receipt is "unknown", and
- * unknown is not "stale". A project that wants validation mandatory lists
- * `pre-push` in `hooks.required` instead.
- *
- * @param {{ receipt: Partial<Receipt> | null, publishBaseSha: string | null, ref: string }} input
+ * @param {{ gitDir: string, worktree?: string | null, headSha: string }} input
  */
-export function checkValidatedBase({ receipt, publishBaseSha, ref }) {
-  if (!receipt?.baseSha) return null
-  if (!publishBaseSha) return null
-  if (receipt.baseSha === publishBaseSha) return null
-  if (receipt.headSha && receipt.headSha === publishBaseSha) return null
+export function carryReceipt({ gitDir, worktree = null, headSha }) {
+  const receipt = readReceipt({ gitDir, worktree })
+  if (receipt) writeReceipt({ ...receipt, gitDir, headSha, mergeSha: null })
+}
 
-  const short = (s) => (s ?? '').slice(0, 12)
-  const branch = ref.replace(/^origin\//, '')
-  const validated =
-    receipt.headSha && receipt.headSha !== receipt.baseSha
-      ? `  validated against  ${short(receipt.baseSha)}  (${receipt.ref}) on HEAD ${short(receipt.headSha)}  (at ${receipt.validatedAt})\n`
-      : `  validated against  ${short(receipt.baseSha)}  (${receipt.ref}, at ${receipt.validatedAt})\n`
+/**
+ * The commit a publish builds on, as the judge needs it.
+ *
+ * @typedef {object} Target
+ * @property {string} sha
+ * @property {boolean} contained   the validated worktree already held this commit
+ * @property {string | null} [worktree]   the root of the worktree publishing
+ */
+
+/** @typedef {'none' | 'foreign' | 'behind-base' | 'stale' | 'valid'} Verdict */
+
+/**
+ * What a receipt says about publishing onto `target`:
+ *
+ *   none         no receipt: "unknown", which is not "stale"
+ *   foreign      recorded in another worktree: vouches for nothing here
+ *   behind-base  validate knew of this very commit, but ran on a worktree without it
+ *   stale        the target is a commit the validation never saw
+ *   valid        what was validated holds the target
+ *
+ * `none` and `foreign` do not block: this catches a validated-then-drifted
+ * tree; it does not make local validation mandatory (the pre-push hook and CI
+ * do that). A project that wants it mandatory lists `pre-push` in
+ * `hooks.required` instead.
+ *
+ * @param {Partial<Receipt> | null} receipt
+ * @param {Target} target
+ * @returns {Verdict}
+ */
+export function judge(receipt, target) {
+  if (!receipt?.baseSha) return 'none'
+  if (isForeign(receipt, target.worktree)) return 'foreign'
+  if (target.contained) return 'valid'
+  if (receipt.baseSha !== target.sha) return 'stale'
+  // A receipt that names no HEAD can only be taken at its word.
+  return receipt.headSha ? 'behind-base' : 'valid'
+}
+
+/**
+ * The refusal for a `behind-base` or `stale` verdict.
+ *
+ * @param {{ verdict: 'behind-base' | 'stale', receipt: Partial<Receipt>, sha: string, branch: string | null }} input
+ *   `branch`: the branch whose head `sha` is, or null when `sha` is the commit a merge brings in
+ */
+export function refusalMessage({ verdict, receipt, sha, branch }) {
+  const short = (/** @type {string | undefined} */ s) => (s ?? '').slice(0, 12)
+  const ref = branch ? `origin/${branch}` : 'the commit being merged in'
+  const head = receipt.headSha && receipt.headSha !== receipt.baseSha ? ` on HEAD ${short(receipt.headSha)}` : ''
+  const why =
+    verdict === 'stale' && branch
+      ? `validation ran against a different ${ref} than this publish is building on.`
+      : `validation ran on a worktree that does not contain ${ref}.`
+  const fix = branch
+    ? 'Bring the worktree up to it (keeps uncommitted work) and validate again:\n\n' +
+      `    graft advance ${branch}\n` +
+      '    graft validate\n\n'
+    : 'Validate the merged worktree:\n\n    graft validate\n\n'
   return (
-    `refusing to publish: validation ran against a different ${ref} than this publish is cutting from.\n\n` +
-    validated +
-    `  publishing onto    ${short(publishBaseSha)}  (${ref})\n\n` +
-    'This publish lands your files on the second one, so what CI tests is `that base +\n' +
-    'your files` — a combination nothing has executed.\n\n' +
-    'Bring the worktree up to the base (keeps uncommitted work) and validate again:\n\n' +
-    `    graft advance ${branch}\n` +
-    '    graft validate\n\n' +
-    'If the intervening commits provably cannot affect this change, pass --stale-base-ok.\n' +
+    `refusing to publish: ${why}\n\n` +
+    `  validated against  ${short(receipt.baseSha)}  (${receipt.ref})${head}  (at ${receipt.validatedAt})\n` +
+    `  publishing onto    ${short(sha)}  (${ref})\n\n` +
+    'What CI tests is `that commit + your files` — a combination nothing has executed.\n\n' +
+    fix +
+    'If the commits in between provably cannot affect this change, pass --stale-base-ok.\n' +
     'That is reported in the output, so the decision is visible rather than silent.'
   )
 }

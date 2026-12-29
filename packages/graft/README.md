@@ -8,9 +8,13 @@ Let a coding agent work a GitHub project **as a GitHub App**, with the local `gi
 - **Your git hooks still run.** A publish never runs `git commit` or `git push`, so graft runs `pre-commit`, `prepare-commit-msg`, `commit-msg` and `pre-push` itself, at the equivalent moments, on the exact tree that ships.
 - **CODEOWNERS is the manifest.** Whatever CODEOWNERS assigns an owner is _protected_: the agent's editor hooks refuse the edit, `graft publish` refuses the path, and `graft pr merge` refuses the PR until a code owner has approved it on GitHub — all before the work, not at review. With "require Code Owner review" on the base branch, GitHub enforces the same list as a hard boundary.
 - **Maintainer mode.** A human lifts part of the protective layer with a scoped (`protected`, `no-verify`, `merge`), session-bound, expiring grant — `! graft maintainer grant "why" --scope protected`. graft stays in the loop; only that gate moves, for that session.
-- **Gates that come from incidents.** Scope (`--paths` or `--all`, never an implied sweep), payload (no `*.log`, no path growing by >512 KiB), displacement (a stale worktree silently reverting work), validated base (a green run about a different base), version floor.
+- **Gates that come from incidents.** Scope (`--paths` or `--all`, never an implied sweep), payload (no `*.log`, no path growing by >512 KiB), displacement (a stale worktree silently reverting work), validated base (a green run on a worktree without the commit being built on), version floor.
 
 Zero dependencies, Node ≥ 22.
+
+## Forgejo
+
+`graft forgejo login <host>` signs in to a Forgejo host as a user, through an OAuth2 application (macOS only). In a checkout of a repository there, `graft publish` forks if it has to, creates the commit through the API and opens the PR; `graft api GET` and `graft ci wait` read it. Commits are not Verified, and merging, issues, code owner approval and rulesets are refused as not supported. The token has no scopes: it can do anything its user can, so use a separate bot user. [How to set it up](https://github.com/oakgreencc/monorepo/blob/main/docs/src/content/docs/how-to/use-graft-with-forgejo.md).
 
 ## Quick start
 
@@ -88,6 +92,8 @@ Releases are cut automatically from `main`: [docs/releasing.md](docs/releasing.m
   "minVersion": "0.1.0"
 }
 ```
+
+`"agentMerges": false` is for repositories where people merge everything. `graft pr merge` is always refused, and so is a publish straight onto a branch PRs land on; no grant lifts either. In exchange, paths only CODEOWNERS protects need no grant to edit or publish (the publish prints who must review), and a PR may target any base. `protected.extra`, `protected.impossible` and the files that define the protection stay gated. It counts once committed on the base branch. A machine can set it for a repo without a `.graft.json`, as `projects["owner/name"].graft.agentMerges` in forest.json; `false` in either place wins.
 
 `worktreeSetup` runs once per new linked worktree, after graft puts it on the base: from the `EnterWorktree` hook (`graft hook sync-worktree`), or at session start in Claude Code desktop, which makes its worktree without `EnterWorktree` (`graft hook bootstrap-worktree`, active only when `CLAUDE_CODE_ENTRYPOINT=claude-desktop`). A marker in the worktree's git dir (`graft-bootstrapped`) makes the second path a no-op. See [src/bootstrap.mjs](src/bootstrap.mjs).
 

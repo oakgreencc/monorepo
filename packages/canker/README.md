@@ -41,7 +41,7 @@ canker: 1 of 2 functions over CRAP 30
 **Coverage:** canker parses the source and joins coverage to each function by file and location. Each statement (Istanbul) or line (lcov) belongs to the innermost function that contains it. A function with no statements uses its call count. A source file absent from every coverage report counts as 0% covered.
 
 - **Istanbul** `coverage-final.json`, from vitest (`coverage.reporter: ['json']`), jest, nyc or c8.
-- **lcov**, from `node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info`, or any other lcov writer. Relative `SF:` paths resolve from the project root.
+- **lcov**, from `node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info`, or any other lcov writer. Relative `SF:` paths resolve from the nearest directory above the report that has a `package.json`, else from the project root.
 
 When several reports cover one file, the first report in `coverage` order wins it.
 
@@ -141,3 +141,28 @@ To give every project the check, define the target once in `nx.json` `targetDefa
   }
 }
 ```
+
+### One config for the whole monorepo
+
+One root `canker.json` and one baseline can cover every package. Match each package's report with a glob:
+
+```json
+{
+  "include": ["packages/*/src/**/*.{js,mjs,ts}"],
+  "coverage": ["packages/*/coverage/lcov.info"]
+}
+```
+
+Then run canker from a root project that depends on every other project, in a root `project.json`:
+
+```json
+{
+  "name": "workspace",
+  "implicitDependencies": ["*"],
+  "targets": {
+    "canker": { "command": "canker", "dependsOn": ["^test"], "cache": false }
+  }
+}
+```
+
+`^test` runs or restores the tests of every package first, also under `nx affected`. Without it, a package that was not affected would have no report and score as 0% covered.
