@@ -336,6 +336,8 @@ Every `stall.everyMinutes`, per repo, in order. No agent decides.
 | Chain into `q:human` | `wait:blocked`, parked `stall.graceMinutes`, its open blockers leading to a `q:human` issue.                     | `stall` label on the parked issues and the end issue. Removed once nothing waits on it.        |
 | Starved              | No `q:task`, nothing `running`, `q:intake` only `wait:*` issues, no merge for `stall.starvedHours`.             | One `warn` when it starts, one `info` when it ends. The heartbeat's `repos[].stall` shows it.  |
 
+In a repo without the `stall` label, the check logs one warning naming `oakgreen setup --repo <owner/name>` and labels the issues once the label exists.
+
 Then the `q:human` issues involved (a cycle's members, a chain's end, what starved issues wait on) go back to `q:intake` without their `why:*`, if their triage inputs changed. Never `why:approve`, an issue holding `running`, or the rest of `q:human`.
 
 When triage answers needs-human, the marker keeps a fingerprint of what triage saw:

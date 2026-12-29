@@ -208,22 +208,50 @@ test('stall label: one a human put on is never removed, in a loop or out of it',
   assert.ok(h.gh.issue(36).labels.includes(STALL_LABEL))
 })
 
-test('stall label: a repo without it logs an error and keeps checking', async () => {
-  const h = graph({
-    issues: [
-      {
-        number: 32,
-        labels: ['q:intake'],
-        blockedBy: [{ number: 32, state: 'OPEN', closedAt: null }],
-      },
-    ],
+/** Two issues that each block themselves. */
+const twoLoops = () =>
+  graph({
+    issues: [32, 37].map((number) => ({
+      number,
+      labels: ['q:intake'],
+      blockedBy: [{ number, state: 'OPEN', closedAt: null }],
+    })),
   })
+
+test('stall label: a repo without it is logged once, with the fix; the label is applied once it exists', async () => {
+  const h = twoLoops()
+  const about = () => h.events.filter((e) => /label/.test(e.msg))
   h.gh.faults.missingLabels.add(STALL_LABEL)
   await tick(h.deps)
+  await next(h)
+  await next(h)
   assert.equal(creates(h).length, 0)
-  assert.ok(h.events.some((e) => e.level === 'error' && /labelling #32/.test(e.msg)))
+  assert.equal(about().length, 1)
+  assert.equal(about()[0].level, 'warn')
+  assert.match(about()[0].msg, /has no `stall` label/)
+  assert.ok(about()[0].msg.includes(`\`oakgreen setup --repo ${SLUG}\``))
+  assert.equal(labelAdds(h).length, 3, 'one try per check, not one per issue')
   assert.deepEqual(stallOf(h).labeled, [])
-  assert.equal(stallOf(h).loops.length, 1)
+  assert.equal(stallOf(h).labelMissing, true)
+  assert.equal(stallOf(h).loops.length, 2)
+
+  h.gh.faults.missingLabels.delete(STALL_LABEL)
+  await next(h)
+  assert.ok(h.gh.issue(32).labels.includes(STALL_LABEL))
+  assert.ok(h.gh.issue(37).labels.includes(STALL_LABEL))
+  assert.deepEqual(stallOf(h).labeled, [32, 37])
+  assert.equal(stallOf(h).labelMissing, false)
+  assert.equal(about().length, 1)
+})
+
+test('stall label: any other labelling failure is an error, per issue and per check', async () => {
+  const h = twoLoops()
+  h.gh.faults.labelError = new Error('graft issue exited 1: 502')
+  await tick(h.deps)
+  await next(h)
+  const errors = h.events.filter((e) => e.level === 'error' && /labelling #(32|37): .*502/.test(e.msg))
+  assert.equal(errors.length, 4)
+  assert.equal(stallOf(h).labelMissing, false)
 })
 
 test('a report issue an older cambium filed is closed, once', async () => {
@@ -421,6 +449,7 @@ test('stall.everyMinutes 0 turns the fallback off', async () => {
     starved: null,
     loops: [],
     labeled: [],
+    labelMissing: false,
   })
 })
 

@@ -26,7 +26,7 @@ import { isLiveDecision } from './graphs/decide.mjs'
 import { settingsOf } from './config.mjs'
 import { dispatch } from './graphs/dispatch.mjs'
 import { iso, key, markerOf, MIN, setLabels, setMarker } from './issue-state.mjs'
-import { move, Q, RUNNING, STALL_LABEL, WAIT, WHY } from './labels.mjs'
+import { missingLabelOf, move, Q, RUNNING, STALL_LABEL, WAIT, WHY } from './labels.mjs'
 import { withHistory } from './marker.mjs'
 import { each } from './tick-ctx.mjs'
 import { retriageDecision } from './triage-inputs.mjs'
@@ -41,8 +41,8 @@ import { retriageDecision } from './triage-inputs.mjs'
  *   `cycle`: `members` block each other in a ring. `human`: the parked `members` wait, through open blockers, on
  *   `end`, which is in `q:human`.
  * @typedef {{ since: string, parked: number[], lastMergeAt: string | null }} Starved
- * @typedef {{ checkedAt: string | null, starved: Starved | null, loops: Loop[], labeled: number[] }} StallState
- *   `labeled`: the issues this fallback put {@link STALL_LABEL} on, so it removes only its own.
+ * @typedef {{ checkedAt: string | null, starved: Starved | null, loops: Loop[], labeled: number[], labelMissing: boolean }} StallState
+ *   `labeled`: the issues it put {@link STALL_LABEL} on, to remove only its own. `labelMissing`: the repo lacks it (logged).
  */
 
 export { STALL_LABEL }
@@ -58,6 +58,7 @@ const empty = () => ({
   starved: null,
   loops: [],
   labeled: [],
+  labelMissing: false,
 })
 
 /** The stored state, as the heartbeat shows it. @param {import('./store.mjs').Store} store @param {string} slug */
@@ -278,6 +279,68 @@ export async function stall(deps, ctx) {
     }
 }
 
+/**
+ * Label the issues each loop involves; unlabel those no loop holds any more.
+ * @param {Deps} deps @param {string} slug @param {Snapshot} snap @param {Loop[]} loops @param {StallState} prev
+ * @returns {Promise<Pick<StallState, 'labeled' | 'labelMissing'>>}
+ */
+async function labelLoops(deps, slug, snap, loops, prev) {
+  /** @type {Set<number>} */
+  const want = new Set()
+  for (const l of loops) for (const n of involvedIn(l)) want.add(n)
+  /** @type {Set<number>} */
+  const labeled = new Set()
+  // A repo without the label refuses it for every issue: one try per check, logged only the first time.
+  let refused = false
+  let labelMissing = prev.labelMissing
+  for (const n of want) {
+    const i = snap.issues.get(n)
+    if (!i) continue
+    if (i.labels.includes(STALL_LABEL)) {
+      if (prev.labeled.includes(n)) labeled.add(n)
+      continue
+    }
+    if (refused) continue
+    try {
+      await setLabels(deps, slug, i, { add: [STALL_LABEL], remove: [] })
+      labeled.add(n)
+      labelMissing = false
+    } catch (err) {
+      if (missingLabelOf(err) === STALL_LABEL) {
+        if (!labelMissing)
+          deps.log(
+            'warn',
+            `stall: ${slug} has no \`${STALL_LABEL}\` label, so issues in a loop go unlabelled; \`oakgreen setup --repo ${slug}\` creates it`,
+            { repo: slug },
+          )
+        refused = true
+        labelMissing = true
+        continue
+      }
+      deps.log('error', `stall: labelling #${n}: ${/** @type {Error} */ (err)?.message ?? err}`, {
+        repo: slug,
+        issue: n,
+      })
+    }
+  }
+  for (const n of prev.labeled) {
+    if (want.has(n)) continue
+    const i = snap.issues.get(n)
+    if (!i?.labels.includes(STALL_LABEL)) continue
+    try {
+      await setLabels(deps, slug, i, { add: [], remove: [STALL_LABEL] })
+      deps.log('info', `stall: #${n} is no longer in a loop; ${STALL_LABEL} removed`, { repo: slug, issue: n })
+    } catch (err) {
+      deps.log('error', `stall: unlabelling #${n}: ${/** @type {Error} */ (err)?.message ?? err}`, {
+        repo: slug,
+        issue: n,
+      })
+      labeled.add(n)
+    }
+  }
+  return { labeled: [...labeled].sort((a, b) => a - b), labelMissing }
+}
+
 /** @param {Deps} deps @param {Ctx} ctx @param {string} slug @param {Snapshot} snap */
 async function checkRepo(deps, ctx, slug, snap) {
   const { starvedHours, graceMinutes, overdueMinutes } = deps.config.stall
@@ -303,47 +366,11 @@ async function checkRepo(deps, ctx, slug, snap) {
     (issue) => ({ repo: slug, issue: issue.number }),
   )
 
-  // 3: label the issues each loop involves; unlabel those no loop holds any more.
+  // 3: loops.
   const loops = loopsOf(snap, { now: ctx.now, graceMs: graceMinutes * MIN })
   const before = new Set(prev.loops.map((l) => l.key))
   for (const l of loops) if (!before.has(l.key)) deps.log('warn', `stall: ${describe(l)}`, { repo: slug })
-  /** @type {Set<number>} */
-  const want = new Set()
-  for (const l of loops) for (const n of involvedIn(l)) want.add(n)
-  /** @type {Set<number>} */
-  const labeled = new Set()
-  for (const n of want) {
-    const i = snap.issues.get(n)
-    if (!i) continue
-    if (i.labels.includes(STALL_LABEL)) {
-      if (prev.labeled.includes(n)) labeled.add(n)
-      continue
-    }
-    try {
-      await setLabels(deps, slug, i, { add: [STALL_LABEL], remove: [] })
-      labeled.add(n)
-    } catch (err) {
-      deps.log('error', `stall: labelling #${n}: ${/** @type {Error} */ (err)?.message ?? err}`, {
-        repo: slug,
-        issue: n,
-      })
-    }
-  }
-  for (const n of prev.labeled) {
-    if (want.has(n)) continue
-    const i = snap.issues.get(n)
-    if (!i?.labels.includes(STALL_LABEL)) continue
-    try {
-      await setLabels(deps, slug, i, { add: [], remove: [STALL_LABEL] })
-      deps.log('info', `stall: #${n} is no longer in a loop; ${STALL_LABEL} removed`, { repo: slug, issue: n })
-    } catch (err) {
-      deps.log('error', `stall: unlabelling #${n}: ${/** @type {Error} */ (err)?.message ?? err}`, {
-        repo: slug,
-        issue: n,
-      })
-      labeled.add(n)
-    }
-  }
+  const { labeled, labelMissing } = await labelLoops(deps, slug, snap, loops, prev)
   // Report issues an older cambium filed for a loop: closed, since the label replaces them.
   for (const old of /** @type {{ issue?: number | null }[]} */ (prev.loops)) {
     if (typeof old.issue !== 'number') continue
@@ -387,7 +414,8 @@ async function checkRepo(deps, ctx, slug, snap) {
       checkedAt: iso(ctx.now),
       starved,
       loops,
-      labeled: [...labeled].sort((a, b) => a - b),
+      labeled,
+      labelMissing,
     }),
   )
 

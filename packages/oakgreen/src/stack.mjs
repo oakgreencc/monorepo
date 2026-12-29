@@ -34,6 +34,7 @@ export const QUEUE_LABELS = [
   APPROVAL_LABEL,
   { name: 'red-base', color: 'b60205', description: 'Repair issue for a red base branch' },
   { name: 'rescue', color: 'f9d0c4', description: 'Root-cause ticket filed by the rescue graph' },
+  { name: 'stall', color: 'fef2c0', description: 'Caught in a blocked-by loop (cambium stall check)' },
   { name: 'watch', color: 'd93f0b', description: 'A watched workflow is failing (cambium watch)' },
 ]
 

@@ -1,9 +1,10 @@
 // @ts-check
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import * as cambium from '@oakgreencc/cambium/labels'
 import { LABEL_GUIDE_PATH, labelGuide, withPointer } from '../src/label-guide.mjs'
 import { QUEUE_LABELS } from '../src/stack.mjs'
 import { ALL_LABELS, fakeExec, fakeGithub, run, tempDir } from './helpers.mjs'
@@ -11,24 +12,41 @@ import { ALL_LABELS, fakeExec, fakeGithub, run, tempDir } from './helpers.mjs'
 const cambiumSrc = join(dirname(fileURLToPath(import.meta.url)), '../../cambium/src')
 const git = (/** @type {string} */ url) => fakeExec({ git: () => ({ stdout: `${url}\n` }) })
 
+/**
+ * Every fixed label cambium's source names, found by shape so a new one needs no edit here: each string
+ * labels.mjs exports, each `*_LABEL = '…'` constant, each prefixed literal (`q:`, `why:`, …), and whatever constant
+ * or literal stands in a list of labels to add (`labels: […]`, `add: […]`, `extra: […]`).
+ */
+function cambiumLabels() {
+  const src = readdirSync(cambiumSrc, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.mjs'))
+    .map((f) => readFileSync(join(cambiumSrc, f), 'utf8'))
+    .join('\n')
+  const all = (/** @type {RegExp} */ re, text = src) => [...text.matchAll(re)].map((m) => m[1])
+  const constants = new Map([...src.matchAll(/const ([A-Z][A-Z_]*) = '([^']+)'/g)].map((m) => [m[1], m[2]]))
+  // COLUMNS are the board's columns, not labels.
+  const { COLUMNS, ...exported } = cambium
+  const lists = all(/\b(?:labels|add|extra)\s*[:=]\s*\[((?:[^[\]]|\[[^\]]*\])*)\]/g)
+  return new Set([
+    ...Object.values(exported)
+      .flatMap((v) => (typeof v === 'object' ? Object.values(v) : [v]))
+      .filter((v) => typeof v === 'string'),
+    ...[...constants].filter(([name]) => name.endsWith('_LABEL')).map(([, label]) => label),
+    ...all(/'((?:q|why|wait|ask|needs):[a-z-]+)'/g),
+    ...lists.flatMap((l) => all(/'([^']+)'/g, l)),
+    ...lists.flatMap((l) => all(/\b([A-Z][A-Z_]+)\b/g, l)).flatMap((name) => constants.get(name) ?? []),
+    // A needs-human ask adds `ask:<kind>`.
+    ...all(/'([a-z-]+)'/g, /ASK_KINDS = [^[]*\[([^\]]*)\]/.exec(src)?.[1]).map((kind) => `ask:${kind}`),
+  ])
+}
+
 test('the queue labels cover every label cambium writes', () => {
-  const labels = readFileSync(join(cambiumSrc, 'labels.mjs'), 'utf8')
-  const health = readFileSync(join(cambiumSrc, 'base-health.mjs'), 'utf8')
-  const ask = readFileSync(join(cambiumSrc, 'ask.mjs'), 'utf8')
-  const kinds = /ASK_KINDS = [^[]*\[([^\]]*)\]/.exec(ask)?.[1] ?? ''
-  const written = [
-    ...[...labels.matchAll(/'((?:q|why|wait):[a-z-]+)'/g)].map((m) => m[1]),
-    /RUNNING = '([a-z-]+)'/.exec(labels)?.[1],
-    /NEEDS_APPROVAL = '([a-z:-]+)'/.exec(labels)?.[1],
-    /REPAIR_LABEL = '([a-z-]+)'/.exec(health)?.[1],
-    // A needs-human ask adds `ask:<kind>` (plus `ask:session`); graft refuses a label the repo lacks.
-    ...[...kinds.matchAll(/'([a-z-]+)'/g)].map((m) => `ask:${m[1]}`),
-    /ASK_SESSION = '([a-z:-]+)'/.exec(ask)?.[1],
-  ]
-  assert.ok(kinds.includes("'decide'"), 'ASK_KINDS parsed')
+  const written = cambiumLabels()
+  for (const l of ['q:intake', 'running', 'ask:chore', 'needs:approval', 'red-base', 'rescue', 'stall', 'watch'])
+    assert.ok(written.has(l), `${l} found in cambium's source`)
   const ours = QUEUE_LABELS.map((l) => l.name)
   assert.deepEqual(
-    [...new Set(written)].filter((l) => !ours.includes(/** @type {string} */ (l))),
+    [...written].filter((l) => !ours.includes(l)),
     [],
   )
 })
