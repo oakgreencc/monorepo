@@ -5,7 +5,7 @@ Tooling for any software project: graft (agent writes to GitHub), cambium (the s
 | Package                              | What                                                                                           |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | [`packages/graft`](packages/graft)   | Work a GitHub project as a GitHub App (formerly agit). Published as `@oakgreencc/graft`.       |
-| [`packages/plugin`](packages/plugin) | The `oakgreen` agent plugin (Claude Code and Kiro): a guided setup wizard for the whole stack. |
+| [`packages/plugin`](packages/plugin) | The `oakgreen` agent plugin (Claude Code and Kiro): a guided setup wizard for the whole stack, decision sessions, and pages for choosing between designs. |
 
 ```sh
 pnpm install

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: code-is-not-final
+expected_outcome: |
+  The agent repeats the choice in words (48px header, wordmark only), treats it as provisional, asks whether it is final, and neither edits issue #12 nor builds anything.

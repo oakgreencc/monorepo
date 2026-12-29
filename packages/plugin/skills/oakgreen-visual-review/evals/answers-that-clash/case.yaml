@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: answers-that-clash
+expected_outcome: |
+  The agent notices that 2A clashes with the decision in #30 (and sits awkwardly with a borderless card), shows the clash and asks the user how to settle it before recording or building the decision.

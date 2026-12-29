@@ -1,10 +1,10 @@
 {
   "name": "oakgreen",
   "version": "0.2.0",
-  "description": "Set up the oakgreen stack on this machine, and work cambium's Human Queue decisions from Claude Code: a guided setup wizard over the oakgreen CLI, and /oakgreen:decide, which walks a person to a decision through cambium's decide graph.",
+  "description": "Set up the oakgreen stack on this machine, work cambium's Human Queue decisions from Claude Code, and choose between designs: a guided setup wizard over the oakgreen CLI, /oakgreen:decide, which walks a person to a decision through cambium's decide graph, and a visual review page that shows design options side by side in a working preview.",
   "author": { "name": "oakgreencc" },
   "homepage": "https://github.com/oakgreencc/monorepo/tree/main/packages/plugin#readme",
   "repository": "https://github.com/oakgreencc/monorepo",
   "license": "AGPL-3.0-only",
-  "keywords": ["oakgreen", "setup", "cambium", "graft", "agents", "decide"]
+  "keywords": ["oakgreen", "setup", "cambium", "graft", "agents", "decide", "design-review"]
 }
