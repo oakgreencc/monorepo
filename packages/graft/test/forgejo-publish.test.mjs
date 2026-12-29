@@ -88,6 +88,9 @@ async function world(t) {
   const wt = join(dir, 'wt')
   run(dir, ['clone', '-q', forge.bare(UP), wt])
   run(wt, ['remote', 'set-url', 'origin', `${forge.url}/${UP}.git`])
+  // A machine with git-lfs installed would run its filter here, which adds hooks of its own to the repository.
+  for (const key of ['process', 'clean', 'smudge']) run(wt, ['config', `filter.lfs.${key}`, ''])
+  run(wt, ['config', 'filter.lfs.required', 'false'])
   const write = (/** @type {string} */ p, /** @type {string | Buffer} */ text) => {
     mkdirSync(join(wt, p, '..'), { recursive: true })
     writeFileSync(join(wt, p), text)
