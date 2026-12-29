@@ -7,7 +7,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { STALE_TICKS } from './heartbeat.mjs'
-import { askOf } from './issue.mjs'
+import { askedAt, askOf } from './issue.mjs'
 import { combine, COLUMNS, emptyColumns } from './queues.mjs'
 
 export const SUPPORTED_QUEUES_VERSION = 1
@@ -30,10 +30,14 @@ const DEFAULT_TICK_SECONDS = 30
 
 const arr = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : [])
 
-/** One repo of the file, with every part the page reads present. @param {any} r @returns {RepoQueues} */
-function repoOf(r) {
+/** One repo of the file, with every part the page reads present. @param {any} r @param {Map<number, IssueDetail>} details @returns {RepoQueues} */
+function repoOf(r, details) {
   const columns = emptyColumns()
   for (const c of COLUMNS) columns[c] = arr(r?.columns?.[c])
+  columns.human = columns.human.map((i) => {
+    const at = askedAt(details.get(i.number)?.status?.body)
+    return at ? { ...i, askedAt: at } : i
+  })
   return {
     slug: String(r.slug),
     ok: r.ok !== false,
@@ -101,8 +105,9 @@ export async function readQueuesFile(path, { now = Date.now(), read = (p) => rea
   const details = new Map()
   for (const r of arr(raw.repos))
     if (typeof r?.slug === 'string') {
-      repos.set(r.slug, repoOf(r))
-      details.set(r.slug, detailsOf(r))
+      const read = detailsOf(r)
+      details.set(r.slug, read)
+      repos.set(r.slug, repoOf(r, read))
     }
   return {
     ok: true,

@@ -11,7 +11,7 @@ export { COLUMNS, columnOf }
  * @typedef {{ repo: string, number: number, title: string, url: string, createdAt: string | null,
  *   updatedAt: string | null, labels: string[], why: string | null, priority: string | null, wait?: Wait | null,
  *   brief?: { path: string, command: string }, decide?: import('./decide.mjs').DecideSummary,
- *   decideCommand?: string, closedAt?: string, approval?: boolean }} Item
+ *   decideCommand?: string, closedAt?: string, approval?: boolean, askedAt?: string }} Item
  *   `approval`: cambium waits for a person's approval of its PR, so Approve records one (actions.mjs).
  *   `closedAt`: when a closed `promote` issue closed (its merge), when the queue view carries it.
  *   `brief`: added by the server (server.mjs `briefOf`) to a `q:human` item cambium wrote a session brief for.
