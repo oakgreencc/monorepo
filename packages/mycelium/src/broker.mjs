@@ -24,11 +24,17 @@ const PAGE = 100
 const MAX_PAGES = 10
 /** Default and reply messages; joins, pins and thread notices are not replies. */
 const REPLY_TYPES = new Set([0, 19])
+/** Discord's JSON error code for "Unknown channel": with a 404, the thread was deleted. */
+const UNKNOWN_CHANNEL = 10003
+
+/** The topic's own thread no longer exists; nothing can be read from it or posted to it again. */
+class ThreadGone extends Error {}
 
 /**
  * @typedef {Record<string, string | undefined>} Env
  * @typedef {{ direction: 'out' | 'in', event: 'put' | 'send' | 'receive', service: string, topic: string,
- *   key: string, [k: string]: unknown }} BrokerLog
+ *   key: string, [k: string]: unknown }
+ *   | { direction: 'out' | 'in', event: 'gone', topic: string, thread: string, error: string }} BrokerLog
  * @typedef {{ service: string, topic: string, key: string, body: string, traceparent?: string | null }} Message
  * @typedef {{ cursor: number, service: string, topic: string, messageId: string, author: string,
  *   authorId: string | null, body: string, at: string, traceparent: string | null }} Reply
@@ -79,6 +85,7 @@ CREATE TABLE IF NOT EXISTS outbox (
   message_id TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
   error TEXT,
+  undelivered_at TEXT,
   UNIQUE (service, key)
 );
 CREATE INDEX IF NOT EXISTS outbox_pending ON outbox (sent_at, id);
@@ -86,7 +93,9 @@ CREATE TABLE IF NOT EXISTS threads (
   topic TEXT PRIMARY KEY,
   thread_id TEXT NOT NULL,
   read_after TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  gone_at TEXT,
+  gone_error TEXT
 );
 CREATE TABLE IF NOT EXISTS inbox (
   id INTEGER PRIMARY KEY,
@@ -102,6 +111,26 @@ CREATE TABLE IF NOT EXISTS inbox (
 );
 CREATE INDEX IF NOT EXISTS inbox_read ON inbox (service, topic, id);
 `
+
+/** Columns added since the first release; a store made before them gets them on open. */
+const ADDED = [
+  ['outbox', 'undelivered_at'],
+  ['threads', 'gone_at'],
+  ['threads', 'gone_error'],
+]
+
+/** @param {import('node:sqlite').DatabaseSync} db */
+function addColumns(db) {
+  for (const [table, column] of ADDED) {
+    if (db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, column)) continue
+    try {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`)
+    } catch (err) {
+      // Another process opening the same store added it first.
+      if (!/duplicate column/.test(/** @type {Error} */ (err).message)) throw err
+    }
+  }
+}
 
 /** A span under `traceparent` when it is valid, else a root. @param {import('@opentelemetry/api').Tracer} tracer */
 function spanUnder(tracer, /** @type {string} */ name, /** @type {string | null | undefined} */ traceparent, attrs) {
@@ -140,6 +169,7 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA)
+  addColumns(db)
   let open = true
   const iso = () => new Date(now ? now() : Date.now()).toISOString()
 
@@ -201,8 +231,9 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
   /**
    * @param {{ fetch: import('./http.mjs').Fetch, config: NonNullable<ReturnType<typeof brokerConfig>>,
    *   sleep?: (ms: number) => Promise<void> }} ports
+   * @param {'out' | 'in'} direction
    */
-  const discord = ({ fetch, config, sleep }) => {
+  const discord = ({ fetch, config, sleep }, direction) => {
     /** @param {string} method @param {string} p @param {unknown} [body] */
     const call = (method, p, body) =>
       requestJson({ fetch, sleep, label: `discord ${method} ${p.split('?')[0]}` }, `${DISCORD_API}${p}`, {
@@ -214,23 +245,43 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       })
-    return { call }
+    /**
+     * A call on the messages of a topic's own thread. Only "Unknown channel" marks the thread gone (and throws
+     * {@link ThreadGone}); any other failure may pass and is thrown as it is.
+     * @param {string} topic @param {string} threadId @param {string} method @param {string} [query]
+     * @param {unknown} [body]
+     */
+    const onThread = async (topic, threadId, method, query = '', body = undefined) => {
+      try {
+        return await call(method, `/channels/${threadId}/messages${query}`, body)
+      } catch (err) {
+        const { status, code, message } = /** @type {Error & { status?: number, code?: unknown }} */ (err)
+        if (status !== 404 || code !== UNKNOWN_CHANNEL) throw err
+        markGone.run(iso(), message, topic)
+        log({ direction, event: 'gone', topic, thread: threadId, error: message })
+        throw new ThreadGone(message)
+      }
+    }
+    return { call, onThread }
   }
 
+  const markGone = db.prepare('UPDATE threads SET gone_at = ?, gone_error = ? WHERE topic = ?')
   const threadOf = db.prepare('SELECT * FROM threads WHERE topic = ?')
   const insertThread = db.prepare('INSERT INTO threads (topic, thread_id, read_after, created_at) VALUES (?, ?, ?, ?)')
-  const pending = db.prepare('SELECT * FROM outbox WHERE sent_at IS NULL ORDER BY id')
+  const pending = db.prepare('SELECT * FROM outbox WHERE sent_at IS NULL AND undelivered_at IS NULL ORDER BY id')
   const markSent = db.prepare('UPDATE outbox SET sent_at = ?, message_id = ?, error = NULL WHERE id = ?')
   const markFailed = db.prepare('UPDATE outbox SET attempts = attempts + 1, error = ? WHERE id = ?')
+  const markUndelivered = db.prepare('UPDATE outbox SET undelivered_at = ?, error = ? WHERE id = ?')
 
   /**
    * Post every queued message, oldest first, creating a topic's thread on its first post. Each is marked sent in
    * the same breath as Discord answers, and carries a nonce Discord enforces, so a restart never posts it twice. A
-   * failure stops the pass there (order is kept); the message is retried next pass.
+   * failure stops the pass there (order is kept); the message is retried next pass. A message whose thread is gone
+   * is logged and kept as undelivered, and the pass goes on.
    * @param {Parameters<typeof discord>[0]} ports
    */
   async function drain(ports) {
-    const { call } = discord(ports)
+    const { call, onThread } = discord(ports, 'out')
     let sent = 0
     for (const m of pending.all()) {
       const service = String(m.service)
@@ -254,8 +305,9 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
         }
         const threadId = String(/** @type {any} */ (thread).thread_id)
         span.setAttribute('mycelium.broker.thread', threadId)
+        if (thread?.gone_at) throw new ThreadGone(String(thread.gone_error))
         const body = String(m.body)
-        const posted = await call('POST', `/channels/${threadId}/messages`, {
+        const posted = await onThread(topic, threadId, 'POST', '', {
           content: body.length > CONTENT_MAX ? `${body.slice(0, CONTENT_MAX - 1)}…` : body,
           allowed_mentions: { parse: [] },
           nonce: createHash('sha256').update(`${service}\0${key}`).digest('hex').slice(0, 25),
@@ -266,10 +318,14 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
         log({ direction: 'out', event: 'send', service, topic, key, thread: threadId, messageId: posted?.id ?? null })
         sent++
       } catch (err) {
-        markFailed.run(/** @type {Error} */ (err).message, Number(m.id))
+        const gone = err instanceof ThreadGone
+        const error = /** @type {Error} */ (err).message
+        if (gone) markUndelivered.run(iso(), error, Number(m.id))
+        else markFailed.run(error, Number(m.id))
         failed(span, err)
-        log({ direction: 'out', event: 'send', service, topic, key, error: /** @type {Error} */ (err).message })
+        log({ direction: 'out', event: 'send', service, topic, key, error, ...(gone ? { undelivered: true } : {}) })
         span.end()
+        if (gone) continue
         throw err
       }
       span.end()
@@ -277,7 +333,7 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
     return { sent }
   }
 
-  const threads = db.prepare('SELECT * FROM threads ORDER BY topic')
+  const threads = db.prepare('SELECT * FROM threads WHERE gone_at IS NULL ORDER BY topic')
   const moveRead = db.prepare('UPDATE threads SET read_after = ? WHERE topic = ?')
   const senders = db.prepare(
     `SELECT service, traceparent FROM outbox WHERE topic = ? AND id IN
@@ -291,11 +347,11 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
   /**
    * Read every topic thread past its cursor. A reply by a person lands in the inbox once per service that posted to
    * the topic, spanned under that service's last message; bot messages (mycelium's own posts among them) and system
-   * notices only move the cursor.
+   * notices only move the cursor. A thread that is gone is marked so, and not read again.
    * @param {Parameters<typeof discord>[0]} ports
    */
   async function receive(ports) {
-    const { call } = discord(ports)
+    const { onThread } = discord(ports, 'in')
     let received = 0
     for (const t of threads.all()) {
       const topic = String(t.topic)
@@ -304,7 +360,13 @@ export function openBroker({ path, env = process.env, home, tracer = NO_TRACING.
       const all = []
       let cursor = String(t.read_after)
       for (let page = 0; page < MAX_PAGES; page++) {
-        const batch = await call('GET', `/channels/${threadId}/messages?after=${cursor}&limit=${PAGE}`)
+        let batch
+        try {
+          batch = await onThread(topic, threadId, 'GET', `?after=${cursor}&limit=${PAGE}`)
+        } catch (err) {
+          if (!(err instanceof ThreadGone)) throw err
+          break // The pages read before it went are still delivered below.
+        }
         if (!Array.isArray(batch)) throw new Error(`discord: thread ${threadId} messages is not a list`)
         all.push(...batch)
         if (batch.length < PAGE) break
